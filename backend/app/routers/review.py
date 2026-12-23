@@ -104,3 +104,29 @@ def create_record(data: ReviewIn, db: Session = Depends(get_db), user: User = De
     db.add(rec)
     db.commit()
     return ReviewOut.model_validate(rec, from_attributes=True)
+
+
+class ReviewQuestionOut(BaseModel):
+    id: int
+    kind: str
+    order: int
+    prompt: str
+    qtype: str
+    options: list[dict] | None
+    correct_option: str | None
+    numeric_answer: float | None
+    tolerance: float | None
+    unit: str | None
+    explanation: str
+
+
+@router.get("/topics/{topic_id}/questions", response_model=list[ReviewQuestionOut])
+def topic_questions(topic_id: int, db: Session = Depends(get_db), _: User = Depends(require_reviewer)):
+    """Approved questions WITH answer keys, for reviewers only (students never receive keys before answering)."""
+    if topic_id not in topic_ids_with_approved_content(db):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Topic not found.")
+    qs = db.scalars(
+        select(Question).where(Question.topic_id == topic_id, Question.status == ContentStatus.approved)
+        .order_by(Question.kind, Question.order)
+    ).all()
+    return [ReviewQuestionOut.model_validate(q, from_attributes=True) for q in qs]

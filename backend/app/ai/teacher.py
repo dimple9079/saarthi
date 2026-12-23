@@ -108,6 +108,28 @@ def script_mismatch(text: str, language: str) -> bool:
     return False
 
 
+_NUMBER = re.compile(r"(?<![\w.])[−-]?\d+(?:\.\d+)?")
+_LIST_MARKER = re.compile(r"^\s*(?:step\s*\d+[.:)]?|\d+[.)])\s", re.IGNORECASE | re.MULTILINE)
+
+
+def _norm(n: str) -> str:
+    n = n.replace("−", "-").lstrip("-")
+    return (n.rstrip("0").rstrip(".") or "0") if "." in n else n
+
+
+def _numbers(text: str) -> set[str]:
+    return {_norm(n) for n in _NUMBER.findall(text)}
+
+
+def ungrounded_numbers(answer: str, context: str) -> set[str]:
+    """Numbers in the answer that never appear in the approved passages (invented examples or values).
+
+    List markers ("1. ", "Step 2 ") are ignored. A small model inventing a worked example with its own numbers is
+    the most common fabrication we observed, so any such number makes the answer fall back to the passages.
+    """
+    return _numbers(_LIST_MARKER.sub(" ", answer)) - _numbers(context)
+
+
 def is_degenerate(text: str) -> bool:
     """Detect looping or empty model output (common with small local models in Hindi/Hinglish)."""
     words = re.findall(r"\w+", text)
@@ -168,7 +190,7 @@ def ask(db: Session, question: str, language: str, topic_id: int | None, current
         cited = [int(n) for n in re.findall(r"\d+", m.group(1)) if 1 <= int(n) <= len(result.passages)]
         body = raw[: m.start()]
     body = re.sub(r"\s*\[\d+(?:\s*,\s*\d+)*\]", "", body)  # inline citation markers read badly aloud
-    if is_degenerate(body) or script_mismatch(body, language):
+    if is_degenerate(body) or script_mismatch(body, language) or ungrounded_numbers(body, context):
         return _passage_fallback(result, LOW_QUALITY_MESSAGE, provider.name, latency)
     used = [result.passages[i - 1] for i in dict.fromkeys(cited)] or result.passages[:2]
     return TeacherAnswer(

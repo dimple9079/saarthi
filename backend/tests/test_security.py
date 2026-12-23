@@ -100,3 +100,13 @@ def test_review_rejects_question_from_other_topic(reviewer):
     topics = reviewer.get("/api/review/topics").json()
     r = reviewer.post("/api/review/records", json={"topic_id": topics[0]["topic_id"], "question_id": 999999, "reviewer_type": "build_team", "verdict": "approved"}, headers=HDR)
     assert r.status_code == 422
+
+
+def test_reviewer_sees_answer_keys_students_do_not(reviewer):
+    tid = reviewer.get("/api/review/topics").json()[0]["topic_id"]
+    qs = reviewer.get(f"/api/review/topics/{tid}/questions").json()
+    assert qs and all(q["correct_option"] or q["numeric_answer"] is not None for q in qs)
+
+
+def test_student_cannot_read_review_questions(student):
+    assert student.get("/api/review/topics/1/questions").status_code == 403

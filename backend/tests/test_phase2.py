@@ -360,3 +360,18 @@ def test_every_showcase_topic_has_practice_and_assessment(student):
     for t in student.get("/api/available-topics").json():
         detail = student.get(f"/api/topics/{t['id']}").json()
         assert (detail["practice_count"], detail["assessment_count"]) == (3, 5), t["title"]
+
+
+def test_ai_invented_numbers_fall_back_to_passages(student, fake):
+    # Observed with qwen2.5 1.5B: an invented worked example with numbers that are not in the lessons.
+    fake.reply = "Displacement is the change in position. For example, walk 7 metres east and 3 metres west: displacement is 4 metres.\nSources: [1]"
+    body = ask(student, "What is displacement?", topic_id=physics_topic("Position and displacement")).json()
+    assert body["outcome"] == "unavailable" and body["lesson_passages"], body
+
+
+def test_ungrounded_numbers_ignores_list_markers():
+    from app.ai.teacher import ungrounded_numbers
+    ctx = "v = u + at. A body accelerates at 2 m/s² for 5 s."
+    assert ungrounded_numbers("1. Use v = u + at.\n2. Put a = 2 and t = 5.", ctx) == set()
+    assert ungrounded_numbers("Step 3 multiply 2 by 5 to get 10.", ctx) == {"10"}
+    assert ungrounded_numbers("It is −0.76 V.", "E = -0.76 V") == set()

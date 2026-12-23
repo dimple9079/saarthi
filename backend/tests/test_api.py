@@ -164,3 +164,11 @@ def test_invalid_ids_404(student):
     assert student.get("/api/curriculum/10/physics").status_code == 404
     assert student.get("/api/curriculum/11/astrology").status_code == 404
     assert student.post("/api/progress/topics/999999/complete", headers=HDR).status_code == 404
+
+
+def test_build_team_academic_check_passes():
+    import subprocess, sys, os
+    r = subprocess.run([sys.executable, "scripts/academic_check.py"], capture_output=True, text=True,
+                       env={**os.environ, "PYTHONPATH": "."}, cwd=os.path.join(os.path.dirname(__file__), ".."))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "questions checked: 88; topics: 11; problems: 0" in r.stdout

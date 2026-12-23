@@ -43,6 +43,13 @@ export default function Layout() {
                     Settings
                   </NavLink>
                 </li>
+                {user.role === 'reviewer' && (
+                  <li>
+                    <NavLink to="/review" className="text-white">
+                      Content review
+                    </NavLink>
+                  </li>
+                )}
                 <li>
                   <span className="sr-only">Signed in as </span>
                   <span>{user.display_name}</span>
