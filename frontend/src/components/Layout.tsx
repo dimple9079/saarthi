@@ -32,6 +32,11 @@ export default function Layout() {
                   </NavLink>
                 </li>
                 <li>
+                  <NavLink to="/ask" end className="text-white">
+                    AI Teacher
+                  </NavLink>
+                </li>
+                <li>
                   <span className="sr-only">Signed in as </span>
                   <span>{user.display_name}</span>
                 </li>

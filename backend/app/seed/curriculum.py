@@ -69,6 +69,7 @@ SHOWCASE = {
         "textbook_reference": "NCERT Physics Part I, Class XI, Chapter 2",
         "summary": "Describing motion along a straight line: position, displacement, velocity, acceleration, the kinematic equations and motion graphs.",
         "module": "physics",
+        "questions_module": "physics_questions",
         "topics": [
             ("position-and-displacement", "Position and displacement", "स्थिति और विस्थापन"),
             ("speed-and-velocity", "Speed and velocity", "चाल और वेग"),

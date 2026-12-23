@@ -7,8 +7,8 @@ from sqlalchemy.orm import Session, joinedload
 from app.content_access import approved_content, count_approved_topics
 from app.db import get_db
 from app.deps import require_student
-from app.models import Chapter, Topic, TopicProgress, User
-from app.schemas import ProgressSummary, RecentTopic
+from app.models import AssessmentAttempt, Chapter, Topic, TopicProgress, User
+from app.schemas import AssessmentProgress, ProgressSummary, RecentTopic
 
 router = APIRouter(prefix="/api/progress", tags=["progress"])
 
@@ -42,7 +42,36 @@ def summary(db: Session = Depends(get_db), user: User = Depends(require_student)
         for r in rows[:5]
         if r.topic_id in topics
     ]
+    attempts = db.scalars(
+        select(AssessmentAttempt).where(AssessmentAttempt.user_id == user.id).order_by(AssessmentAttempt.submitted_at)
+    ).all()
+    by_topic: dict[int, list[AssessmentAttempt]] = {}
+    for a in attempts:
+        by_topic.setdefault(a.topic_id, []).append(a)
+    a_topics = {
+        t.id: t
+        for t in db.scalars(
+            select(Topic).where(Topic.id.in_(list(by_topic))).options(joinedload(Topic.chapter))
+        ).unique()
+    }
+    assessments = []
+    for tid, items in by_topic.items():
+        best = max(items, key=lambda a: (a.score, a.submitted_at))
+        assessments.append(
+            AssessmentProgress(
+                topic_id=tid,
+                topic_title=a_topics[tid].title,
+                chapter_title=a_topics[tid].chapter.title,
+                best_score=best.score,
+                total=best.total,
+                passed=any(a.passed for a in items),
+                attempts=len(items),
+                last_submitted_at=items[-1].submitted_at,
+            )
+        )
+    assessments.sort(key=lambda a: a.last_submitted_at, reverse=True)
     return ProgressSummary(
+        assessments=assessments,
         topics_started=len(rows),
         topics_completed=sum(1 for r in rows if r.lesson_status == "completed"),
         available_topics=count_approved_topics(db),

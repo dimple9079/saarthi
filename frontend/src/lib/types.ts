@@ -118,12 +118,15 @@ export interface TopicDetail {
   lesson_status: 'started' | 'completed' | null
   previous_topic: { id: number; title: string } | null
   next_topic: { id: number; title: string } | null
+  practice_count: number
+  assessment_count: number
 }
 
 export interface ProgressSummary {
   topics_started: number
   topics_completed: number
   available_topics: number
+  assessments: AssessmentProgress[]
   recent: {
     topic_id: number
     topic_title: string
@@ -134,4 +137,69 @@ export interface ProgressSummary {
     lesson_status: 'started' | 'completed'
     last_opened_at: string
   }[]
+}
+
+export interface QuestionOption { id: string; text: string }
+
+export interface Question {
+  id: number
+  order: number
+  qtype: 'mcq' | 'numeric'
+  prompt: string
+  options: QuestionOption[] | null
+  unit: string | null
+}
+
+export interface PracticeSet {
+  topic_id: number
+  topic_title: string
+  questions: (Question & { last_result: boolean | null })[]
+}
+
+export interface CheckResult {
+  question_id: number
+  is_correct: boolean
+  your_answer: string
+  correct_answer: string
+  explanation: string
+}
+
+export interface AttemptBrief { id: number; score: number; total: number; passed: boolean; submitted_at: string }
+
+export interface AssessmentSet {
+  topic_id: number
+  topic_title: string
+  pass_mark_percent: number
+  questions: Question[]
+  attempts: AttemptBrief[]
+}
+
+export interface AttemptResult extends AttemptBrief {
+  topic_id: number
+  topic_title: string
+  percent: number
+  pass_mark_percent: number
+  review: (CheckResult & { prompt: string; order: number })[]
+}
+
+export interface AssessmentProgress {
+  topic_id: number
+  topic_title: string
+  chapter_title: string
+  best_score: number
+  total: number
+  passed: boolean
+  attempts: number
+  last_submitted_at: string
+}
+
+export interface AISource { topic_id: number; topic_title: string; chapter_title: string; subject: string; section: string }
+
+export interface AskResult {
+  outcome: 'answered' | 'no_content' | 'unavailable'
+  message: string
+  answer: string | null
+  sources: AISource[]
+  lesson_passages: { source: AISource; text: string }[]
+  explanation_language: string
 }

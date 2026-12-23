@@ -51,3 +51,13 @@ cd frontend && npm run e2e                         # Playwright + axe; needs the
 ## Content approval rule
 
 Lessons are stored as versioned `topic_contents` rows per topic and language, with an approval status (draft, review, approved) and source references. All student-facing reads go through `backend/app/content_access.py`, which returns approved rows only. Seed content without complete source information cannot be marked approved. Seed lessons are original explanations aligned to NCERT and the CBSE syllabus. They have been checked by the build team; independent teacher review has not happened yet.
+
+## AI Teacher configuration
+The AI Teacher answers only from approved lesson content (BM25 retrieval over approved English lessons, in `backend/app/ai/`). The model is used only after retrieval finds relevant approved passages; otherwise the exact no-content message is returned without calling the model.
+
+- No AI (default): `SAARTHI_LLM_PROVIDER=none`. Questions return the matching lesson passages with an "unavailable" notice.
+- Free local model (tested): install [Ollama](https://ollama.com), run `ollama pull qwen2.5:1.5b-instruct`, then start the backend with
+  `SAARTHI_LLM_PROVIDER=openai_compatible SAARTHI_LLM_BASE_URL=http://localhost:11434/v1 SAARTHI_LLM_MODEL=qwen2.5:1.5b-instruct`.
+- Hosted provider: any OpenAI-compatible endpoint; set `SAARTHI_LLM_BASE_URL`, `SAARTHI_LLM_MODEL` and `SAARTHI_LLM_API_KEY` as server environment variables. The key is never sent to the browser. Do not commit it.
+
+Output that loops or repeats (common for small local models in Hindi) is detected and replaced by the lesson passages.

@@ -6,13 +6,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.content_access import (
+    approved_questions,
     approved_content,
     approved_languages,
     topic_ids_with_approved_content,
 )
 from app.db import get_db
 from app.deps import require_student
-from app.models import Availability, Chapter, Subject, Topic, TopicProgress, User
+from app.models import Availability, Chapter, QuestionKind, Subject, Topic, TopicProgress, User
 from app.schemas import (
     ChapterBrief,
     ChapterDetail,
@@ -225,4 +226,6 @@ def topic_detail(
         lesson_status=prog.lesson_status,
         previous_topic=TopicNav(id=prev_t.id, title=prev_t.title) if prev_t else None,
         next_topic=TopicNav(id=next_t.id, title=next_t.title) if next_t else None,
+        practice_count=len(approved_questions(db, topic.id, QuestionKind.practice)),
+        assessment_count=len(approved_questions(db, topic.id, QuestionKind.assessment)),
     )

@@ -150,3 +150,82 @@ class TopicProgress(Base):
     first_opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     last_opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class QuestionKind(StrEnum):
+    practice = "practice"
+    assessment = "assessment"
+
+
+class QuestionType(StrEnum):
+    mcq = "mcq"
+    numeric = "numeric"
+
+
+class Question(Base):
+    """A practice or assessment question. Like lessons, only APPROVED questions are served."""
+
+    __tablename__ = "questions"
+    __table_args__ = (UniqueConstraint("topic_id", "kind", "slug", "language", "version"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    topic_id: Mapped[int] = mapped_column(ForeignKey("topics.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[QuestionKind] = mapped_column(_enum(QuestionKind, "question_kind"))
+    qtype: Mapped[QuestionType] = mapped_column(_enum(QuestionType, "question_type"))
+    slug: Mapped[str] = mapped_column(String(80))
+    order: Mapped[int] = mapped_column(Integer)
+    language: Mapped[str] = mapped_column(String(8), default="en")
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    status: Mapped[ContentStatus] = mapped_column(_enum(ContentStatus, "content_status"), default=ContentStatus.draft)
+    prompt: Mapped[str] = mapped_column(Text)
+    # mcq: [{"id": "a", "text": "..."}]
+    options: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    correct_option: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    numeric_answer: Mapped[float | None] = mapped_column(nullable=True)
+    tolerance: Mapped[float | None] = mapped_column(nullable=True)  # absolute tolerance
+    unit: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    explanation: Mapped[str] = mapped_column(Text)
+    source_note: Mapped[str | None] = mapped_column(String(300), nullable=True)
+
+
+class PracticeAnswer(Base):
+    __tablename__ = "practice_answers"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    question_id: Mapped[int] = mapped_column(ForeignKey("questions.id", ondelete="CASCADE"))
+    topic_id: Mapped[int] = mapped_column(ForeignKey("topics.id", ondelete="CASCADE"), index=True)
+    response: Mapped[str] = mapped_column(String(100))
+    is_correct: Mapped[bool]
+    answered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AssessmentAttempt(Base):
+    __tablename__ = "assessment_attempts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    topic_id: Mapped[int] = mapped_column(ForeignKey("topics.id", ondelete="CASCADE"), index=True)
+    score: Mapped[int] = mapped_column(Integer)
+    total: Mapped[int] = mapped_column(Integer)
+    passed: Mapped[bool]
+    # [{"question_id", "response", "is_correct"}]
+    answers: Mapped[list] = mapped_column(JSON)
+    submitted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AIQueryLog(Base):
+    """Minimal log of AI Teacher requests for evaluation: outcome and sources, no provider secrets."""
+
+    __tablename__ = "ai_query_logs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    topic_id: Mapped[int | None] = mapped_column(ForeignKey("topics.id", ondelete="SET NULL"), nullable=True)
+    question: Mapped[str] = mapped_column(Text)
+    explanation_language: Mapped[str] = mapped_column(String(12))
+    outcome: Mapped[str] = mapped_column(String(20))  # answered | no_content | unavailable
+    provider: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    source_topic_ids: Mapped[list] = mapped_column(JSON, default=list)
+    latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

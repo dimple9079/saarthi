@@ -11,7 +11,19 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db import SessionLocal
-from app.models import Availability, Chapter, ContentStatus, Role, Subject, Topic, TopicContent, User
+from app.models import (
+    Availability,
+    Chapter,
+    ContentStatus,
+    Question,
+    QuestionKind,
+    QuestionType,
+    Role,
+    Subject,
+    Topic,
+    TopicContent,
+    User,
+)
 from app.seed.curriculum import CHAPTERS, SHOWCASE, SUBJECTS, SYLLABUS_SESSION
 from app.security import hash_password
 
@@ -54,6 +66,32 @@ def upsert_content(db: Session, topic: Topic, language: str, body: dict, sources
             setattr(existing, k, v)
     else:
         db.add(TopicContent(topic_id=topic.id, language=language, version=CONTENT_VERSION, **fields))
+
+
+def upsert_questions(db: Session, topic: Topic, by_kind: dict, source_module: str) -> int:
+    n = 0
+    for kind, items in by_kind.items():
+        for order, q in enumerate(items, start=1):
+            row = db.scalars(
+                select(Question).where(
+                    Question.topic_id == topic.id, Question.kind == QuestionKind(kind), Question.slug == q["slug"],
+                    Question.language == "en", Question.version == CONTENT_VERSION,
+                )
+            ).first() or Question(topic_id=topic.id, kind=QuestionKind(kind), slug=q["slug"], language="en", version=CONTENT_VERSION)
+            row.order = order
+            row.qtype = QuestionType(q["qtype"])
+            row.prompt = q["prompt"]
+            row.options = q.get("options")
+            row.correct_option = q.get("correct_option")
+            row.numeric_answer = q.get("numeric_answer")
+            row.tolerance = q.get("tolerance")
+            row.unit = q.get("unit")
+            row.explanation = q["explanation"]
+            row.source_note = "Original SAARTHI question aligned to the approved lesson for this topic."
+            row.status = ContentStatus.approved
+            db.add(row)
+            n += 1
+    return n
 
 
 def seed(db: Session) -> dict:
@@ -100,6 +138,10 @@ def seed(db: Session) -> dict:
                 counts["topics"] += 1
                 upsert_content(db, t, "en", module.TOPICS[tslug], module.SOURCES, ContentStatus.approved, meta["review_notes"].get(tslug))
                 counts["approved"] += 1
+                qmod_name = meta.get("questions_module")
+                if qmod_name:
+                    qmod = importlib.import_module(f"app.seed.content.{qmod_name}")
+                    counts["questions"] = counts.get("questions", 0) + upsert_questions(db, t, qmod.QUESTIONS.get(tslug, {}), qmod_name)
                 if tslug == "position-and-displacement":
                     upsert_content(
                         db, t, "hi", module.T_POSITION_HI_DRAFT, module.SOURCES, ContentStatus.review,
@@ -127,10 +169,12 @@ def seed_users(db: Session) -> None:
 def reset_demo_progress(db: Session) -> int:
     from sqlalchemy import delete
 
-    from app.models import TopicProgress
+    from app.models import AIQueryLog, AssessmentAttempt, PracticeAnswer, TopicProgress
 
     ids = db.scalars(select(User.id).where(User.email.like("demo.%@saarthi.app"))).all()
-    n = db.execute(delete(TopicProgress).where(TopicProgress.user_id.in_(ids))).rowcount
+    n = 0
+    for model in (TopicProgress, PracticeAnswer, AssessmentAttempt, AIQueryLog):
+        n += db.execute(delete(model).where(model.user_id.in_(ids))).rowcount
     db.commit()
     return n
 

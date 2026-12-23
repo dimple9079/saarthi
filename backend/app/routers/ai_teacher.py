@@ -1,0 +1,96 @@
+import time
+from collections import defaultdict, deque
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+
+from app.ai.llm import get_provider
+from app.ai.teacher import ask
+from app.content_access import topic_has_approved_content
+from app.db import get_db
+from app.deps import require_student
+from app.models import AIQueryLog, Topic, User
+
+router = APIRouter(prefix="/api/ai-teacher", tags=["ai teacher"])
+
+RATE_LIMIT = 15  # questions per user per minute
+_recent: dict[int, deque] = defaultdict(deque)
+
+
+class AskIn(BaseModel):
+    question: str = Field(min_length=2, max_length=500)
+    topic_id: int | None = None
+    explanation_language: Literal["en", "hi", "hinglish"] = "en"
+
+
+class SourceOut(BaseModel):
+    topic_id: int
+    topic_title: str
+    chapter_title: str
+    subject: str
+    section: str
+
+
+class PassageOut(BaseModel):
+    source: SourceOut
+    text: str
+
+
+class AskOut(BaseModel):
+    outcome: Literal["answered", "no_content", "unavailable"]
+    message: str
+    answer: str | None
+    sources: list[SourceOut]
+    lesson_passages: list[PassageOut]
+    explanation_language: str
+
+
+class StatusOut(BaseModel):
+    configured: bool
+
+
+@router.get("/status", response_model=StatusOut)
+def teacher_status(_: User = Depends(require_student)):
+    return StatusOut(configured=get_provider().name != "none")
+
+
+@router.post("/ask", response_model=AskOut)
+def ask_teacher(data: AskIn, db: Session = Depends(get_db), user: User = Depends(require_student)):
+    now = time.monotonic()
+    q = _recent[user.id]
+    while q and now - q[0] > 60:
+        q.popleft()
+    if len(q) >= RATE_LIMIT:
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "You are asking very quickly. Please wait a minute and try again.")
+    q.append(now)
+
+    topic = None
+    if data.topic_id is not None:
+        topic = db.get(Topic, data.topic_id)
+        if topic is None or not topic_has_approved_content(db, topic.id):
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Topic not found.")
+
+    result = ask(db, data.question.strip(), data.explanation_language, topic.id if topic else None, topic.title if topic else None)
+    db.add(
+        AIQueryLog(
+            user_id=user.id,
+            topic_id=topic.id if topic else None,
+            question=data.question.strip()[:500],
+            explanation_language=data.explanation_language,
+            outcome=result.outcome,
+            provider=result.provider,
+            source_topic_ids=sorted({s.topic_id for s in result.sources}),
+            latency_ms=result.latency_ms,
+        )
+    )
+    db.commit()
+    return AskOut(
+        outcome=result.outcome,
+        message=result.message,
+        answer=result.answer,
+        sources=[SourceOut(**s.__dict__) for s in result.sources],
+        lesson_passages=[PassageOut(**p) for p in result.lesson_passages],
+        explanation_language=data.explanation_language,
+    )

@@ -1,37 +1,64 @@
 # SAARTHI progress record
 
 ## Current phase
-Phase 1 complete (local). Next: Phase 2, the complete Physics learning journey.
+Phase 2 complete (local): the full Physics journey works. Next: Phase 3, practice and assessments for the 3 other showcase chapters.
 
-## Completed deliverables (Phase 1)
-- Repository, FastAPI backend, React frontend, PostgreSQL with Alembic migration (upgrade and downgrade).
-- Cookie session auth (httpOnly JWT, SameSite=Lax, bcrypt) plus a custom-header CSRF guard. Login, register (always the student role), logout, preferences.
-- Server-side checks: every curriculum, content and progress endpoint requires sign-in, and progress is scoped to the signed-in user.
-- Database-driven curriculum: 4 subjects, Classes XI and XII, 105 chapters following the rationalised NCERT chapter lists. Maths XII Chapters 3 and 4 are merged into the showcase chapter "Matrices and Determinants". Non-showcase chapters are labelled "Coming soon".
-- 11 showcase topics with structured English lessons (definitions, equations with spoken forms and variable glossaries, graphs described in words with data tables, worked examples, matrices and Punnett squares as real tables). Each has a version, source references, a reviewer and review notes.
-- Approval gate in the backend (`content_access.py`): topic availability is worked out from approved content. A Hindi draft of Physics topic 1 is seeded in `review` status to show it is never served (English is shown instead, with an announcement).
-- Accessible UI: skip link, focus moves to the page heading on navigation, page titles, live regions, focusable error alerts, breadcrumbs, labelled landmarks and lists, visible focus outline, reduced-motion support.
-- Dashboard with progress summary and "continue learning"; lessons can be marked completed and stay saved after signing in again.
+## Completed deliverables
+### Phase 1
+- FastAPI, React, PostgreSQL and Alembic. Cookie JWT auth with a CSRF header guard. Every endpoint checks permissions on the server.
+- Database-driven curriculum: 105 chapters across Classes XI and XII, with 11 showcase topics that have approved English lessons, provenance and review data.
+- Backend approval gate (`content_access.py`). A Hindi draft is seeded in review and is never served.
+- Accessible UI: skip link, heading focus, live regions, breadcrumbs, landmarks, and nonvisual equations, graphs and matrices.
+
+### Phase 2 (Physics XI: Motion in a Straight Line)
+- Questions, practice answers, assessment attempts and AI query log tables (migration `2d4831392cd7`).
+- 40 approved questions: 5 topics, each with 3 practice and 5 assessment questions, multiple-choice and numeric, each with an explanation. All answers were hand-checked.
+- Numeric grading accepts the Unicode minus, a trailing unit and a decimal comma. "1e5"-style input is rejected (a bug found by tests and fixed).
+- Practice: answers are graded on the server, and feedback (correct answer and explanation) is announced through the live region. The last result is remembered. Answers are never sent to the browser before checking, and assessment questions cannot be checked through the practice endpoint.
+- Assessment: pass mark 60%. You are warned about unanswered questions before submitting. Focus moves to the result heading, and the result shows the score, percentage and a per-question review. Previous attempts are listed. A pass marks the topic completed. Attempts are private to each user (404 for anyone else).
+- AI Teacher (`/topics/:id/ask`, `/ask`):
+  - BM25 retrieval over approved English lessons only, with Hindi and Hinglish query expansion.
+  - Three outcomes. Answered: AI-generated notice plus source sections. No content: the exact required message, without calling the model. Unavailable: a notice plus the matching lesson passages.
+  - Looping or degenerate model output is detected and treated as unavailable.
+  - Provider-independent, OpenAI-compatible adapter; no key needed when switched off. Rate limit of 15 questions per minute per user. Each query is logged with its outcome and sources.
+- Dashboard shows best assessment scores. Lessons link to practice, assessment and the AI Teacher.
 
 ## Key decisions
-- Single service (FastAPI serves the built SPA), so there is no CORS setup and deployment is simple.
-- Equations are shown as Unicode notation plus a written "Read as" form, without MathJax for now; MathML will be considered after screen-reader checks.
-- Syllabus session recorded as 2026-27. Chapter lists follow the rationalised NCERT textbooks.
-- Determinant properties are labelled as enrichment: they are outside the rationalised NCERT text and the current CBSE syllabus.
+- Single service (FastAPI serves the SPA).
+- Equations are shown as Unicode notation plus a "Read as" form; no MathJax yet.
+- Syllabus session 2026-27, following the rationalised NCERT texts. Determinant properties are labelled as enrichment.
+- AI retrieval is lexical (BM25) inside the app, so there is no vector database.
+- For free verification, the AI was tested with local Ollama `qwen2.5:1.5b-instruct`.
 
-## Tests actually executed (23 Dec 2026, local sandbox, Ubuntu 26.04, PostgreSQL 18, Chromium headless shell 161)
-- Pytest: 18 passed (health and database, login failure paths, CSRF, auth required on all endpoints, tampered token, httpOnly cookie, no reviewer self-registration, curriculum from the database, navigation, all 11 topics load, provenance on every approved record, Hindi draft never served, draft topic hidden (404, shown as under development), progress kept after re-login, progress per user, input validation, 404s).
-- Vitest: 3 passed (equation, graph and matrix nonvisual rendering).
-- Playwright + axe-core (WCAG 2.0/2.1 A and AA plus best-practice tags): 8 passed. Covers the skip link, unauthenticated redirect, the login error being focused and announced, a keyboard-only journey (sign in, class, subject, chapter, topic, next topic), a no-keyboard-trap check, zero axe violations on the login, dashboard, subject and chapter pages and all 11 lesson pages, the Hindi fallback, and progress kept after signing out and in.
-- Not executed: real screen readers (NVDA, JAWS, VoiceOver, TalkBack are not available in the sandbox), manual responsive testing beyond one 390px screenshot, testing with blind students.
+## Tests actually executed (23 Dec 2026, local sandbox, PostgreSQL 18, Chromium headless)
+- Pytest, 52 passed:
+  - Phase 1 suite.
+  - Grading parser.
+  - Self-consistency of every seeded answer.
+  - Practice hides answers, grades and persists.
+  - Empty answers and assessment questions are rejected by the practice check.
+  - Assessment 40% fail and 60% pass, persistence after re-login, foreign question IDs (422), another user's attempt (404), unapproved questions never served.
+  - AI with a fake provider: grounded answer with sources; no-content without calling the LLM; the NO_ANSWER sentinel; provider error and disabled provider are unavailable with passages; degenerate output falls back; Hindi and Hinglish retrieval; rate limit; validation; drafts excluded from the corpus.
+- Vitest, 3 passed.
+- Playwright plus axe-core (WCAG 2.0/2.1 A and AA plus best-practice tags), 11 passed:
+  - Phase 1 suite.
+  - Full Physics journey: lesson → practice (error and feedback) → assessment (unanswered warning, fail result, retake, 5/5 pass) → sign out and in → dashboard shows the completion and best score. Zero axe violations on the practice, assessment, result, AI Teacher and dashboard pages.
+  - AI out-of-scope question gets the exact no-content message.
+  - AI in-scope question: passed both with AI off (unavailable plus passages) and with real Ollama (grounded answer in about 21 s).
+- Real model checks (Ollama qwen2.5:1.5b, CPU):
+  - English answers to "first equation of motion" and "slope of position–time graph" were accurate and grounded (17–27 s).
+  - "Newton's third law" was refused without calling the model.
+  - Hindi ("त्वरण क्या है?") and Hinglish answers looped or were meaningless; the guard now shows the lesson passages instead.
+- Not executed: real screen readers (NVDA, JAWS, VoiceOver, TalkBack), testing with blind students, a hosted LLM.
 
 ## Known bugs / limitations
-- Seed content has been checked by the build team only; independent subject-teacher review is pending.
-- Hindi lessons: only one draft, not approved. Hindi UI not started.
-- No rate limiting on login yet.
-- Not deployed yet.
+- Content checked by the build team only; independent teacher review is pending.
+- Hindi lessons are not approved, and there is no Hindi UI.
+- Hindi and Hinglish AI explanations need a stronger model than the 1.5B local one.
+- The AI rate limit is in memory (per process). No login rate limiting.
+- The local model is slow (about 20–50 s per answer on CPU).
+- Not deployed.
 
-## Next tasks (Phase 2)
-- Practice questions and assessments (database models, scoring, explanations, accessible forms) for the 5 Physics topics.
-- AI Teacher: provider-independent adapter, retrieval over approved content only, the three fallback cases.
-- Assessment results and progress on the dashboard.
+## Next tasks
+- Phase 3: practice and assessment questions for Biology, Maths and Chemistry (reusing the same components).
+- Phase 4: deployment with a hosted OpenAI-compatible free-tier key held as a server secret, plus login rate limiting.

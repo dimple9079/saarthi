@@ -1,0 +1,181 @@
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.content_access import approved_questions, topic_has_approved_content
+from app.db import get_db
+from app.deps import require_student
+from app.grading import correct_answer_text, grade, response_text
+from app.models import (
+    AssessmentAttempt,
+    ContentStatus,
+    PracticeAnswer,
+    Question,
+    QuestionKind,
+    Topic,
+    TopicProgress,
+    User,
+)
+from app.schemas import (
+    AnswerIn,
+    AnswerReview,
+    AssessmentIn,
+    AssessmentSet,
+    AttemptBrief,
+    AttemptResult,
+    CheckOut,
+    PracticeQuestionOut,
+    PracticeSet,
+    QuestionOut,
+)
+
+router = APIRouter(prefix="/api", tags=["practice and assessment"])
+
+PASS_MARK_PERCENT = 60
+
+
+def _topic_or_404(db: Session, topic_id: int) -> Topic:
+    topic = db.get(Topic, topic_id)
+    if topic is None or not topic_has_approved_content(db, topic_id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Topic not found.")
+    return topic
+
+
+def _q_out(q: Question) -> dict:
+    return dict(id=q.id, order=q.order, qtype=q.qtype.value, prompt=q.prompt, options=q.options, unit=q.unit)
+
+
+@router.get("/topics/{topic_id}/practice", response_model=PracticeSet)
+def practice_set(topic_id: int, db: Session = Depends(get_db), user: User = Depends(require_student)):
+    topic = _topic_or_404(db, topic_id)
+    qs = approved_questions(db, topic_id, QuestionKind.practice)
+    last: dict[int, bool] = {}
+    for a in db.scalars(
+        select(PracticeAnswer)
+        .where(PracticeAnswer.user_id == user.id, PracticeAnswer.topic_id == topic_id)
+        .order_by(PracticeAnswer.answered_at)
+    ):
+        last[a.question_id] = a.is_correct
+    return PracticeSet(
+        topic_id=topic.id,
+        topic_title=topic.title,
+        questions=[PracticeQuestionOut(**_q_out(q), last_result=last.get(q.id)) for q in qs],
+    )
+
+
+@router.post("/practice/questions/{question_id}/check", response_model=CheckOut)
+def check_practice(question_id: int, data: AnswerIn, db: Session = Depends(get_db), user: User = Depends(require_student)):
+    q = db.get(Question, question_id)
+    if q is None or q.status != ContentStatus.approved or q.kind != QuestionKind.practice:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Question not found.")
+    _topic_or_404(db, q.topic_id)
+    if not data.response.strip():
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Please give an answer before checking.")
+    ok = grade(q, data.response)
+    db.add(PracticeAnswer(user_id=user.id, question_id=q.id, topic_id=q.topic_id, response=data.response.strip()[:100], is_correct=ok))
+    db.commit()
+    return CheckOut(
+        question_id=q.id,
+        is_correct=ok,
+        your_answer=response_text(q, data.response),
+        correct_answer=correct_answer_text(q),
+        explanation=q.explanation,
+    )
+
+
+def _attempts(db: Session, user: User, topic_id: int) -> list[AssessmentAttempt]:
+    return list(
+        db.scalars(
+            select(AssessmentAttempt)
+            .where(AssessmentAttempt.user_id == user.id, AssessmentAttempt.topic_id == topic_id)
+            .order_by(AssessmentAttempt.submitted_at.desc())
+        )
+    )
+
+
+def _brief(a: AssessmentAttempt) -> AttemptBrief:
+    return AttemptBrief(id=a.id, score=a.score, total=a.total, passed=a.passed, submitted_at=a.submitted_at)
+
+
+@router.get("/topics/{topic_id}/assessment", response_model=AssessmentSet)
+def assessment_set(topic_id: int, db: Session = Depends(get_db), user: User = Depends(require_student)):
+    topic = _topic_or_404(db, topic_id)
+    qs = approved_questions(db, topic_id, QuestionKind.assessment)
+    return AssessmentSet(
+        topic_id=topic.id,
+        topic_title=topic.title,
+        pass_mark_percent=PASS_MARK_PERCENT,
+        questions=[QuestionOut(**_q_out(q)) for q in qs],
+        attempts=[_brief(a) for a in _attempts(db, user, topic_id)],
+    )
+
+
+def _result(db: Session, topic: Topic, attempt: AssessmentAttempt) -> AttemptResult:
+    qs = {q.id: q for q in db.scalars(select(Question).where(Question.id.in_([a["question_id"] for a in attempt.answers])))}
+    review = []
+    for a in attempt.answers:
+        q = qs.get(a["question_id"])
+        if q is None:
+            continue
+        review.append(
+            AnswerReview(
+                question_id=q.id,
+                order=q.order,
+                prompt=q.prompt,
+                is_correct=a["is_correct"],
+                your_answer=response_text(q, a.get("response")),
+                correct_answer=correct_answer_text(q),
+                explanation=q.explanation,
+            )
+        )
+    return AttemptResult(
+        **_brief(attempt).model_dump(),
+        topic_id=topic.id,
+        topic_title=topic.title,
+        percent=round(100 * attempt.score / attempt.total) if attempt.total else 0,
+        pass_mark_percent=PASS_MARK_PERCENT,
+        review=sorted(review, key=lambda r: r.order),
+    )
+
+
+@router.post("/topics/{topic_id}/assessment", response_model=AttemptResult, status_code=201)
+def submit_assessment(topic_id: int, data: AssessmentIn, db: Session = Depends(get_db), user: User = Depends(require_student)):
+    topic = _topic_or_404(db, topic_id)
+    qs = approved_questions(db, topic_id, QuestionKind.assessment)
+    if not qs:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "This topic has no assessment yet.")
+    valid_ids = {q.id for q in qs}
+    unknown = set(data.answers) - valid_ids
+    if unknown:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Some answers do not belong to this assessment.")
+    graded = []
+    for q in qs:
+        resp = data.answers.get(q.id)
+        resp = resp.strip()[:100] if resp else None
+        graded.append({"question_id": q.id, "response": resp, "is_correct": grade(q, resp)})
+    score = sum(1 for g in graded if g["is_correct"])
+    passed = score * 100 >= PASS_MARK_PERCENT * len(qs)
+    attempt = AssessmentAttempt(user_id=user.id, topic_id=topic_id, score=score, total=len(qs), passed=passed, answers=graded)
+    db.add(attempt)
+    if passed:
+        prog = db.scalars(select(TopicProgress).where(TopicProgress.user_id == user.id, TopicProgress.topic_id == topic_id)).first()
+        if prog is None:
+            prog = TopicProgress(user_id=user.id, topic_id=topic_id)
+            db.add(prog)
+        if prog.lesson_status != "completed":
+            from datetime import UTC, datetime
+
+            prog.lesson_status = "completed"
+            prog.completed_at = datetime.now(UTC)
+    db.commit()
+    db.refresh(attempt)
+    return _result(db, topic, attempt)
+
+
+@router.get("/assessment-attempts/{attempt_id}", response_model=AttemptResult)
+def get_attempt(attempt_id: int, db: Session = Depends(get_db), user: User = Depends(require_student)):
+    attempt = db.get(AssessmentAttempt, attempt_id)
+    # Same 404 for "missing" and "someone else's" so attempt IDs cannot be probed.
+    if attempt is None or attempt.user_id != user.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Result not found.")
+    return _result(db, db.get(Topic, attempt.topic_id), attempt)

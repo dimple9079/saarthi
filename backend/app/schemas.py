@@ -127,6 +127,8 @@ class TopicDetail(BaseModel):
     lesson_status: str | None
     previous_topic: TopicNav | None
     next_topic: TopicNav | None
+    practice_count: int = 0
+    assessment_count: int = 0
 
 
 class RecentTopic(BaseModel):
@@ -140,8 +142,93 @@ class RecentTopic(BaseModel):
     last_opened_at: datetime
 
 
+
+
+class QuestionOption(BaseModel):
+    id: str
+    text: str
+
+
+class QuestionOut(BaseModel):
+    """Never includes the correct answer."""
+
+    id: int
+    order: int
+    qtype: str
+    prompt: str
+    options: list[QuestionOption] | None
+    unit: str | None
+
+
+class PracticeQuestionOut(QuestionOut):
+    last_result: bool | None = None
+
+
+class PracticeSet(BaseModel):
+    topic_id: int
+    topic_title: str
+    questions: list[PracticeQuestionOut]
+
+
+class AnswerIn(BaseModel):
+    response: str = Field(max_length=100)
+
+
+class CheckOut(BaseModel):
+    question_id: int
+    is_correct: bool
+    your_answer: str
+    correct_answer: str
+    explanation: str
+
+
+class AttemptBrief(BaseModel):
+    id: int
+    score: int
+    total: int
+    passed: bool
+    submitted_at: datetime
+
+
+class AssessmentSet(BaseModel):
+    topic_id: int
+    topic_title: str
+    pass_mark_percent: int
+    questions: list[QuestionOut]
+    attempts: list[AttemptBrief]
+
+
+class AssessmentIn(BaseModel):
+    answers: dict[int, str] = Field(default_factory=dict)
+
+
+class AnswerReview(CheckOut):
+    prompt: str
+    order: int
+
+
+class AttemptResult(AttemptBrief):
+    topic_id: int
+    topic_title: str
+    percent: int
+    pass_mark_percent: int
+    review: list[AnswerReview]
+
+
+class AssessmentProgress(BaseModel):
+    topic_id: int
+    topic_title: str
+    chapter_title: str
+    best_score: int
+    total: int
+    passed: bool
+    attempts: int
+    last_submitted_at: datetime
+
+
 class ProgressSummary(BaseModel):
     topics_started: int
     topics_completed: int
     available_topics: int
     recent: list[RecentTopic]
+    assessments: list[AssessmentProgress]

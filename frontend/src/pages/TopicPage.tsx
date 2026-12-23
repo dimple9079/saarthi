@@ -66,6 +66,14 @@ export default function TopicPage() {
         Topic {data.order}: {data.title}
       </PageHeading>
 
+      <nav aria-label="Lesson tools" className="mb-6">
+        <ul className="flex flex-wrap gap-x-6 gap-y-2">
+          {data.practice_count > 0 && <li><Link to={`/topics/${data.id}/practice`}>Practice questions ({data.practice_count})</Link></li>}
+          {data.assessment_count > 0 && <li><Link to={`/topics/${data.id}/assessment`}>Take the assessment ({data.assessment_count} questions)</Link></li>}
+          <li><Link to={`/topics/${data.id}/ask`}>Ask the AI Teacher about this topic</Link></li>
+        </ul>
+      </nav>
+
       <fieldset className="mb-4">
         <legend className="font-semibold">Lesson language</legend>
         <div className="flex gap-4">
@@ -108,6 +116,17 @@ export default function TopicPage() {
           </button>
         )}
       </section>
+
+      {(data.practice_count > 0 || data.assessment_count > 0) && (
+        <section aria-labelledby="next-steps-heading" className="my-6">
+          <h2 id="next-steps-heading" className="text-2xl font-bold mb-2">Check your understanding</h2>
+          <ul className="list-disc pl-6">
+            {data.practice_count > 0 && <li><Link to={`/topics/${data.id}/practice`}>Practise with {data.practice_count} questions and instant feedback</Link></li>}
+            {data.assessment_count > 0 && <li><Link to={`/topics/${data.id}/assessment`}>Take the {data.assessment_count}-question assessment</Link></li>}
+            <li><Link to={`/topics/${data.id}/ask`}>Ask the AI Teacher a question</Link></li>
+          </ul>
+        </section>
+      )}
 
       <nav aria-label="Topic navigation" className="my-6">
         <ul className="flex flex-wrap justify-between gap-4">

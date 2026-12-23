@@ -15,6 +15,13 @@ class Settings(BaseSettings):
     frontend_dist: str = "../frontend/dist"
     environment: str = "development"
 
+    # AI Teacher (optional). See app/ai/llm.py.
+    llm_provider: str = "none"  # none | openai_compatible
+    llm_base_url: str = ""
+    llm_api_key: str = ""
+    llm_model: str = ""
+    llm_timeout_seconds: float = 60.0
+
 
 @lru_cache
 def get_settings() -> Settings:

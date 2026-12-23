@@ -32,6 +32,21 @@ export default function DashboardPage() {
               You have completed {progress.data.topics_completed} of {progress.data.available_topics} available topics, and opened{' '}
               {progress.data.topics_started}.
             </p>
+            {progress.data.assessments.length > 0 && (
+              <>
+                <h3 className="text-xl font-semibold mt-4 mb-2">Assessment results</h3>
+                <ul className="space-y-2">
+                  {progress.data.assessments.map((a) => (
+                    <li key={a.topic_id}>
+                      <Link to={`/topics/${a.topic_id}/assessment`}>{a.topic_title}</Link>
+                      <span>
+                        {' '}— best score {a.best_score} out of {a.total}, {a.passed ? 'passed' : 'not passed yet'}, {a.attempts} attempt{a.attempts === 1 ? '' : 's'}.
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
             {progress.data.recent.length > 0 ? (
               <>
                 <h3 className="text-xl font-semibold mt-4 mb-2">Continue learning</h3>

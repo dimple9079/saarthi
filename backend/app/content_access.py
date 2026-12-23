@@ -43,3 +43,34 @@ def count_approved_topics(db: Session) -> int:
         TopicContent.status == ContentStatus.approved
     )
     return db.scalar(stmt) or 0
+
+
+def topic_has_approved_content(db: Session, topic_id: int) -> bool:
+    stmt = select(TopicContent.id).where(
+        TopicContent.topic_id == topic_id, TopicContent.status == ContentStatus.approved
+    ).limit(1)
+    return db.scalar(stmt) is not None
+
+
+def approved_questions(db: Session, topic_id: int, kind) -> list:
+    from app.models import Question
+
+    stmt = (
+        select(Question)
+        .where(Question.topic_id == topic_id, Question.kind == kind, Question.status == ContentStatus.approved)
+        .order_by(Question.order)
+    )
+    return list(db.scalars(stmt).all())
+
+
+def approved_corpus(db: Session, language: str = "en") -> list[TopicContent]:
+    """All latest approved lesson versions in a language: the ONLY material AI retrieval may use."""
+    rows = db.scalars(
+        select(TopicContent)
+        .where(TopicContent.language == language, TopicContent.status == ContentStatus.approved)
+        .order_by(TopicContent.topic_id, TopicContent.version.desc())
+    ).all()
+    latest: dict[int, TopicContent] = {}
+    for r in rows:
+        latest.setdefault(r.topic_id, r)
+    return list(latest.values())
