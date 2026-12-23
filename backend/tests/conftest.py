@@ -39,3 +39,18 @@ def student(client):
     r = client.post("/api/auth/login", json=DEMO, headers=HDR)
     assert r.status_code == 200, r.text
     return client
+
+
+@pytest.fixture(autouse=True)
+def _reset_rate_limits():
+    from sqlalchemy import delete
+
+    from app.models import RateLimitEvent
+
+    with SessionLocal() as db:
+        db.execute(delete(RateLimitEvent))
+        db.commit()
+    yield
+
+
+REVIEWER = {"email": "demo.reviewer@saarthi.app", "password": DEMO["password"]}

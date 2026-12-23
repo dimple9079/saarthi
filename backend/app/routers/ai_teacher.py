@@ -1,11 +1,10 @@
-import time
-from collections import defaultdict, deque
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from app import ratelimit
 from app.ai.llm import get_provider
 from app.ai.teacher import ask
 from app.content_access import topic_has_approved_content
@@ -15,8 +14,7 @@ from app.models import AIQueryLog, Topic, User
 
 router = APIRouter(prefix="/api/ai-teacher", tags=["ai teacher"])
 
-RATE_LIMIT = 15  # questions per user per minute
-_recent: dict[int, deque] = defaultdict(deque)
+RATE_LIMIT = 15  # questions per user per minute (PostgreSQL-backed; survives restarts and multiple workers)
 
 
 class AskIn(BaseModel):
@@ -58,13 +56,12 @@ def teacher_status(_: User = Depends(require_student)):
 
 @router.post("/ask", response_model=AskOut)
 def ask_teacher(data: AskIn, db: Session = Depends(get_db), user: User = Depends(require_student)):
-    now = time.monotonic()
-    q = _recent[user.id]
-    while q and now - q[0] > 60:
-        q.popleft()
-    if len(q) >= RATE_LIMIT:
-        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "You are asking very quickly. Please wait a minute and try again.")
-    q.append(now)
+    if not ratelimit.hit(db, "ai_ask", str(user.id), RATE_LIMIT, 60):
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "You are asking very quickly. Please wait a minute and try again.",
+            headers={"Retry-After": "60"},
+        )
 
     topic = None
     if data.topic_id is not None:

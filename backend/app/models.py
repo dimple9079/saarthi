@@ -12,6 +12,7 @@ from sqlalchemy import (
     DateTime,
     Enum,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -231,4 +232,48 @@ class AIQueryLog(Base):
     provider: Mapped[str | None] = mapped_column(String(80), nullable=True)
     source_topic_ids: Mapped[list] = mapped_column(JSON, default=list)
     latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class RateLimitEvent(Base):
+    """One counted event (failed login, AI question) for database-backed rate limiting.
+
+    Stored in PostgreSQL so limits hold across restarts and multiple worker processes.
+    """
+
+    __tablename__ = "rate_limit_events"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    bucket: Mapped[str] = mapped_column(String(32))
+    key: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
+
+    __table_args__ = (Index("ix_rate_limit_bucket_key_time", "bucket", "key", "created_at"),)
+
+
+class ReviewerType(StrEnum):
+    build_team = "build_team"  # automated or build-team checks: NOT an independent academic approval
+    independent_teacher = "independent_teacher"  # a subject teacher outside the build team
+
+
+class ReviewVerdict(StrEnum):
+    approved = "approved"
+    changes_requested = "changes_requested"
+    rejected = "rejected"
+
+
+class ContentReview(Base):
+    """Academic review record for a topic's lesson or one of its questions."""
+
+    __tablename__ = "content_reviews"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    topic_id: Mapped[int] = mapped_column(ForeignKey("topics.id", ondelete="CASCADE"), index=True)
+    question_id: Mapped[int | None] = mapped_column(ForeignKey("questions.id", ondelete="CASCADE"), nullable=True)
+    reviewer_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    reviewer_name: Mapped[str] = mapped_column(String(120))
+    reviewer_type: Mapped[ReviewerType] = mapped_column(_enum(ReviewerType, "reviewer_type"))
+    verdict: Mapped[ReviewVerdict] = mapped_column(_enum(ReviewVerdict, "review_verdict"))
+    checks: Mapped[list] = mapped_column(JSON, default=list)  # e.g. ["ncert_alignment", "units", "answer_key"]
+    notes: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

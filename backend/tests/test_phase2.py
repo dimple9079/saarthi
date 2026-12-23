@@ -196,12 +196,10 @@ class FakeProvider:
 def fake():
     from app.routers import ai_teacher
 
-    ai_teacher._recent.clear()
     p = FakeProvider()
     llm.set_provider_override(p)
     yield p
     llm.set_provider_override(None)
-    ai_teacher._recent.clear()
 
 
 def ask(c, question, **kw):
@@ -243,7 +241,6 @@ def test_ai_unavailable_returns_lesson_passages(student, fake):
 def test_ai_disabled_provider_is_unavailable(student):
     from app.routers import ai_teacher
 
-    ai_teacher._recent.clear()
     llm.set_provider_override(llm.DisabledProvider())
     try:
         assert student.get("/api/ai-teacher/status").json()["configured"] is False

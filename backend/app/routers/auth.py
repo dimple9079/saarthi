@@ -1,7 +1,8 @@
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app import ratelimit
 from app.config import get_settings
 from app.db import get_db
 from app.deps import get_current_user
@@ -28,14 +29,38 @@ def _set_session(response: Response, user: User) -> None:
     )
 
 
+# Failed-login limits (PostgreSQL-backed). Per account and per client address.
+LOGIN_WINDOW_SECONDS = 15 * 60
+LOGIN_MAX_FAILS_PER_EMAIL = 5
+LOGIN_MAX_FAILS_PER_IP = 30
+_LOCKED = "Too many failed sign-in attempts. Please wait 15 minutes and try again."
+
+
+def _client_ip(request: Request) -> str:
+    # Only trust X-Forwarded-For when explicitly configured to sit behind a proxy.
+    if get_settings().trust_proxy_headers:
+        fwd = request.headers.get("x-forwarded-for", "")
+        if fwd:
+            return fwd.split(",")[0].strip()[:64]
+    return (request.client.host if request.client else "unknown")[:64]
+
+
 @router.post("/login", response_model=UserOut)
-def login(data: LoginIn, response: Response, db: Session = Depends(get_db)) -> User:
-    user = db.scalars(select(User).where(func.lower(User.email) == data.email.lower())).first()
-    if user is None:
-        verify_password(data.password, _DUMMY_HASH)
+def login(data: LoginIn, request: Request, response: Response, db: Session = Depends(get_db)) -> User:
+    email = data.email.lower()
+    ip = _client_ip(request)
+    if (
+        ratelimit.count(db, "login_email", email, LOGIN_WINDOW_SECONDS) >= LOGIN_MAX_FAILS_PER_EMAIL
+        or ratelimit.count(db, "login_ip", ip, LOGIN_WINDOW_SECONDS) >= LOGIN_MAX_FAILS_PER_IP
+    ):
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, _LOCKED, headers={"Retry-After": str(LOGIN_WINDOW_SECONDS)})
+    user = db.scalars(select(User).where(func.lower(User.email) == email)).first()
+    ok = verify_password(data.password, user.password_hash if user else _DUMMY_HASH) and user is not None
+    if not ok:
+        ratelimit.record(db, "login_email", email)
+        ratelimit.record(db, "login_ip", ip)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Email or password is incorrect.")
-    if not verify_password(data.password, user.password_hash):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Email or password is incorrect.")
+    ratelimit.clear(db, "login_email", email)
     _set_session(response, user)
     return user
 

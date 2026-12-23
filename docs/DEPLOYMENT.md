@@ -1,0 +1,41 @@
+# SAARTHI deployment guide
+
+Single service: FastAPI serves the API under `/api` and the built React app. One PostgreSQL database.
+No Redis, no vector database, and no paid service is required.
+
+## System packages
+- Python 3.12, Node 20+ (build only), PostgreSQL 14+ client tools (`pg_dump`, `pg_restore`)
+- `liblouis-bin liblouis-data` (Braille translation), `librsvg2-bin` (tactile PDF export via `rsvg-convert`)
+
+## Steps
+1. `cd frontend && npm ci && npm run build` (outputs `frontend/dist`).
+2. `cd backend && python -m venv .venv && .venv/bin/pip install -r requirements.txt`.
+3. Set the environment (see `backend/.env.example`). With `SAARTHI_ENVIRONMENT=production` the API
+   **refuses to start** if the secret key is the default or shorter than 32 characters, cookies are not
+   `Secure`, the database URL uses the development password, or unreviewed Hindi/Hinglish AI is switched on.
+4. `.venv/bin/alembic upgrade head` (additive migrations; review before running against real data).
+5. Seed curriculum only on a new, empty database: `PYTHONPATH=. .venv/bin/python -m app.seed.run`.
+   Set `SAARTHI_DEMO_PASSWORD`; do not keep the public demo password in production.
+6. Run: `.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2` behind HTTPS.
+7. Check: `curl https://<host>/api/health` returns `{"status":"ok","database":"ok"}`.
+
+## Security controls in the code
+- Session: HttpOnly, SameSite=Lax JWT cookie; `Secure` required in production. Custom-header CSRF guard on all writes.
+- Failed sign-ins: 5 per account and 30 per client address per 15 minutes, stored in PostgreSQL
+  (`rate_limit_events`), so limits survive restarts and apply across workers.
+- AI Teacher: 15 questions per student per minute, also in PostgreSQL.
+- Headers: CSP (`'self'` only), `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`,
+  `Permissions-Policy` (microphone for this site only), HSTS when cookies are secure, `Cache-Control: no-store` on the API.
+- Errors: unhandled exceptions return a generic message with a request id; details go to the JSON log on stdout.
+- API docs (`/docs`, `/openapi.json`) are disabled in production.
+- Authorization on the backend: student data queries are filtered by the signed-in user; review APIs need the reviewer role.
+- Old rate-limit rows can be removed with `app.ratelimit.prune()` (e.g. from a daily job).
+
+## Backups
+`DATABASE_URL=postgresql://... scripts/ops/backup.sh /path/to/backups` creates a custom-format `pg_dump`,
+verifies it with `pg_restore --list`, and deletes dumps older than `KEEP_DAYS` (default 14).
+Restoring with `--clean` overwrites the target database; do it only with approval.
+Tested locally on 23 Dec 2026: backup created and restored into a scratch database (88 questions, 34 users), then the scratch database was dropped.
+
+## Not done
+- No production deployment has been made from this guide yet. Hosting and a managed PostgreSQL need the owner's account and approval.

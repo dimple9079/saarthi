@@ -13,7 +13,9 @@ class Settings(BaseSettings):
     cookie_secure: bool = False
     cookie_name: str = "saarthi_session"
     frontend_dist: str = "../frontend/dist"
-    environment: str = "development"
+    environment: str = "development"  # development | test | production
+    trust_proxy_headers: bool = False
+    log_level: str = "INFO"
 
     # AI Teacher (optional). See app/ai/llm.py.
     llm_provider: str = "none"  # none | openai_compatible
@@ -24,6 +26,23 @@ class Settings(BaseSettings):
     # Hindi/Hinglish AI explanations stay off until the configured model has been checked for them.
     # When off, students get the approved lesson passages instead of an unverified generated answer.
     llm_non_english_verified: bool = False
+
+
+INSECURE_SECRET = "dev-only-insecure-secret-change-me"
+
+
+def production_problems(s: "Settings") -> list[str]:
+    """Settings that must never reach production. The app refuses to start if any are present."""
+    problems = []
+    if s.secret_key == INSECURE_SECRET or len(s.secret_key) < 32:
+        problems.append("SAARTHI_SECRET_KEY must be set to a random value of at least 32 characters.")
+    if not s.cookie_secure:
+        problems.append("SAARTHI_COOKIE_SECURE must be true (HTTPS only).")
+    if "saarthi_dev" in s.database_url:
+        problems.append("SAARTHI_DATABASE_URL still uses the development password.")
+    if s.llm_non_english_verified:
+        problems.append("SAARTHI_LLM_NON_ENGLISH_VERIFIED must stay false until Hindi/Hinglish output is reviewed.")
+    return problems
 
 
 @lru_cache
