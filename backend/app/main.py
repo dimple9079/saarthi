@@ -7,7 +7,7 @@ from sqlalchemy import text
 
 from app.config import get_settings
 from app.db import engine
-from app.routers import ai_teacher, assessment, auth, curriculum, progress
+from app.routers import accessible, ai_teacher, assessment, auth, curriculum, progress
 
 app = FastAPI(title="SAARTHI API", version="0.1.0")
 
@@ -37,6 +37,7 @@ app.include_router(curriculum.router)
 app.include_router(progress.router)
 app.include_router(assessment.router)
 app.include_router(ai_teacher.router)
+app.include_router(accessible.router)
 
 # Serve the built frontend (single-service deployment). In development Vite proxies /api.
 dist = Path(get_settings().frontend_dist).resolve()
