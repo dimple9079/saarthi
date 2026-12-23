@@ -17,7 +17,7 @@ export default function Layout() {
 
   return (
     <VoiceProvider>
-      <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:bg-white focus:text-brand focus:p-3 focus:font-semibold">
+      <a href="#main" onClick={(e) => { e.preventDefault(); document.getElementById('main')?.focus() }} className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:bg-white focus:text-brand focus:p-3 focus:font-semibold">
         Skip to main content
       </a>
       <header className="bg-brand text-white">

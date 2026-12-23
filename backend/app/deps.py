@@ -8,7 +8,15 @@ from app.security import decode_access_token
 
 
 def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
-    token = request.cookies.get(get_settings().cookie_name)
+    s = get_settings()
+    token = request.cookies.get(s.cookie_name)
+    if not token and s.allow_bearer_tokens:
+        auth = request.headers.get("authorization", "")
+        if auth.lower().startswith("bearer "):
+            token = auth[7:].strip()
+        else:
+            # The hosted preview proxy strips Authorization, so a custom header is accepted too (same gate).
+            token = request.headers.get("x-saarthi-session", "").strip() or None
     user_id = decode_access_token(token) if token else None
     user = db.get(User, user_id) if user_id else None
     if user is None:

@@ -40,6 +40,11 @@ class UserOut(BaseModel):
     voice_response_language: str
 
 
+class SessionOut(UserOut):
+    # Only populated when SAARTHI_ALLOW_BEARER_TOKENS is on (hosted preview whose proxy strips cookies/headers).
+    session_token: str | None = None
+
+
 class SubjectSummary(BaseModel):
     slug: str
     name: str

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { PageHeading } from '../lib/a11y'
-import { CLASS_LABEL } from '../lib/api'
+import { CLASS_LABEL, apiUrl } from '../lib/api'
 import { useApi } from '../lib/useApi'
 import type { TopicDetail } from '../lib/types'
 import { Breadcrumbs, ErrorMessage, Loading } from '../components/Status'
@@ -43,7 +43,7 @@ export default function AccessibleFormatsPage() {
   if (topic.loading && !topic.data) return <Loading what="topic" />
   if (topic.error || !topic.data) return <ErrorMessage error={topic.error!} />
   const t = topic.data
-  const base = `/api/topics/${t.id}/braille?${query}`
+  const base = apiUrl(`/api/topics/${t.id}/braille?${query}`)
 
   return (
     <>
@@ -170,9 +170,9 @@ export default function AccessibleFormatsPage() {
                 <h4 className="font-semibold">How to explore it by touch</h4>
                 <ol className="list-decimal pl-6 mb-2">{g.touch_instructions.map((s, i) => <li key={i}>{s}</li>)}</ol>
                 <ul className="flex flex-wrap gap-x-6 gap-y-2">
-                  <li><a href={`/api/topics/${t.id}/tactile/${g.id}?format=svg`} download>Download {g.title} as SVG</a></li>
+                  <li><a href={apiUrl(`/api/topics/${t.id}/tactile/${g.id}?format=svg`)} download>Download {g.title} as SVG</a></li>
                   {tactile.data!.production.pdf_available && (
-                    <li><a href={`/api/topics/${t.id}/tactile/${g.id}?format=pdf`} download>Download {g.title} as PDF</a></li>
+                    <li><a href={apiUrl(`/api/topics/${t.id}/tactile/${g.id}?format=pdf`)} download>Download {g.title} as PDF</a></li>
                   )}
                 </ul>
               </article>

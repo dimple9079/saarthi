@@ -1,6 +1,9 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { BrowserRouter } from 'react-router-dom'
+import { BrowserRouter, HashRouter } from 'react-router-dom'
+
+// The hosted preview serves a single entry file, so it uses hash routes; normal deployments use real paths.
+const Router = import.meta.env.VITE_ROUTER === 'hash' ? HashRouter : BrowserRouter
 import './index.css'
 import App from './App'
 import { AuthProvider } from './lib/auth'
@@ -8,12 +11,12 @@ import { AnnouncerProvider } from './lib/a11y'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <BrowserRouter>
+    <Router>
       <AnnouncerProvider>
         <AuthProvider>
           <App />
         </AuthProvider>
       </AnnouncerProvider>
-    </BrowserRouter>
+    </Router>
   </StrictMode>,
 )

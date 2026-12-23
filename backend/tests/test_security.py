@@ -110,3 +110,27 @@ def test_reviewer_sees_answer_keys_students_do_not(reviewer):
 
 def test_student_cannot_read_review_questions(student):
     assert student.get("/api/review/topics/1/questions").status_code == 403
+
+
+def test_bearer_tokens_off_by_default(client):
+    r = client.post("/api/auth/login", json=DEMO, headers=HDR)
+    assert "X-Session-Token" not in r.headers
+    assert r.json().get("session_token") is None
+    fresh = TestClient(app)
+    assert fresh.get("/api/auth/me", headers={"Authorization": "Bearer anything"}).status_code == 401
+    tok = r.json().get("session_token") or "x"
+    assert fresh.get("/api/auth/me", headers={"X-Saarthi-Session": tok}).status_code == 401
+
+
+def test_bearer_tokens_when_enabled_for_preview(monkeypatch):
+    from app.config import get_settings
+    monkeypatch.setattr(get_settings(), "allow_bearer_tokens", True)
+    c = TestClient(app)
+    r = c.post("/api/auth/login", json=DEMO, headers=HDR)
+    tok = r.headers["X-Session-Token"]
+    assert r.json()["session_token"] == tok
+    fresh = TestClient(app)
+    assert fresh.get("/api/auth/me", headers={"Authorization": f"Bearer {tok}"}).status_code == 200
+    assert fresh.get("/api/auth/me", headers={"Authorization": "Bearer forged"}).status_code == 401
+    assert fresh.get("/api/auth/me", headers={"X-Saarthi-Session": tok}).status_code == 200
+    assert fresh.get("/api/auth/me", headers={"X-Saarthi-Session": "forged"}).status_code == 401

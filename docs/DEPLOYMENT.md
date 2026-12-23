@@ -39,3 +39,19 @@ Tested locally on 23 Dec 2026: backup created and restored into a scratch databa
 
 ## Not done
 - No production deployment has been made from this guide yet. Hosting and a managed PostgreSQL need the owner's account and approval.
+
+## Hosted preview (not production)
+
+A preview of the current build is hosted on Perplexity's site preview. That proxy forwards
+requests to the API running inside the build sandbox and **strips cookies and the
+`Authorization` header**, so the preview runs the API with `SAARTHI_ALLOW_BEARER_TOKENS=true`:
+login also returns `session_token`, which the frontend keeps in memory only (never
+localStorage) and sends as `X-Saarthi-Session`. This flag is **off by default** and must stay
+off in production, where the HttpOnly cookie is used.
+
+Build: `cd frontend && VITE_API_BASE=__PORT_8000__ VITE_ROUTER=hash npx vite build --base ./ --outDir ../preview-dist --emptyOutDir`
+
+Preview limitations:
+- The preview only works while the sandbox API is running, and it uses the dev database and demo accounts.
+- BRF/SVG download links are plain `<a href>` links and do not carry the in-memory token, so in the preview they return 401. The Braille and tactile text shown on the page still works. With cookie auth in production the downloads work, as the e2e tests show.
+- The preview is not a production deployment: no managed Postgres, no TLS-terminated custom domain, no backups.

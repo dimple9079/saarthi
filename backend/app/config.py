@@ -15,6 +15,9 @@ class Settings(BaseSettings):
     frontend_dist: str = "../frontend/dist"
     environment: str = "development"  # development | test | production
     trust_proxy_headers: bool = False
+    # Hosted-preview only: some preview proxies drop cookies. When true, sign-in also returns the session token in
+    # an X-Session-Token header and the API accepts "Authorization: Bearer". The frontend keeps it in memory only.
+    allow_bearer_tokens: bool = False
     log_level: str = "INFO"
 
     # AI Teacher (optional). See app/ai/llm.py.

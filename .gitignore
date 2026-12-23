@@ -13,3 +13,4 @@ frontend/playwright-report/
 *.env
 !.env.example
 *.zip
+preview-dist/

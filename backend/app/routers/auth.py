@@ -7,7 +7,7 @@ from app.config import get_settings
 from app.db import get_db
 from app.deps import get_current_user
 from app.models import Role, User
-from app.schemas import LoginIn, PreferencesIn, RegisterIn, UserOut
+from app.schemas import LoginIn, PreferencesIn, RegisterIn, SessionOut, UserOut
 from app.security import create_access_token, hash_password, verify_password
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -16,17 +16,24 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 _DUMMY_HASH = hash_password("timing-equaliser-not-a-real-password")
 
 
-def _set_session(response: Response, user: User) -> None:
+def _set_session(response: Response, user: User) -> SessionOut:
     s = get_settings()
+    token = create_access_token(user.id)
+    if s.allow_bearer_tokens:
+        response.headers["X-Session-Token"] = token
     response.set_cookie(
         s.cookie_name,
-        create_access_token(user.id),
+        token,
         httponly=True,
         secure=s.cookie_secure,
         samesite="lax",
         max_age=s.access_token_minutes * 60,
         path="/",
     )
+    out = SessionOut.model_validate(user)
+    if s.allow_bearer_tokens:
+        out.session_token = token
+    return out
 
 
 # Failed-login limits (PostgreSQL-backed). Per account and per client address.
@@ -45,8 +52,8 @@ def _client_ip(request: Request) -> str:
     return (request.client.host if request.client else "unknown")[:64]
 
 
-@router.post("/login", response_model=UserOut)
-def login(data: LoginIn, request: Request, response: Response, db: Session = Depends(get_db)) -> User:
+@router.post("/login", response_model=SessionOut)
+def login(data: LoginIn, request: Request, response: Response, db: Session = Depends(get_db)) -> SessionOut:
     email = data.email.lower()
     ip = _client_ip(request)
     if (
@@ -61,12 +68,11 @@ def login(data: LoginIn, request: Request, response: Response, db: Session = Dep
         ratelimit.record(db, "login_ip", ip)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Email or password is incorrect.")
     ratelimit.clear(db, "login_email", email)
-    _set_session(response, user)
-    return user
+    return _set_session(response, user)
 
 
-@router.post("/register", response_model=UserOut, status_code=201)
-def register(data: RegisterIn, response: Response, db: Session = Depends(get_db)) -> User:
+@router.post("/register", response_model=SessionOut, status_code=201)
+def register(data: RegisterIn, response: Response, db: Session = Depends(get_db)) -> SessionOut:
     exists = db.scalars(select(User).where(func.lower(User.email) == data.email.lower())).first()
     if exists:
         raise HTTPException(status.HTTP_409_CONFLICT, "An account with this email already exists.")
@@ -79,8 +85,7 @@ def register(data: RegisterIn, response: Response, db: Session = Depends(get_db)
     )
     db.add(user)
     db.commit()
-    _set_session(response, user)
-    return user
+    return _set_session(response, user)
 
 
 @router.post("/logout", status_code=204)
