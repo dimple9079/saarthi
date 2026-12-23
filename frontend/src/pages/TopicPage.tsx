@@ -79,6 +79,7 @@ export default function TopicPage() {
           {data.practice_count > 0 && <li><Link to={`/topics/${data.id}/practice`}>Practice questions ({data.practice_count})</Link></li>}
           {data.assessment_count > 0 && <li><Link to={`/topics/${data.id}/assessment`}>Take the assessment ({data.assessment_count} questions)</Link></li>}
           <li><Link to={`/topics/${data.id}/ask`}>Ask the AI Teacher about this topic</Link></li>
+          <li><Link to={`/topics/${data.id}/formats`}>Braille file and tactile diagrams</Link></li>
         </ul>
       </nav>
 
