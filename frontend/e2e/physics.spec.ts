@@ -74,7 +74,7 @@ test('full Physics journey: lesson → practice → assessment → result → sa
   await expect(page.getByRole('heading', { level: 1, name: 'Assessment: Acceleration' })).toBeFocused()
   await axe(page, 'assessment page')
   await page.getByRole('button', { name: 'Submit assessment' }).click()
-  await expect(page.getByRole('alert').filter({ hasText: 'You have not answered' })).toBeFocused()
+  await expect(page.getByTestId('unanswered-warning')).toBeFocused()
   await page.getByRole('button', { name: 'Submit anyway' }).click()
   const result = page.getByRole('heading', { level: 2, name: /Your result: 0 out of 5/ })
   await expect(result).toBeFocused()

@@ -16,7 +16,7 @@ from sqlalchemy import select
 
 from app.ai import llm
 from app.ai.retrieval import build_passages, retrieve
-from app.ai.teacher import NO_CONTENT_MESSAGE, ask
+from app.ai.teacher import NO_CONTENT_MESSAGE, ask, ungrounded_numbers
 from app.config import get_settings
 from app.db import SessionLocal
 from app.models import Topic
@@ -71,7 +71,7 @@ def run_case(db, slug_to_id, case, passages):
         if facts and not any(f.lower() in ans.lower() for f in facts):
             ok = False; checks.append(f"missing key fact (any of {facts})")
         ctx = " ".join(p.text for p in retrieve(passages, q, topic_id=tid).passages)
-        fabricated = sorted(norm_nums(ans) - norm_nums(ctx) - {"1", "2"})
+        fabricated = sorted(ungrounded_numbers(ans, ctx))  # same rule the app uses
         if fabricated:
             ok = False; checks.append(f"numbers not in approved passages: {fabricated}")
         if not r.sources:

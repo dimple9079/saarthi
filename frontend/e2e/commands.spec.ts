@@ -79,7 +79,7 @@ test('typed commands drive the full journey in English, Hinglish and Hindi', asy
   await expect(page.getByTestId('announcer')).toContainText('There is nothing waiting for confirmation.')
   await command(page, 'submit kar do')
   await command(page, 'haan')
-  await expect(page.getByRole('alert').filter({ hasText: 'You have not answered' })).toBeVisible()
+  await expect(page.getByTestId('unanswered-warning')).toBeVisible()
   await command(page, 'जमा करो')
   await command(page, 'हाँ')
   await expect(page.getByRole('heading', { level: 2, name: /Your result: 0 out of 5/ })).toBeVisible()

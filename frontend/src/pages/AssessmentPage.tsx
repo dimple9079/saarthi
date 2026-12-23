@@ -23,6 +23,8 @@ export default function AssessmentPage() {
   const [err, setErr] = useState<string | null>(null)
   const resultRef = useRef<HTMLHeadingElement>(null)
   const warnRef = useRef<HTMLDivElement>(null)
+  // The unanswered warning is focused (tabIndex -1) as a named group rather than role="alert": with both, Orca read it three times;
+  // as a plain div, Orca read nothing on focus. Verified in Orca 2026-12-23.
 
   const cursor = useQuestionCursor(data?.questions.length ?? 0, 'assess')
   const formRef = useRef<HTMLFormElement>(null)
@@ -117,11 +119,11 @@ export default function AssessmentPage() {
               ))}
             </ol>
             {confirmUnanswered && unanswered.length > 0 && (
-              <div ref={warnRef} tabIndex={-1} role="alert" className="mt-4 border-l-4 border-amber-700 bg-amber-50 p-3">
-                <p className="font-semibold">
+              <div ref={warnRef} data-testid="unanswered-warning" tabIndex={-1} role="group" aria-labelledby="unanswered-text unanswered-next" className="mt-4 border-l-4 border-amber-700 bg-amber-50 p-3">
+                <p id="unanswered-text" className="font-semibold">
                   You have not answered question{unanswered.length > 1 ? 's' : ''} {unanswered.join(', ')}. Unanswered questions are marked wrong.
                 </p>
-                <p>Press "Submit anyway" to submit now, or go back and answer them.</p>
+                <p id="unanswered-next">Press "Submit anyway" to submit now, or go back and answer them.</p>
               </div>
             )}
             {err && <p className="mt-2 text-red-800 font-semibold">{err}</p>}

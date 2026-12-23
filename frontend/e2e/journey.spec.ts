@@ -204,7 +204,7 @@ test('keyboard-only practice, assessment submission, results and formats page', 
   await (await tabTo(page, /Go to the assessment/)).press('Enter')
   await expect(page.getByRole('heading', { level: 1, name: /Assessment:/ })).toBeFocused()
   await (await tabToRole(page, 'button', 'Submit assessment')).press('Enter')
-  const warn = page.getByRole('alert').filter({ hasText: 'You have not answered' })
+  const warn = page.getByTestId('unanswered-warning')
   await expect(warn).toBeFocused()
   await (await tabToRole(page, 'button', 'Submit anyway')).press('Enter')
   await expect(page.getByRole('heading', { level: 2, name: /Your result: 0 out of 5/ })).toBeFocused()
