@@ -53,6 +53,7 @@ function PracticeItem({ q, number, formRef }: { q: PracticeSet['questions'][numb
 
   async function check(e: React.FormEvent) {
     e.preventDefault()
+    if (busy) return // button stays focusable (aria-disabled) so focus is never lost
     if (!value.trim()) {
       setErr('Please give an answer before checking.')
       announce(`Question ${number}: please give an answer before checking.`, 'assertive')
@@ -79,7 +80,7 @@ function PracticeItem({ q, number, formRef }: { q: PracticeSet['questions'][numb
       {q.last_result !== null && !result && (
         <p className="text-muted mb-2">Last time you answered this {q.last_result ? 'correctly' : 'incorrectly'}.</p>
       )}
-      <button type="submit" disabled={busy} className="bg-brand text-white font-semibold px-4 py-2 rounded hover:bg-brand-dark disabled:opacity-60">
+      <button type="submit" aria-disabled={busy} className="bg-brand text-white font-semibold px-4 py-2 rounded hover:bg-brand-dark aria-disabled:opacity-60">
         {busy ? 'Checking…' : `Check answer to question ${number}`}
       </button>
       {err && <p className="mt-2 text-red-800 font-semibold">{err}</p>}

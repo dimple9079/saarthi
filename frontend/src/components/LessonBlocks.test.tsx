@@ -10,7 +10,8 @@ describe('LessonBlock nonvisual representations', () => {
       variables: [{ symbol: 'v', spoken: 'v', meaning: 'final velocity', unit: 'm/s' }], explanation: '', conditions: 'Constant acceleration.',
     }
     render(<LessonBlock block={block} id="b0" />)
-    expect(screen.getByRole('region', { name: 'Equation: First equation of motion' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Equation: First equation of motion' })).toBeInTheDocument()
+    expect(screen.queryByRole('region')).toBeNull() // lesson blocks are not landmarks (keeps landmark lists short)
     expect(screen.getByText('v equals u plus a t.')).toBeInTheDocument()
     expect(screen.getByText('v is the final velocity, measured in m/s.')).toBeInTheDocument()
     expect(screen.getByText('Constant acceleration.')).toBeInTheDocument()

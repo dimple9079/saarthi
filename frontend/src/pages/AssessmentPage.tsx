@@ -43,6 +43,7 @@ export default function AssessmentPage() {
 
   async function submit(e?: React.FormEvent) {
     e?.preventDefault()
+    if (busy) return
     if (unanswered.length && !confirmUnanswered) {
       setConfirmUnanswered(true)
       return
@@ -124,7 +125,7 @@ export default function AssessmentPage() {
               </div>
             )}
             {err && <p className="mt-2 text-red-800 font-semibold">{err}</p>}
-            <button type="submit" disabled={busy} className="mt-4 bg-brand text-white font-semibold px-5 py-2 rounded hover:bg-brand-dark disabled:opacity-60">
+            <button type="submit" aria-disabled={busy} className="mt-4 bg-brand text-white font-semibold px-5 py-2 rounded hover:bg-brand-dark aria-disabled:opacity-60">
               {busy ? 'Submitting…' : confirmUnanswered && unanswered.length ? 'Submit anyway' : 'Submit assessment'}
             </button>
           </form>

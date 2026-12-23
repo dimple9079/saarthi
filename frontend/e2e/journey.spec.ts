@@ -160,3 +160,63 @@ test('progress persists after sign out and sign in', async ({ page, request }) =
   await expect(page.getByText(/You have completed 1 of 11 available topics/)).toBeVisible()
   await expect(page.getByRole('listitem').filter({ hasText: "Mendel's monohybrid cross" })).toContainText('Completed.')
 })
+
+/** Tab until an element matching role+name has focus. */
+async function tabToRole(page: Page, role: 'button' | 'radio' | 'textbox' | 'link', name: RegExp | string, max = 120) {
+  const target = page.getByRole(role, { name }).first()
+  for (let i = 0; i < max; i++) {
+    await page.keyboard.press('Tab')
+    if (await target.evaluate((el) => el === document.activeElement).catch(() => false)) return target
+  }
+  throw new Error(`Could not reach ${role} ${name} by keyboard`)
+}
+
+test('keyboard-only practice, assessment submission, results and formats page', async ({ page }) => {
+  test.setTimeout(120_000)
+  const email = `e2e.kbd.${Date.now()}@example.com`
+  expect((await page.request.post('/api/auth/register', { data: { email, password: 'e2e-password-1', display_name: 'Keyboard', class_level: 12 }, headers: { 'X-Requested-With': 'saarthi' } })).status()).toBe(201)
+  await page.context().clearCookies()
+  await keyboardLogin(page, email, 'e2e-password-1')
+
+  await (await tabTo(page, /Class XII Biology/)).press('Enter')
+  await (await tabTo(page, /Principles of Inheritance/)).press('Enter')
+  await (await tabTo(page, "Mendel's monohybrid cross")).press('Enter')
+  await expect(page.getByRole('heading', { level: 1, name: /monohybrid/ })).toBeFocused()
+
+  // Visible focus indicator: a focused link has a 3px outline (not colour alone).
+  const link = await tabTo(page, /Practice questions/)
+  expect(await link.evaluate((el) => getComputedStyle(el).outlineWidth)).toBe('3px')
+  await link.press('Enter')
+  await expect(page.getByRole('heading', { level: 1, name: /Practice:/ })).toBeFocused()
+
+  // Practice question 1 by keyboard: Tab into the radio group, arrow to choose, Tab to Check answer, Enter.
+  const q1 = page.getByRole('form', { name: 'Practice question 1' })
+  for (let i = 0; i < 40; i++) {
+    await page.keyboard.press('Tab')
+    if (await q1.getByRole('radio').first().evaluate((el) => el === document.activeElement || (el as HTMLInputElement).form?.contains(document.activeElement)).catch(() => false)) break
+  }
+  await page.keyboard.press('ArrowDown')
+  expect(await q1.getByRole('radio', { checked: true }).count()).toBe(1)
+  await (await tabToRole(page, 'button', /Check answer/)).press('Enter')
+  await expect(q1).toContainText('Explanation:')
+
+  // Assessment: submit blank by keyboard → focused warning → Submit anyway → focused result.
+  await (await tabTo(page, /Go to the assessment/)).press('Enter')
+  await expect(page.getByRole('heading', { level: 1, name: /Assessment:/ })).toBeFocused()
+  await (await tabToRole(page, 'button', 'Submit assessment')).press('Enter')
+  const warn = page.getByRole('alert').filter({ hasText: 'You have not answered' })
+  await expect(warn).toBeFocused()
+  await (await tabToRole(page, 'button', 'Submit anyway')).press('Enter')
+  await expect(page.getByRole('heading', { level: 2, name: /Your result: 0 out of 5/ })).toBeFocused()
+
+  // Formats page reachable by keyboard; radio options operable with arrow keys.
+  await page.goto('/')
+  await (await tabTo(page, /Class XII Biology/)).press('Enter')
+  await (await tabTo(page, /Principles of Inheritance/)).press('Enter')
+  await (await tabTo(page, 'Dihybrid cross')).press('Enter')
+  await (await tabTo(page, 'Braille file and tactile diagrams')).press('Enter')
+  await expect(page.getByRole('heading', { level: 1, name: /Braille and tactile formats/ })).toBeFocused()
+  await (await tabToRole(page, 'radio', /Unified English Braille technical/)).press('ArrowDown')
+  await expect(page.getByRole('radio', { name: /Nemeth/ })).toBeChecked()
+  await expect(page.getByRole('link', { name: /Download braille ready file/ })).toHaveAttribute('href', /code=nemeth/)
+})

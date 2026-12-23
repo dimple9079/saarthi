@@ -7,7 +7,7 @@ export function QuestionField({
   const legendId = `${idPrefix}-q${q.id}-prompt`
   if (q.qtype === 'mcq') {
     return (
-      <fieldset aria-labelledby={legendId} className="mb-3">
+      <fieldset className="mb-3">
         <legend id={legendId} className="font-semibold mb-2">Question {number}: {q.prompt}</legend>
         <ul className="space-y-2">
           {q.options!.map((o) => (
@@ -28,7 +28,7 @@ export function QuestionField({
     <div className="mb-3">
       <p id={legendId} className="font-semibold mb-2">Question {number}: {q.prompt}</p>
       <label htmlFor={inputId} className="block">Your answer{q.unit ? ` (unit: ${q.unit})` : ''}</label>
-      <p id={hintId} className="text-muted text-sm">Type a number only, for example 12 or -2.5.</p>
+      <p id={hintId} className="text-muted text-sm">Type a number only, for example 12, or minus 2.5 typed as -2.5.</p>
       <input
         id={inputId} type="text" inputMode="decimal" autoComplete="off" value={value}
         onChange={(e) => onChange(e.target.value)} aria-describedby={`${legendId} ${hintId}`}

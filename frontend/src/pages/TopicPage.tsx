@@ -42,11 +42,12 @@ export default function TopicPage() {
   }
 
   async function markComplete() {
-    if (!data) return
+    if (!data || saving) return
     setSaving(true)
     try {
       await api.post(`/api/progress/topics/${data.id}/complete`)
       setStatus('completed')
+      window.setTimeout(() => document.getElementById('progress-status')?.focus(), 0)
       announce(`${data.title} marked as completed. Your progress is saved.`)
     } catch (e) {
       announce(e instanceof ApiError ? e.message : 'Could not save progress.', 'assertive')
@@ -118,9 +119,9 @@ export default function TopicPage() {
 
       <section aria-labelledby="progress-heading" className="my-8 border-2 border-gray-400 rounded p-4 bg-white">
         <h2 id="progress-heading" className="text-2xl font-bold mb-2">Your progress on this topic</h2>
-        <p className="mb-2">Status: {status === 'completed' ? 'Completed' : 'In progress'}.</p>
+        <p id="progress-status" tabIndex={-1} className="mb-2">Status: {status === 'completed' ? 'Completed' : 'In progress'}.</p>
         {status !== 'completed' && (
-          <button type="button" onClick={markComplete} disabled={saving} className="bg-brand text-white font-semibold px-5 py-2 rounded hover:bg-brand-dark disabled:opacity-60">
+          <button type="button" onClick={markComplete} aria-disabled={saving} className="bg-brand text-white font-semibold px-5 py-2 rounded hover:bg-brand-dark aria-disabled:opacity-60">
             {saving ? 'Saving…' : 'Mark this lesson as completed'}
           </button>
         )}

@@ -31,6 +31,7 @@ export default function SettingsPage() {
   if (!user) return null
 
   async function change(field: Field, value: string, label: string, optionLabel: string) {
+    if (saving) return
     setSaving(field)
     try {
       setUser(await api.patch<User>('/api/auth/me', { [field]: value }))
@@ -51,7 +52,7 @@ export default function SettingsPage() {
           <div key={s.field} className="border-2 border-gray-300 rounded bg-white p-4">
             <label htmlFor={`set-${s.field}`} className="block font-semibold text-lg">{s.label}</label>
             <p id={`set-${s.field}-hint`} className="text-muted mb-2">{s.hint}</p>
-            <select id={`set-${s.field}`} aria-describedby={`set-${s.field}-hint`} value={user[s.field]} disabled={saving === s.field}
+            <select id={`set-${s.field}`} aria-describedby={`set-${s.field}-hint`} value={user[s.field]} aria-busy={saving === s.field}
               onChange={(e) => change(s.field, e.target.value, s.label, s.options.find((o) => o.v === e.target.value)!.label)}
               className="border-2 border-gray-500 rounded p-2">
               {s.options.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}

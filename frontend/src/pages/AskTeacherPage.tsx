@@ -43,6 +43,7 @@ export default function AskTeacherPage() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
+    if (busy) return
     const q = question.trim()
     if (q.length < 2) {
       setErr('Please type a question first.')
@@ -95,7 +96,7 @@ export default function AskTeacherPage() {
           {LANGS.map((l) => <option key={l.v} value={l.v}>{l.label}</option>)}
         </select>
         <div className="mt-4">
-          <button type="submit" disabled={busy} className="bg-brand text-white font-semibold px-5 py-2 rounded hover:bg-brand-dark disabled:opacity-60">
+          <button type="submit" aria-disabled={busy} className="bg-brand text-white font-semibold px-5 py-2 rounded hover:bg-brand-dark aria-disabled:opacity-60">
             {busy ? 'Thinking…' : 'Ask'}
           </button>
         </div>

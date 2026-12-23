@@ -5,19 +5,20 @@ const AnnouncerContext = createContext<(msg: string, politeness?: Politeness) =>
 
 /** Global live regions for screen-reader announcements of dynamic results and errors. */
 export function AnnouncerProvider({ children }: { children: ReactNode }) {
-  const [polite, setPolite] = useState('')
-  const [assertive, setAssertive] = useState('')
+  const [polite, setPolite] = useState<{ id: number; msg: string }>({ id: 0, msg: '' })
+  const [assertive, setAssertive] = useState<{ id: number; msg: string }>({ id: 0, msg: '' })
   const announce = useCallback((msg: string, politeness: Politeness = 'polite') => {
     const set = politeness === 'assertive' ? setAssertive : setPolite
-    set('')
-    // Clearing first ensures repeated identical messages are re-announced.
-    window.setTimeout(() => set(msg), 50)
+    set((p) => ({ id: p.id, msg: '' }))
+    // Clearing first ensures repeated identical messages are re-announced. Each message is inserted as a NEW
+    // element (keyed paragraph): Orca's Chromium support ignores live-region additions that are bare text nodes.
+    window.setTimeout(() => set((p) => ({ id: p.id + 1, msg })), 50)
   }, [])
   return (
     <AnnouncerContext.Provider value={announce}>
       {children}
-      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true" data-testid="announcer">{polite}</div>
-      <div className="sr-only" role="alert" aria-live="assertive" aria-atomic="true">{assertive}</div>
+      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true" data-testid="announcer">{polite.msg && <p key={polite.id}>{polite.msg}</p>}</div>
+      <div className="sr-only" role="alert" aria-live="assertive" aria-atomic="true">{assertive.msg && <p key={assertive.id}>{assertive.msg}</p>}</div>
     </AnnouncerContext.Provider>
   )
 }

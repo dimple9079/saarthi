@@ -2,6 +2,9 @@ import type { Block } from '../lib/types'
 
 const NOTE_LABEL = { syllabus: 'Syllabus note', common_mistake: 'Common mistake', tip: 'Tip' } as const
 
+/** Negative numbers use the true minus sign (U+2212), which screen readers read as "minus" rather than "dash". */
+const cellText = (v: string | number) => (typeof v === 'number' ? (v < 0 ? `−${-v}` : String(v)) : v.replace(/^-(?=\d)/, '−'))
+
 function DataTable({ caption, columns, rows, rowHeaders = true }: { caption: string; columns: string[]; rows: (string | number)[][]; rowHeaders?: boolean }) {
   return (
     <div className="overflow-x-auto my-3">
@@ -26,7 +29,7 @@ function DataTable({ caption, columns, rows, rowHeaders = true }: { caption: str
                   </th>
                 ) : (
                   <td key={j} className="border border-gray-600 px-3 py-1">
-                    {cell}
+                    {cellText(cell)}
                   </td>
                 ),
               )}
@@ -42,7 +45,7 @@ export function LessonBlock({ block, id }: { block: Block; id: string }) {
   switch (block.type) {
     case 'text':
       return (
-        <section aria-labelledby={id} className="my-6">
+        <section className="my-6">
           <h3 id={id} className="text-xl font-semibold mb-2">{block.heading}</h3>
           {block.paragraphs.map((p, i) => (
             <p key={i} className="mb-3">{p}</p>
@@ -51,14 +54,14 @@ export function LessonBlock({ block, id }: { block: Block; id: string }) {
       )
     case 'definition':
       return (
-        <section aria-labelledby={id} className="my-6 border-l-4 border-brand pl-4">
+        <section className="my-6 border-l-4 border-brand pl-4">
           <h3 id={id} className="text-xl font-semibold">Definition: {block.term}</h3>
           <p>{block.definition}</p>
         </section>
       )
     case 'equation':
       return (
-        <section aria-labelledby={id} className="my-6 border-2 border-gray-400 rounded p-4 bg-white">
+        <section className="my-6 border-2 border-gray-400 rounded p-4 bg-white">
           <h3 id={id} className="text-xl font-semibold mb-2">Equation: {block.label}</h3>
           <p className="mb-1">
             <span className="font-semibold">Notation: </span>
@@ -87,7 +90,7 @@ export function LessonBlock({ block, id }: { block: Block; id: string }) {
       )
     case 'graph':
       return (
-        <section aria-labelledby={id} className="my-6 border-2 border-gray-400 rounded p-4 bg-white">
+        <section className="my-6 border-2 border-gray-400 rounded p-4 bg-white">
           <h3 id={id} className="text-xl font-semibold mb-2">Graph: {block.title}</h3>
           <p className="text-muted mb-2">This graph is described in words and as a data table.</p>
           <dl className="mb-2">
@@ -107,7 +110,7 @@ export function LessonBlock({ block, id }: { block: Block; id: string }) {
       )
     case 'worked_example':
       return (
-        <section aria-labelledby={id} className="my-6 border-2 border-gray-400 rounded p-4 bg-white">
+        <section className="my-6 border-2 border-gray-400 rounded p-4 bg-white">
           <h3 id={id} className="text-xl font-semibold mb-2">Worked example: {block.title}</h3>
           <p className="mb-2"><span className="font-semibold">Problem: </span>{block.problem}</p>
           <h4 className="font-semibold">Solution steps</h4>
@@ -117,7 +120,7 @@ export function LessonBlock({ block, id }: { block: Block; id: string }) {
       )
     case 'table':
       return (
-        <section aria-labelledby={id} className="my-6">
+        <section className="my-6">
           <h3 id={id} className="text-xl font-semibold mb-1">{block.caption}</h3>
           <p className="mb-1"><span className="font-semibold">Summary: </span>{block.spoken_summary}</p>
           <DataTable caption={block.caption} columns={block.columns} rows={block.rows} rowHeaders={block.row_headers} />
@@ -126,7 +129,7 @@ export function LessonBlock({ block, id }: { block: Block; id: string }) {
     case 'matrix': {
       const cols = block.rows[0]?.length ?? 0
       return (
-        <section aria-labelledby={id} className="my-6 border-2 border-gray-400 rounded p-4 bg-white">
+        <section className="my-6 border-2 border-gray-400 rounded p-4 bg-white">
           <h3 id={id} className="text-xl font-semibold mb-2">Matrix {block.name}</h3>
           <p className="mb-2"><span className="font-semibold">Read as: </span>{block.spoken}</p>
           <DataTable
@@ -140,14 +143,14 @@ export function LessonBlock({ block, id }: { block: Block; id: string }) {
     }
     case 'key_points':
       return (
-        <section aria-labelledby={id} className="my-6 border-l-4 border-brand pl-4">
+        <section className="my-6 border-l-4 border-brand pl-4">
           <h3 id={id} className="text-xl font-semibold mb-2">Key points to remember</h3>
           <ul className="list-disc pl-6">{block.items.map((k, i) => <li key={i}>{k}</li>)}</ul>
         </section>
       )
     case 'note':
       return (
-        <aside aria-labelledby={id} className="my-6 border-2 border-dashed border-gray-600 rounded p-3 bg-amber-50">
+        <aside role="note" aria-labelledby={id} className="my-6 border-2 border-dashed border-gray-600 rounded p-3 bg-amber-50">
           <h3 id={id} className="font-semibold">{NOTE_LABEL[block.kind]}</h3>
           <p>{block.body}</p>
         </aside>
