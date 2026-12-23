@@ -135,3 +135,70 @@ def test_bearer_tokens_when_enabled_for_preview(monkeypatch):
     assert fresh.get("/api/auth/me", headers={"Authorization": "Bearer forged"}).status_code == 401
     assert fresh.get("/api/auth/me", headers={"X-Saarthi-Session": tok}).status_code == 200
     assert fresh.get("/api/auth/me", headers={"X-Saarthi-Session": "forged"}).status_code == 401
+
+
+# --- Preview-token downloads (BRF / SVG) ---------------------------------------------------------------
+
+def _topic_by_slug(slug):
+    from app.db import SessionLocal
+    from app.models import Topic
+    from sqlalchemy import select as _select
+    with SessionLocal() as db:
+        return db.scalars(_select(Topic).where(Topic.slug == slug)).one().id
+
+
+def test_downloads_reject_unauthenticated_and_forged(monkeypatch):
+    from app.config import get_settings
+    tid = _topic_by_slug("electrochemical-cells")
+    brf = f"/api/topics/{tid}/braille?format=brf"
+    svg = f"/api/topics/{tid}/tactile/daniell-cell?format=svg"
+    anon = TestClient(app)
+    for url in (brf, svg):
+        assert anon.get(url).status_code == 401
+        assert anon.get(url, headers={"X-Saarthi-Session": "forged"}).status_code == 401
+    # Flag off (production default): a genuine token in the preview header is still ignored.
+    tok = TestClient(app).post("/api/auth/login", json=DEMO, headers=HDR).cookies.get(get_settings().cookie_name)
+    assert tok
+    for url in (brf, svg):
+        assert TestClient(app).get(url, headers={"X-Saarthi-Session": tok}).status_code == 401
+    monkeypatch.setattr(get_settings(), "allow_bearer_tokens", True)
+    for url in (brf, svg):
+        assert TestClient(app).get(url).status_code == 401
+        assert TestClient(app).get(url, headers={"X-Saarthi-Session": "forged"}).status_code == 401
+
+
+def test_downloads_with_preview_session_header(monkeypatch):
+    from app.config import get_settings
+    monkeypatch.setattr(get_settings(), "allow_bearer_tokens", True)
+    tok = TestClient(app).post("/api/auth/login", json=DEMO, headers=HDR).json()["session_token"]
+    c = TestClient(app)  # no cookies, like the preview proxy
+    h = {"X-Saarthi-Session": tok, **HDR}
+    tid = _topic_by_slug("electrochemical-cells")
+    r = c.get(f"/api/topics/{tid}/braille?format=brf", headers=h)
+    assert r.status_code == 200
+    assert r.headers["content-type"] == "application/octet-stream"
+    assert r.headers["content-disposition"].startswith("attachment;") and r.headers["content-disposition"].endswith('.brf"')
+    assert r.content and all(32 <= b < 127 or b in (10, 12, 13) for b in r.content)  # North American ASCII braille
+    r = c.get(f"/api/topics/{tid}/tactile/daniell-cell?format=svg", headers=h)
+    assert r.status_code == 200 and r.headers["content-type"].startswith("image/svg+xml")
+    assert r.headers["content-disposition"] == 'attachment; filename="daniell-cell.svg"'
+    import xml.etree.ElementTree as ET
+    assert ET.fromstring(r.content).tag.endswith("svg")
+
+
+def test_preview_header_keeps_student_data_isolated(monkeypatch):
+    from app.config import get_settings
+    monkeypatch.setattr(get_settings(), "allow_bearer_tokens", True)
+    other = TestClient(app).post(
+        "/api/auth/register", json={"email": "iso.preview@example.com", "password": "longenough1", "display_name": "Iso P"}, headers=HDR,
+    ).json()["session_token"]
+    demo = TestClient(app).post("/api/auth/login", json=DEMO, headers=HDR).json()["session_token"]
+    tid = _topic_by_slug("electrochemical-cells")
+    c = TestClient(app)
+    assert c.post(f"/api/progress/topics/{tid}/complete", headers={"X-Saarthi-Session": demo, **HDR}).status_code == 200
+    me = c.get("/api/auth/me", headers={"X-Saarthi-Session": other}).json()
+    assert me["email"] == "iso.preview@example.com"
+    p = c.get("/api/progress", headers={"X-Saarthi-Session": other}).json()
+    assert p["topics_started"] == 0 and p["topics_completed"] == 0
+    # Student tokens never reach reviewer-only data.
+    assert c.get("/api/review/topics", headers={"X-Saarthi-Session": other}).status_code == 403

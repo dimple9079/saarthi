@@ -53,5 +53,9 @@ Build: `cd frontend && VITE_API_BASE=__PORT_8000__ VITE_ROUTER=hash npx vite bui
 
 Preview limitations:
 - The preview only works while the sandbox API is running, and it uses the dev database and demo accounts.
-- BRF/SVG download links are plain `<a href>` links and do not carry the in-memory token, so in the preview they return 401. The Braille and tactile text shown on the page still works. With cookie auth in production the downloads work, as the e2e tests show.
+- Downloads (BRF, Unicode braille, SVG, PDF): when an in-memory preview token exists, the download link's click is
+  handled with an authenticated `fetch` and saved from a Blob (`DownloadLink`). Without a token (production, cookie
+  auth) the links stay native `<a href download>` links. Verified on the hosted preview: BRF and SVG downloaded after
+  student login, byte-identical to the API output; requests with no session or a forged one return 401.
+- Opening a download URL directly in a new tab (outside the app) still returns 401 in the preview, by design.
 - The preview is not a production deployment: no managed Postgres, no TLS-terminated custom domain, no backups.

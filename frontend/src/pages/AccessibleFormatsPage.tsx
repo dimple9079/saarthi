@@ -5,6 +5,7 @@ import { CLASS_LABEL, apiUrl } from '../lib/api'
 import { useApi } from '../lib/useApi'
 import type { TopicDetail } from '../lib/types'
 import { Breadcrumbs, ErrorMessage, Loading } from '../components/Status'
+import { DownloadLink } from '../components/DownloadLink'
 
 interface BrailleInfo {
   title: string
@@ -110,8 +111,8 @@ export default function AccessibleFormatsPage() {
               </li>
             </ul>
             <ul className="flex flex-wrap gap-x-6 gap-y-2 mb-3">
-              <li><a href={`${base}&format=brf`} download>Download braille ready file (BRF) for embossers and notetakers</a></li>
-              <li><a href={`${base}&format=txt`} download>Download Unicode braille text file</a></li>
+              <li><DownloadLink href={`${base}&format=brf`} filename={`topic-${t.id}.brf`}>Download braille ready file (BRF) for embossers and notetakers</DownloadLink></li>
+              <li><DownloadLink href={`${base}&format=txt`} filename={`topic-${t.id}-unicode-braille.txt`}>Download Unicode braille text file</DownloadLink></li>
             </ul>
             {braille.data.notes.length > 0 && (
               <>
@@ -170,9 +171,9 @@ export default function AccessibleFormatsPage() {
                 <h4 className="font-semibold">How to explore it by touch</h4>
                 <ol className="list-decimal pl-6 mb-2">{g.touch_instructions.map((s, i) => <li key={i}>{s}</li>)}</ol>
                 <ul className="flex flex-wrap gap-x-6 gap-y-2">
-                  <li><a href={apiUrl(`/api/topics/${t.id}/tactile/${g.id}?format=svg`)} download>Download {g.title} as SVG</a></li>
+                  <li><DownloadLink href={apiUrl(`/api/topics/${t.id}/tactile/${g.id}?format=svg`)} filename={`${g.id}.svg`}>Download {g.title} as SVG</DownloadLink></li>
                   {tactile.data!.production.pdf_available && (
-                    <li><a href={apiUrl(`/api/topics/${t.id}/tactile/${g.id}?format=pdf`)} download>Download {g.title} as PDF</a></li>
+                    <li><DownloadLink href={apiUrl(`/api/topics/${t.id}/tactile/${g.id}?format=pdf`)} filename={`${g.id}.pdf`}>Download {g.title} as PDF</DownloadLink></li>
                   )}
                 </ul>
               </article>

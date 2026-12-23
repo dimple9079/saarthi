@@ -15,6 +15,45 @@ export const apiUrl = (path: string) => API_BASE + path
 // memory (never localStorage) and send it as a bearer token. Normal deployments use the HttpOnly cookie only.
 let memoryToken: string | null = null
 export const clearMemoryToken = () => { memoryToken = null }
+export const hasMemoryToken = () => memoryToken !== null
+
+const sessionHeaders = (): Record<string, string> =>
+  memoryToken ? { Authorization: `Bearer ${memoryToken}`, 'X-Saarthi-Session': memoryToken } : {}
+
+/** Filename from a Content-Disposition header, or null. Only a plain safe basename is accepted. */
+export function filenameFromDisposition(header: string | null): string | null {
+  const m = header?.match(/filename="?([^";]+)"?/i)
+  const name = m?.[1]?.trim()
+  return name && /^[\w.-]+$/.test(name) ? name : null
+}
+
+/**
+ * Hosted-preview download: a plain <a href download> cannot carry the in-memory session header (and the
+ * preview proxy strips cookies), so fetch the file with the header and save it from a Blob. Used only when a
+ * preview token exists; normal deployments keep the native link (HttpOnly cookie).
+ */
+export async function downloadWithSession(path: string, fallbackName: string): Promise<string> {
+  let res: Response
+  try {
+    res = await fetch(path, { credentials: 'same-origin', headers: { 'X-Requested-With': 'saarthi', ...sessionHeaders() } })
+  } catch {
+    throw new ApiError(0, 'Cannot reach the SAARTHI server. Check your internet connection and try again.')
+  }
+  if (!res.ok) throw new ApiError(res.status, res.status === 401 ? 'Please sign in again to download this file.' : 'The download failed. Please try again.')
+  const name = filenameFromDisposition(res.headers.get('Content-Disposition')) ?? fallbackName
+  const type = res.headers.get('Content-Type') ?? 'application/octet-stream'
+  const blob = new Blob([await res.arrayBuffer()], { type })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = name
+  a.hidden = true
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 10_000)
+  return name
+}
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   let res: Response
@@ -24,7 +63,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
       credentials: 'same-origin',
       headers: {
         'X-Requested-With': 'saarthi',
-        ...(memoryToken ? { Authorization: `Bearer ${memoryToken}`, 'X-Saarthi-Session': memoryToken } : {}),
+        ...sessionHeaders(),
         ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
