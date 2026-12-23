@@ -1,0 +1,144 @@
+"""Idempotent seed: curriculum structure, approved showcase content and demo accounts.
+
+Run: python -m app.seed.run
+"""
+import importlib
+import os
+import re
+from datetime import UTC, datetime
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.db import SessionLocal
+from app.models import Availability, Chapter, ContentStatus, Role, Subject, Topic, TopicContent, User
+from app.seed.curriculum import CHAPTERS, SHOWCASE, SUBJECTS, SYLLABUS_SESSION
+from app.security import hash_password
+
+AUTHOR = "SAARTHI content team (original explanations, AI-assisted drafting)"
+REVIEWER = "SAARTHI build team: checked against NCERT text and CBSE syllabus (independent teacher review pending)"
+CONTENT_VERSION = 1
+
+REQUIRED_PROVENANCE = ("title", "publisher", "url")
+
+
+def slugify(s: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")
+
+
+def validate_provenance(sources: list[dict]) -> bool:
+    return bool(sources) and all(all(src.get(k) for k in REQUIRED_PROVENANCE) for src in sources)
+
+
+def upsert_content(db: Session, topic: Topic, language: str, body: dict, sources: list[dict], status: ContentStatus, notes: str | None) -> None:
+    existing = db.scalars(
+        select(TopicContent).where(
+            TopicContent.topic_id == topic.id, TopicContent.language == language, TopicContent.version == CONTENT_VERSION
+        )
+    ).first()
+    # Approval gate at seed time: content without complete provenance can never be approved.
+    if status == ContentStatus.approved and not validate_provenance(sources):
+        status = ContentStatus.draft
+    approved = status == ContentStatus.approved
+    fields = dict(
+        body=body,
+        sources=sources,
+        status=status,
+        authored_by=AUTHOR,
+        review_notes=notes,
+        reviewed_by=REVIEWER if approved else None,
+        reviewed_at=datetime.now(UTC) if approved else None,
+    )
+    if existing:
+        for k, v in fields.items():
+            setattr(existing, k, v)
+    else:
+        db.add(TopicContent(topic_id=topic.id, language=language, version=CONTENT_VERSION, **fields))
+
+
+def seed(db: Session) -> dict:
+    subjects = {}
+    for slug, name, name_hi, order in SUBJECTS:
+        s = db.scalars(select(Subject).where(Subject.slug == slug)).first() or Subject(slug=slug)
+        s.name, s.name_hi, s.sort_order = name, name_hi, order
+        db.add(s)
+        subjects[slug] = s
+    db.flush()
+
+    counts = {"chapters": 0, "topics": 0, "approved": 0, "in_review": 0}
+    for (subj, level), titles in CHAPTERS.items():
+        for number, title in enumerate(titles, start=1):
+            if title is None:
+                continue  # NCERT chapter merged into the previous showcase chapter
+            slug = slugify(title)
+            ch = db.scalars(
+                select(Chapter).where(
+                    Chapter.subject_id == subjects[subj].id, Chapter.class_level == level, Chapter.slug == slug
+                )
+            ).first() or Chapter(subject_id=subjects[subj].id, class_level=level, slug=slug)
+            ch.number, ch.title, ch.syllabus_session = number, title, SYLLABUS_SESSION
+            meta = SHOWCASE.get((subj, level, title))
+            ch.availability = Availability.available if meta else Availability.coming_soon
+            if meta:
+                ch.title_hi = meta["title_hi"]
+                ch.unit_label = meta["unit_label"]
+                ch.textbook_reference = meta["textbook_reference"]
+                ch.summary = meta["summary"]
+            db.add(ch)
+            db.flush()
+            counts["chapters"] += 1
+            if not meta:
+                continue
+            module = importlib.import_module(f"app.seed.content.{meta['module']}")
+            for order, (tslug, ttitle, ttitle_hi) in enumerate(meta["topics"], start=1):
+                t = db.scalars(select(Topic).where(Topic.chapter_id == ch.id, Topic.slug == tslug)).first() or Topic(
+                    chapter_id=ch.id, slug=tslug
+                )
+                t.order, t.title, t.title_hi, t.availability = order, ttitle, ttitle_hi, Availability.available
+                db.add(t)
+                db.flush()
+                counts["topics"] += 1
+                upsert_content(db, t, "en", module.TOPICS[tslug], module.SOURCES, ContentStatus.approved, meta["review_notes"].get(tslug))
+                counts["approved"] += 1
+                if tslug == "position-and-displacement":
+                    upsert_content(
+                        db, t, "hi", module.T_POSITION_HI_DRAFT, module.SOURCES, ContentStatus.review,
+                        "Machine-assisted Hindi translation; awaiting human review of scientific terminology. Not visible to students.",
+                    )
+                    counts["in_review"] += 1
+
+    seed_users(db)
+    db.commit()
+    return counts
+
+
+def seed_users(db: Session) -> None:
+    demo_pw = os.environ.get("SAARTHI_DEMO_PASSWORD", "saarthi-demo-2026")
+    users = [
+        ("demo.student@saarthi.app", "Demo Student", Role.student, 11),
+        ("demo.reviewer@saarthi.app", "Demo Reviewer", Role.reviewer, None),
+    ]
+    for email, name, role, level in users:
+        u = db.scalars(select(User).where(User.email == email)).first()
+        if u is None:
+            db.add(User(email=email, display_name=name, role=role, class_level=level, password_hash=hash_password(demo_pw)))
+
+
+def reset_demo_progress(db: Session) -> int:
+    from sqlalchemy import delete
+
+    from app.models import TopicProgress
+
+    ids = db.scalars(select(User.id).where(User.email.like("demo.%@saarthi.app"))).all()
+    n = db.execute(delete(TopicProgress).where(TopicProgress.user_id.in_(ids))).rowcount
+    db.commit()
+    return n
+
+
+if __name__ == "__main__":
+    import sys
+
+    with SessionLocal() as session:
+        print(seed(session))
+        if "--reset-demo-progress" in sys.argv:
+            print({"demo_progress_rows_deleted": reset_demo_progress(session)})

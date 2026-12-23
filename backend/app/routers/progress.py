@@ -1,0 +1,69 @@
+from datetime import UTC, datetime
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.orm import Session, joinedload
+
+from app.content_access import approved_content, count_approved_topics
+from app.db import get_db
+from app.deps import require_student
+from app.models import Chapter, Topic, TopicProgress, User
+from app.schemas import ProgressSummary, RecentTopic
+
+router = APIRouter(prefix="/api/progress", tags=["progress"])
+
+
+@router.get("", response_model=ProgressSummary)
+def summary(db: Session = Depends(get_db), user: User = Depends(require_student)):
+    rows = db.scalars(
+        select(TopicProgress)
+        .where(TopicProgress.user_id == user.id)
+        .order_by(TopicProgress.last_opened_at.desc())
+    ).all()
+    topics = {
+        t.id: t
+        for t in db.scalars(
+            select(Topic)
+            .where(Topic.id.in_([r.topic_id for r in rows]))
+            .options(joinedload(Topic.chapter).joinedload(Chapter.subject))
+        ).unique()
+    }
+    recent = [
+        RecentTopic(
+            topic_id=r.topic_id,
+            topic_title=topics[r.topic_id].title,
+            chapter_id=topics[r.topic_id].chapter_id,
+            chapter_title=topics[r.topic_id].chapter.title,
+            subject_name=topics[r.topic_id].chapter.subject.name,
+            class_level=topics[r.topic_id].chapter.class_level,
+            lesson_status=r.lesson_status,
+            last_opened_at=r.last_opened_at,
+        )
+        for r in rows[:5]
+        if r.topic_id in topics
+    ]
+    return ProgressSummary(
+        topics_started=len(rows),
+        topics_completed=sum(1 for r in rows if r.lesson_status == "completed"),
+        available_topics=count_approved_topics(db),
+        recent=recent,
+    )
+
+
+@router.post("/topics/{topic_id}/complete", status_code=200)
+def mark_complete(topic_id: int, db: Session = Depends(get_db), user: User = Depends(require_student)):
+    topic = db.get(Topic, topic_id)
+    if topic is None or approved_content(db, topic_id, "en") is None and approved_content(db, topic_id, "hi") is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Topic not found.")
+    prog = db.scalars(
+        select(TopicProgress).where(TopicProgress.user_id == user.id, TopicProgress.topic_id == topic_id)
+    ).first()
+    now = datetime.now(UTC)
+    if prog is None:
+        prog = TopicProgress(user_id=user.id, topic_id=topic_id)
+        db.add(prog)
+    prog.lesson_status = "completed"
+    prog.completed_at = now
+    prog.last_opened_at = now
+    db.commit()
+    return {"topic_id": topic_id, "lesson_status": "completed"}

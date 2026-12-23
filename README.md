@@ -1,0 +1,53 @@
+# SAARTHI
+
+Accessible STEM learning prototype for fully blind CBSE Class XI–XII Science students (GHCI Hackathon).
+
+Status: **Phase 1 (foundation and curriculum) complete.** See [PROGRESS.md](PROGRESS.md) for what is implemented and tested.
+
+## Stack
+
+- Frontend: React 19, TypeScript, Vite, Tailwind CSS 4, React Router
+- Backend: Python 3.12, FastAPI, SQLAlchemy 2, Alembic
+- Database: PostgreSQL
+- Tests: Pytest (API and database), Vitest (components), Playwright and axe-core (browser, keyboard, accessibility)
+
+One service: FastAPI serves the API under `/api` and the built frontend. In development, Vite proxies `/api` to FastAPI.
+
+## Run locally
+
+Requires PostgreSQL, Python 3.12 and Node 20+.
+
+```bash
+# Database (example)
+createuser -P saarthi            # password: saarthi_dev (dev only)
+createdb -O saarthi saarthi
+createdb -O saarthi saarthi_test
+
+# Backend
+cd backend
+python -m venv .venv && .venv/bin/pip install -r requirements.txt
+.venv/bin/alembic upgrade head
+.venv/bin/python -m app.seed.run            # idempotent; add --reset-demo-progress to clear demo progress
+.venv/bin/uvicorn app.main:app --port 8000
+
+# Frontend (development, http://localhost:5173)
+cd frontend && npm install && npm run dev
+# or build once and open http://localhost:8000 (served by FastAPI)
+npm run build
+```
+
+Configuration uses `SAARTHI_*` environment variables; see `backend/.env.example`. Set `SAARTHI_SECRET_KEY` and `SAARTHI_COOKIE_SECURE=true` in any deployment.
+
+Demo account: `demo.student@saarthi.app` / `saarthi-demo-2026`.
+
+## Tests
+
+```bash
+cd backend && .venv/bin/python -m pytest -q        # uses the saarthi_test database
+cd frontend && npm test                            # Vitest
+cd frontend && npm run e2e                         # Playwright + axe; needs the app running on :8000
+```
+
+## Content approval rule
+
+Lessons are stored as versioned `topic_contents` rows per topic and language, with an approval status (draft, review, approved) and source references. All student-facing reads go through `backend/app/content_access.py`, which returns approved rows only. Seed content without complete source information cannot be marked approved. Seed lessons are original explanations aligned to NCERT and the CBSE syllabus. They have been checked by the build team; independent teacher review has not happened yet.

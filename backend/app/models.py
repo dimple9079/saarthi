@@ -1,0 +1,152 @@
+"""Database models.
+
+Curriculum hierarchy: Subject -> Chapter (per class level, optional unit label) -> Topic.
+Academic content lives in TopicContent rows, versioned per topic + language, with an
+approval status. Only APPROVED rows may ever be served to students or AI retrieval.
+"""
+from datetime import datetime
+from enum import StrEnum
+
+from sqlalchemy import (
+    JSON,
+    DateTime,
+    Enum,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.db import Base
+
+
+class Role(StrEnum):
+    student = "student"
+    reviewer = "reviewer"
+
+
+class Availability(StrEnum):
+    available = "available"  # has approved content students can study
+    under_development = "under_development"  # content being prepared / reviewed
+    coming_soon = "coming_soon"  # syllabus structure only
+
+
+class ContentStatus(StrEnum):
+    draft = "draft"
+    review = "review"
+    approved = "approved"
+
+
+def _enum(e: type[StrEnum], name: str) -> Enum:
+    return Enum(e, name=name, values_callable=lambda x: [m.value for m in x])
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column(String(255))
+    display_name: Mapped[str] = mapped_column(String(120))
+    role: Mapped[Role] = mapped_column(_enum(Role, "user_role"), default=Role.student)
+    class_level: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    content_language: Mapped[str] = mapped_column(String(8), default="en")
+    explanation_language: Mapped[str] = mapped_column(String(12), default="en")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Subject(Base):
+    __tablename__ = "subjects"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    slug: Mapped[str] = mapped_column(String(40), unique=True)
+    name: Mapped[str] = mapped_column(String(80))
+    name_hi: Mapped[str] = mapped_column(String(80))
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+
+    chapters: Mapped[list["Chapter"]] = relationship(back_populates="subject")
+
+
+class Chapter(Base):
+    __tablename__ = "chapters"
+    __table_args__ = (UniqueConstraint("subject_id", "class_level", "slug"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    subject_id: Mapped[int] = mapped_column(ForeignKey("subjects.id", ondelete="CASCADE"))
+    class_level: Mapped[int] = mapped_column(Integer, index=True)
+    number: Mapped[int] = mapped_column(Integer)
+    slug: Mapped[str] = mapped_column(String(120))
+    title: Mapped[str] = mapped_column(String(200))
+    title_hi: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    unit_label: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    textbook_reference: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    syllabus_session: Mapped[str] = mapped_column(String(20), default="2025-26")
+    availability: Mapped[Availability] = mapped_column(
+        _enum(Availability, "availability"), default=Availability.coming_soon
+    )
+    summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    subject: Mapped[Subject] = relationship(back_populates="chapters")
+    topics: Mapped[list["Topic"]] = relationship(
+        back_populates="chapter", order_by="Topic.order"
+    )
+
+
+class Topic(Base):
+    __tablename__ = "topics"
+    __table_args__ = (UniqueConstraint("chapter_id", "slug"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    chapter_id: Mapped[int] = mapped_column(ForeignKey("chapters.id", ondelete="CASCADE"))
+    order: Mapped[int] = mapped_column(Integer)
+    slug: Mapped[str] = mapped_column(String(120))
+    title: Mapped[str] = mapped_column(String(200))
+    title_hi: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    availability: Mapped[Availability] = mapped_column(
+        _enum(Availability, "availability"), default=Availability.coming_soon
+    )
+
+    chapter: Mapped[Chapter] = relationship(back_populates="topics")
+    contents: Mapped[list["TopicContent"]] = relationship(back_populates="topic")
+
+
+class TopicContent(Base):
+    """One language version of a topic lesson, with provenance and approval status."""
+
+    __tablename__ = "topic_contents"
+    __table_args__ = (UniqueConstraint("topic_id", "language", "version"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    topic_id: Mapped[int] = mapped_column(ForeignKey("topics.id", ondelete="CASCADE"), index=True)
+    language: Mapped[str] = mapped_column(String(8))  # "en", "hi" (future: "mr")
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    status: Mapped[ContentStatus] = mapped_column(
+        _enum(ContentStatus, "content_status"), default=ContentStatus.draft, index=True
+    )
+    # Structured lesson: {"summary": str, "sections": [ {type, ...} ]}
+    body: Mapped[dict] = mapped_column(JSON)
+    # [{"title":..., "publisher":..., "detail":..., "url":...}]
+    sources: Mapped[list] = mapped_column(JSON, default=list)
+    authored_by: Mapped[str] = mapped_column(String(200))
+    review_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    reviewed_by: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    topic: Mapped[Topic] = relationship(back_populates="contents")
+
+
+class TopicProgress(Base):
+    __tablename__ = "topic_progress"
+    __table_args__ = (UniqueConstraint("user_id", "topic_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    topic_id: Mapped[int] = mapped_column(ForeignKey("topics.id", ondelete="CASCADE"))
+    lesson_status: Mapped[str] = mapped_column(String(20), default="started")  # started|completed
+    first_opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    last_opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

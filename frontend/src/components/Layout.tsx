@@ -1,0 +1,56 @@
+import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { useAuth } from '../lib/auth'
+import { useAnnounce } from '../lib/a11y'
+
+export default function Layout() {
+  const { user, logout } = useAuth()
+  const navigate = useNavigate()
+  const announce = useAnnounce()
+
+  async function handleLogout() {
+    await logout()
+    announce('You have signed out.')
+    navigate('/login', { replace: true, state: null })
+  }
+
+  return (
+    <>
+      <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:bg-white focus:text-brand focus:p-3 focus:font-semibold">
+        Skip to main content
+      </a>
+      <header className="bg-brand text-white">
+        <div className="max-w-4xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <Link to="/" className="text-2xl font-bold text-white no-underline">
+            SAARTHI<span className="sr-only">, home</span>
+          </Link>
+          {user && (
+            <nav aria-label="Main">
+              <ul className="flex flex-wrap items-center gap-4">
+                <li>
+                  <NavLink to="/" end className="text-white">
+                    Dashboard
+                  </NavLink>
+                </li>
+                <li>
+                  <span className="sr-only">Signed in as </span>
+                  <span>{user.display_name}</span>
+                </li>
+                <li>
+                  <button type="button" onClick={handleLogout} className="bg-white text-brand font-semibold px-3 py-1 rounded border-2 border-white">
+                    Sign out
+                  </button>
+                </li>
+              </ul>
+            </nav>
+          )}
+        </div>
+      </header>
+      <main id="main" tabIndex={-1} className="max-w-4xl mx-auto px-4 py-6">
+        <Outlet />
+      </main>
+      <footer className="max-w-4xl mx-auto px-4 py-6 text-muted text-sm border-t border-gray-300">
+        <p>SAARTHI prototype. Lessons are aligned to NCERT textbooks and the CBSE syllabus; explanations are original.</p>
+      </footer>
+    </>
+  )
+}
