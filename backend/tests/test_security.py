@@ -64,6 +64,7 @@ def test_production_refuses_insecure_settings():
         database_url="postgresql+psycopg://u:strong@db/saarthi",
     )
     assert production_problems(good) == []
+    assert any("BEARER" in p for p in production_problems(good.model_copy(update={"allow_bearer_tokens": True})))
 
 
 def test_review_api_requires_reviewer_role(student):

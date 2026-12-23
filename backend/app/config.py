@@ -45,6 +45,8 @@ def production_problems(s: "Settings") -> list[str]:
         problems.append("SAARTHI_DATABASE_URL still uses the development password.")
     if s.llm_non_english_verified:
         problems.append("SAARTHI_LLM_NON_ENGLISH_VERIFIED must stay false until Hindi/Hinglish output is reviewed.")
+    if s.allow_bearer_tokens:
+        problems.append("SAARTHI_ALLOW_BEARER_TOKENS is for the hosted preview only; use the HttpOnly cookie in production.")
     return problems
 
 
