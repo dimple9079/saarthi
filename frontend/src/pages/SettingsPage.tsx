@@ -45,25 +45,25 @@ export default function SettingsPage() {
 
   return (
     <>
-      <PageHeading title="Settings">Settings</PageHeading>
-      <p className="mb-4">Each language setting is separate. For example, you can read lessons in English, get AI explanations in Hinglish, and speak commands in Hindi.</p>
-      <form onSubmit={(e) => e.preventDefault()} className="space-y-6">
+      <PageHeading title="Settings" eyebrow="Language and voice">Settings</PageHeading>
+      <p className="mb-8 text-lg text-muted max-w-3xl">Each language setting is separate. For example, you can read lessons in English, get AI explanations in Hinglish, and speak commands in Hindi.</p>
+      <form onSubmit={(e) => e.preventDefault()} className="grid gap-4 md:grid-cols-2">
         {SETTINGS.map((s) => (
-          <div key={s.field} className="border-2 border-gray-300 rounded bg-white p-4">
-            <label htmlFor={`set-${s.field}`} className="block font-semibold text-lg">{s.label}</label>
-            <p id={`set-${s.field}-hint`} className="text-muted mb-2">{s.hint}</p>
+          <div key={s.field} className="card lift p-5 sm:p-6 min-w-0">
+            <label htmlFor={`set-${s.field}`} className="label text-lg">{s.label}</label>
+            <p id={`set-${s.field}-hint`} className="hint mb-3">{s.hint}</p>
             <select id={`set-${s.field}`} aria-describedby={`set-${s.field}-hint`} value={user[s.field]} aria-busy={saving === s.field}
               onChange={(e) => change(s.field, e.target.value, s.label, s.options.find((o) => o.v === e.target.value)!.label)}
-              className="border-2 border-gray-500 rounded p-2">
+              className="field">
               {s.options.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
             </select>
           </div>
         ))}
       </form>
-      <section aria-labelledby="commands-heading" className="mt-8">
-        <h2 id="commands-heading" className="text-2xl font-bold mb-2">Commands</h2>
+      <section aria-labelledby="commands-heading" className="mt-12 card-soft p-5 sm:p-7">
+        <h2 id="commands-heading" className="h2">Commands</h2>
         <p className="mb-2">Use the Command box at the top of every page. Type a command, or use "Speak a command" if your browser supports speech recognition. Commands are understood by fixed rules, not by AI, so they work offline and give the same result every time.</p>
-        <ul className="list-disc pl-6">
+        <ul className="prose-list">
           <li>Open a subject: "open physics", "biology kholo", "गणित खोलो".</li>
           <li>Open a topic: "open acceleration", "dihybrid cross kholo".</li>
           <li>On a topic: "start practice", "test shuru karo", "teacher se poocho", "next topic".</li>
@@ -73,9 +73,9 @@ export default function SettingsPage() {
           <li>Anywhere: "dashboard", "wapas jao", "help".</li>
         </ul>
       </section>
-      <section aria-labelledby="voice-privacy-heading" className="mt-8">
-        <h2 id="voice-privacy-heading" className="text-2xl font-bold mb-2">Voice and privacy</h2>
-        <ul className="list-disc pl-6">
+      <section aria-labelledby="voice-privacy-heading" className="mt-6 card-soft p-5 sm:p-7">
+        <h2 id="voice-privacy-heading" className="h2">Voice and privacy</h2>
+        <ul className="prose-list">
           <li>Speech recognition in this browser: {speechRecognitionSupported() ? 'available' : 'not available. Use the typed Command box; every command also works by typing.'}</li>
           <li>Spoken replies in this browser: {typeof window !== 'undefined' && 'speechSynthesis' in window ? 'available' : 'not available. Replies are announced to your screen reader instead.'}</li>
           <li>"Speak a command" uses your browser's own speech recognition. In Google Chrome and Microsoft Edge, your voice recording is sent to Google or Microsoft to be converted to text. SAARTHI does not record or store audio; it only receives the recognised text, which is processed in your browser and is not saved.</li>

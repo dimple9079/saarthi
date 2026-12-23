@@ -4,6 +4,7 @@ import { useApi } from '../lib/useApi'
 import { AVAILABILITY_LABEL, CLASS_LABEL } from '../lib/api'
 import type { SubjectChapters } from '../lib/types'
 import { Breadcrumbs, ErrorMessage, Loading } from '../components/Status'
+import { ArrowUpRight } from '../components/Icons'
 
 export default function SubjectPage() {
   const { classLevel, subject } = useParams()
@@ -19,28 +20,31 @@ export default function SubjectPage() {
   return (
     <>
       <Breadcrumbs items={[{ label: 'Dashboard', to: '/' }, { label }]} />
-      <PageHeading title={label}>{label}</PageHeading>
-      <p className="mb-6">
+      <PageHeading title={label} eyebrow={`${available.length} of ${data.chapters.length} chapters ready`}>{label}</PageHeading>
+      <p className="mb-10 text-lg text-muted max-w-2xl">
         {available.length} of {data.chapters.length} chapters have approved lessons. Other chapters are listed so you can see the full syllabus.
       </p>
 
-      <section aria-labelledby="available-heading" className="mb-8">
-        <h2 id="available-heading" className="text-2xl font-bold mb-2">
+      <section aria-labelledby="available-heading" className="mb-12">
+        <h2 id="available-heading" className="h2">
           Available chapters
         </h2>
         {available.length === 0 ? (
           <p>No chapters are available yet in this subject.</p>
         ) : (
-          <ul className="space-y-3">
-            {available.map((c) => (
-              <li key={c.id} className="border-2 border-gray-300 rounded bg-white p-4">
-                <Link to={`/chapters/${c.id}`} className="text-lg font-semibold">
-                  Chapter {c.number}: {c.title}
-                </Link>
-                <p className="text-muted">
-                  {c.available_topic_count} topics available. {c.completed_topic_count} completed.
-                  {c.unit_label ? ` ${c.unit_label}.` : ''}
-                </p>
+          <ul className="grid gap-5 md:grid-cols-2">
+            {available.map((c, i) => (
+              <li key={c.id} className="ticket" data-reveal style={{ ['--d' as string]: `${i * 70}ms` }}>
+                <div className="ticket-body">
+                  <Link to={`/chapters/${c.id}`} className="stretched no-underline font-display font-extrabold text-xl leading-tight" style={{ fontVariationSettings: "'wdth' 112" }}>
+                    Chapter {c.number}: {c.title}
+                  </Link>
+                  <p className="text-muted mt-1">
+                    {c.available_topic_count} topics available. {c.completed_topic_count} completed.
+                    {c.unit_label ? ` ${c.unit_label}.` : ''}
+                  </p>
+                </div>
+                <span className="ticket-tab" aria-hidden="true">Open<ArrowUpRight /></span>
               </li>
             ))}
           </ul>
@@ -48,13 +52,15 @@ export default function SubjectPage() {
       </section>
 
       <section aria-labelledby="other-heading">
-        <h2 id="other-heading" className="text-2xl font-bold mb-2">
+        <h2 id="other-heading" className="h2">
           Full syllabus: chapters not yet available
         </h2>
-        <ul className="space-y-1">
+        <p className="text-muted mb-4">These chapters are part of the CBSE syllabus but have no approved SAARTHI lesson yet.</p>
+        <ul className="card-soft divide-y divide-[var(--line-soft)]">
           {others.map((c) => (
-            <li key={c.id}>
-              Chapter {c.number}: {c.title} — {AVAILABILITY_LABEL[c.availability]}
+            <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-5">
+              <span>Chapter {c.number}: {c.title}<span className="sr-only"> — </span></span>
+              <span className="chip chip-plain">{AVAILABILITY_LABEL[c.availability]}</span>
             </li>
           ))}
         </ul>

@@ -1,28 +1,224 @@
 @import "tailwindcss";
 
+/*
+ * SAARTHI design system: warm cream / ink / signal orange, with a dark theme.
+ * All text pairs are at least 4.5:1 and all UI boundaries and focus rings at least 3:1 (ratios computed with the WCAG formula,
+ * listed beside each token). Colour never carries meaning on its own: every status is also written in words.
+ */
 @theme {
-  --color-ink: #111827;
-  --color-muted: #374151;
-  --color-brand: #0b4f8a;
-  --color-brand-dark: #083a66;
-  --color-focus: #b45309;
-  --color-paper: #fdfcf8;
+  --font-sans: 'Instrument Sans Variable', 'Noto Sans Devanagari', system-ui, sans-serif;
+  --font-display: 'Archivo Variable', 'Instrument Sans Variable', system-ui, sans-serif;
+  --font-serif: 'Instrument Serif', Georgia, serif;
+  --color-ink: var(--ink);
+  --color-muted: var(--ink-2);
+  --color-paper: var(--bg);
+  --color-surface: var(--surface);
+  --color-accent: var(--accent);
 }
 
-html { font-size: 112.5%; }
-body { background: var(--color-paper); color: var(--color-ink); line-height: 1.6; }
-
-/* Strong, always-visible keyboard focus indicator (does not rely on colour alone: thick outline + offset). */
-:focus-visible {
-  outline: 3px solid var(--color-focus);
-  outline-offset: 3px;
-  border-radius: 4px;
+:root, [data-theme='light'] {
+  color-scheme: light;
+  --bg: #F4EEE3;          /* cream page */
+  --bg-2: #EDE5D6;        /* sunk areas */
+  --surface: #FBF8F2;     /* cards */
+  --ink: #15130F;         /* 16.07 on cream */
+  --ink-2: #4A453C;       /* 8.24 on cream */
+  --line: #15130F;        /* capsule outlines, as in the reference */
+  --line-soft: #D9D0BF;   /* decorative dividers only */
+  --field: #7A7264;       /* input borders, 4.12 on cream */
+  --accent: #E85A1C;      /* orange fills; ink text on it 5.22, 3.08 vs cream */
+  --accent-ink: #15130F;
+  --accent-text: #A83C0B; /* orange as text, 5.48 on cream */
+  --ok: #1F6B35; --ok-bg: #E3EEDD;
+  --warn: #8A5000; --warn-bg: #F6E7C8;
+  --bad: #B42318; --bad-bg: #F8DED7;
+  --focus: #15130F;       /* 16.07 on cream, 5.22 on orange */
+  --focus-gap: #F4EEE3;
+  --shadow: #15130F;
 }
-h1:focus, h2:focus { outline: none; }
-h1:focus-visible { outline: 3px solid var(--color-focus); }
+
+[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #161412;
+  --bg-2: #100F0D;
+  --surface: #201D19;
+  --ink: #F2EBDD;         /* 15.49 */
+  --ink-2: #BDB4A4;       /* 8.95 */
+  --line: #8A8172;        /* 4.78 */
+  --line-soft: #3A352E;
+  --field: #8A8172;
+  --accent: #F2713A;      /* ink text on it 6.36 */
+  --accent-ink: #15130F;
+  --accent-text: #F2713A; /* 6.30 */
+  --ok: #7FD39A; --ok-bg: #1C2B20;
+  --warn: #F4BE5C; --warn-bg: #2E2616;
+  --bad: #FF8A7A; --bad-bg: #351C18;
+  --focus: #F2EBDD;
+  --focus-gap: #161412;
+  --shadow: #000000;
+}
+
+/* Element defaults live in the base layer so component classes (pill buttons, tickets) always win. */
+@layer base {
+html { font-size: 112.5%; -webkit-text-size-adjust: 100%; }
+body {
+  background: var(--bg); color: var(--ink); line-height: 1.6; font-family: var(--font-sans);
+  overflow-x: hidden; transition: background-color .3s ease, color .3s ease;
+}
+::selection { background: var(--accent); color: var(--accent-ink); }
+
+/* High-contrast focus: a 3px ink ring with a cream gap, visible on cream, orange and dark surfaces alike. */
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; box-shadow: 0 0 0 3px var(--focus-gap); border-radius: 6px; }
+h1:focus, h2:focus, h3:focus, [tabindex='-1']:focus { outline: none; box-shadow: none; }
+/* Headings get focus from script (route changes, results) so screen readers announce them; they are not controls,
+   so they show a quiet accent marker instead of the full control ring. */
+h1:focus-visible, h2:focus-visible, h3:focus-visible { outline: none; box-shadow: inset 4px 0 0 var(--accent); border-radius: 0; padding-left: .5rem; margin-left: -.5rem; }
+li[tabindex='-1']:focus-visible, div[tabindex='-1']:focus-visible, p[tabindex='-1']:focus-visible { outline: 3px solid var(--focus); outline-offset: 4px; }
+
+a { color: inherit; text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 4px; transition: color .15s, text-decoration-color .15s; }
+a:hover { color: var(--accent-text); }
+main a:not([class]) { color: var(--ink); }
+main a:not([class]):hover { color: var(--accent-text); }
+}
+
+@layer components {
+  .wrap { width: 100%; max-width: 72rem; margin-inline: auto; padding-inline: clamp(1rem, 3vw, 2rem); }
+  .wrap-narrow { max-width: 52rem; }
+
+  /* Small tracked caps label with an orange dot. */
+  .eyebrow { display: inline-flex; align-items: center; gap: .6em; font-size: .72rem; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--ink); }
+  .eyebrow::before { content: ''; width: .55em; height: .55em; border-radius: 999px; background: var(--accent); flex: none; }
+
+  .display { font-family: var(--font-display); font-variation-settings: 'wdth' 125; font-weight: 900; letter-spacing: -.02em; line-height: .98; }
+  .accent-serif { font-family: var(--font-serif); font-style: italic; font-weight: 400; color: var(--accent-text); letter-spacing: 0; font-variation-settings: normal; }
+
+  .h2 { font-family: var(--font-display); font-variation-settings: 'wdth' 112; font-weight: 800; font-size: clamp(1.35rem, 2.6vw, 1.75rem); line-height: 1.15; letter-spacing: -.01em; margin-bottom: .6rem; }
+  .h3 { font-weight: 700; font-size: 1.15rem; line-height: 1.3; margin-bottom: .35rem; }
+
+  /* Pill buttons. Primary: orange with a hard offset shadow that "presses" on click. */
+  .btn { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: .5rem; min-height: 2.75rem; padding: .6rem 1.25rem;
+    border-radius: 999px; border: 1.5px solid var(--line); font-weight: 650; line-height: 1.2; text-decoration: none; cursor: pointer;
+    transition: transform .18s cubic-bezier(.2,.8,.2,1), box-shadow .18s cubic-bezier(.2,.8,.2,1), background-color .18s, color .18s; }
+  .btn-primary { background: var(--accent); color: var(--accent-ink); border-color: var(--shadow); box-shadow: 3px 3px 0 var(--shadow); }
+  .btn-primary:hover { transform: translate(-1px, -1px); box-shadow: 5px 5px 0 var(--shadow); color: var(--accent-ink); }
+  .btn-primary:active { transform: translate(3px, 3px); box-shadow: 0 0 0 var(--shadow); }
+  .btn-dark { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+  .btn-dark:hover { color: var(--bg); background: color-mix(in srgb, var(--ink) 86%, var(--accent)); transform: translateY(-1px); }
+  .btn-dark:active { transform: translateY(1px); }
+  .btn-outline { background: transparent; color: var(--ink); }
+  .btn-outline:hover { background: var(--ink); color: var(--bg); }
+  .btn-outline:active { transform: translateY(1px); }
+  .btn-sm { min-height: 2.5rem; padding: .4rem 1rem; font-size: .9rem; }
+  .btn[aria-disabled='true'], .btn:disabled { cursor: progress; transform: none; }
+  .btn[data-busy='true']::before { content: ''; width: 1em; height: 1em; border-radius: 999px; border: 2px solid currentColor; border-right-color: transparent; animation: spin .7s linear infinite; }
+
+  /* Cards: thin ink outline on the light theme, as in the reference capsules. */
+  .card { background: var(--surface); border: 1.5px solid var(--line); border-radius: 1.25rem; }
+  .card-soft { background: var(--surface); border: 1px solid var(--line-soft); border-radius: 1.25rem; }
+  .lift { transition: transform .22s cubic-bezier(.2,.8,.2,1), box-shadow .22s cubic-bezier(.2,.8,.2,1); }
+  .lift:hover, .lift:focus-within { transform: translate(-3px, -3px); box-shadow: 6px 6px 0 var(--shadow); }
+
+  /* Ticket card: content, a perforated edge, then an orange tab with an arrow. The whole card is one link. */
+  .ticket { position: relative; display: grid; grid-template-columns: 1fr auto; background: var(--surface); border: 1.5px solid var(--line); border-radius: 1rem; overflow: hidden;
+    text-decoration: none; color: var(--ink); box-shadow: 4px 4px 0 var(--shadow); transition: transform .22s cubic-bezier(.2,.8,.2,1), box-shadow .22s cubic-bezier(.2,.8,.2,1); }
+  .ticket:hover, .ticket:focus-visible { color: var(--ink); transform: translate(-2px, -3px) rotate(-.4deg); box-shadow: 7px 8px 0 var(--shadow); }
+  .ticket:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--shadow); }
+  .ticket-body { padding: 1rem 1.15rem; min-width: 0; }
+  .ticket-tab { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .3rem; width: 6.5rem; padding: .75rem; background: var(--accent); color: var(--accent-ink);
+    border-left: 2px dashed var(--shadow); font-weight: 700; font-size: .85rem; text-align: center; }
+  .ticket-tab svg { transition: transform .22s cubic-bezier(.2,.8,.2,1); }
+  .ticket:hover .ticket-tab svg, .ticket:focus-visible .ticket-tab svg { transform: translate(3px, -3px); }
+  .ticket-tab.is-muted { background: var(--bg-2); color: var(--ink); }
+
+  .chip { display: inline-flex; align-items: center; gap: .35rem; border: 1.5px solid currentColor; border-radius: 999px; padding: .05rem .65rem; font-size: .8rem; font-weight: 700; white-space: nowrap; }
+  .chip-ok { color: var(--ok); background: var(--ok-bg); }
+  .chip-warn { color: var(--warn); background: var(--warn-bg); }
+  .chip-bad { color: var(--bad); background: var(--bad-bg); }
+  .chip-plain { color: var(--ink-2); }
+
+  .notice { border: 1.5px solid currentColor; border-left-width: 6px; border-radius: .9rem; padding: .8rem 1rem; color: var(--ink); }
+  .notice-warn { border-color: var(--warn); background: var(--warn-bg); }
+  .notice-bad { border-color: var(--bad); background: var(--bad-bg); }
+  .notice-ok { border-color: var(--ok); background: var(--ok-bg); }
+  .notice-info { border-color: var(--line); background: var(--surface); }
+
+  .field { max-width: 100%; min-width: 0; width: 100%; min-height: 2.9rem; border: 2px solid var(--field); border-radius: .85rem; padding: .55rem .9rem; background: var(--surface); color: var(--ink);
+    transition: border-color .15s, box-shadow .15s; }
+  .field:hover { border-color: var(--ink); }
+  .field:focus-visible { border-color: var(--ink); outline: 3px solid var(--focus); outline-offset: 2px; box-shadow: none; }
+  .field[aria-invalid='true'] { border-color: var(--bad); }
+  select.field { width: auto; min-width: 14rem; max-width: 100%; cursor: pointer; }
+  textarea.field { border-radius: 1rem; }
+  .label { display: block; font-weight: 700; margin-bottom: .3rem; }
+  .hint { color: var(--ink-2); font-size: .9rem; }
+
+  /* Radio and checkbox options as large touch-friendly rows; the native input stays the control. */
+  .option { display: flex; align-items: flex-start; gap: .75rem; padding: .7rem 1rem; border: 1.5px solid var(--field); border-radius: .9rem; background: var(--surface); cursor: pointer;
+    transition: border-color .15s, background-color .15s, transform .15s; }
+  .option:hover { border-color: var(--ink); }
+  .option:has(input:checked) { border-color: var(--ink); background: color-mix(in srgb, var(--accent) 14%, var(--surface)); box-shadow: inset 0 0 0 1.5px var(--ink); }
+  .option:has(input:focus-visible) { outline: 3px solid var(--focus); outline-offset: 3px; }
+  .option input { margin-top: .3rem; width: 1.15rem; height: 1.15rem; accent-color: var(--accent-text); flex: none; }
+
+  .table-wrap { overflow-x: auto; border: 1.5px solid var(--line); border-radius: 1rem; background: var(--surface); }
+  .table-wrap table { border-collapse: collapse; width: 100%; }
+  .table-wrap caption { text-align: left; font-weight: 700; padding: .75rem 1rem .25rem; }
+  .table-wrap th, .table-wrap td { padding: .5rem 1rem; text-align: left; border-top: 1px solid var(--line-soft); }
+  .table-wrap thead th { background: var(--bg-2); font-weight: 700; }
+
+  .prose-list { list-style: disc; padding-left: 1.4rem; }
+  .prose-list > li + li { margin-top: .3rem; }
+  .prose-ol { list-style: decimal; padding-left: 1.4rem; }
+}
+
+/* Header capsule and navigation underline. */
+.nav-link { position: relative; padding: .45rem .15rem; text-decoration: none; font-weight: 550; }
+.nav-link::after { content: ''; position: absolute; left: 0; right: 0; bottom: .1rem; height: 2px; background: var(--accent); transform: scaleX(0); transform-origin: left; transition: transform .25s cubic-bezier(.2,.8,.2,1); }
+.nav-link:hover { color: var(--ink); }
+.nav-link:hover::after, .nav-link[aria-current='page']::after { transform: scaleX(1); }
+.nav-link[aria-current='page'] { font-weight: 750; }
+
+/* Mobile menu sheet (native modal dialog). */
+dialog.sheet { margin: 0 0 0 auto; height: 100dvh; max-height: 100dvh; width: min(22rem, 88vw); border: 0; border-left: 1.5px solid var(--line); background: var(--bg); color: var(--ink); padding: 0; }
+dialog.sheet::backdrop { background: rgb(21 19 15 / .45); }
+dialog.sheet[open] { animation: sheet-in .28s cubic-bezier(.2,.8,.2,1); }
+dialog.sheet[open]::backdrop { animation: fade-in .28s ease; }
+
+/* Motion. Page entrance, scroll reveal, gentle floating decor, listening pulse. */
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes fade-in { from { opacity: 0; } }
+/* Content animations move but never fade text: text keeps full contrast in every frame. */
+@keyframes page-in { from { transform: translateY(12px); } }
+@keyframes sheet-in { from { transform: translateX(100%); } }
+@keyframes pop-in { 0% { transform: translateY(8px) scale(.97); } 100% { transform: none; } }
+@keyframes float { 0%, 100% { transform: translateY(0) rotate(var(--r, 0deg)); } 50% { transform: translateY(-14px) rotate(calc(var(--r, 0deg) + 8deg)); } }
+@keyframes pulse-ring { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 70%, transparent); } 100% { box-shadow: 0 0 0 14px transparent; } }
+@keyframes twinkle { 0%, 100% { transform: scale(1) rotate(0); } 50% { transform: scale(1.15) rotate(20deg); } }
+
+.page-enter { animation: page-in .38s cubic-bezier(.2,.8,.2,1) both; }
+.pop-in { animation: pop-in .32s cubic-bezier(.2,.8,.2,1) both; }
+.float { animation: float 7s ease-in-out infinite; }
+.twinkle { animation: twinkle 4s ease-in-out infinite; }
+.listening { animation: pulse-ring 1.2s ease-out infinite; }
+
+/* Scroll reveal only when JavaScript enabled it; content is always present for screen readers. */
+.reveal-on [data-reveal] { transform: translateY(18px); transition: transform .55s cubic-bezier(.2,.8,.2,1); transition-delay: var(--d, 0ms); }
+.reveal-on [data-reveal].is-visible { transform: none; }
 
 @media (prefers-reduced-motion: reduce) {
-  * { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+  .reveal-on [data-reveal] { opacity: 1; transform: none; }
+  .ticket:hover, .ticket:focus-visible, .lift:hover, .lift:focus-within { transform: none; }
+}
+@media (forced-colors: active) {
+  .btn, .card, .ticket, .chip, .notice, .field, .option { border: 2px solid CanvasText; }
+  .eyebrow::before { background: CanvasText; }
 }
 
-a { text-decoration: underline; text-underline-offset: 3px; }
+/* Whole-card click target while the link keeps a short, exact accessible name. */
+.stretched::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
+.ticket:has(.stretched:focus-visible) { outline: 3px solid var(--focus); outline-offset: 3px; }
+.ticket .stretched:focus-visible { outline: none; box-shadow: none; }
+.ticket:has(.stretched:hover) { transform: translate(-2px, -3px) rotate(-.4deg); box-shadow: 7px 8px 0 var(--shadow); }
+.ticket:has(.stretched:hover) .ticket-tab svg, .ticket:has(.stretched:focus-visible) .ticket-tab svg { transform: translate(3px, -3px); }
+@media (prefers-reduced-motion: reduce) { .ticket:has(.stretched:hover) { transform: none; } }

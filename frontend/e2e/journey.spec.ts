@@ -36,11 +36,17 @@ async function tabTo(page: Page, name: RegExp | string, max = 80) {
 test('skip link is the first focusable element and moves focus to main', async ({ page }) => {
   await page.goto('/login')
   await expect(page.getByRole('heading', { level: 1 })).toBeFocused()
-  // From the heading, Shift+Tab twice passes the home link and reaches the skip link (first in tab order).
-  await page.keyboard.press('Shift+Tab')
-  await page.keyboard.press('Shift+Tab')
+  // From the heading, Shift+Tab back through the header (home link, theme toggle) reaches the skip link.
   const skip = page.getByRole('link', { name: 'Skip to main content' })
+  for (let i = 0; i < 4 && !(await skip.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press('Shift+Tab')
   await expect(skip).toBeFocused()
+  // It is the first focusable element: nothing in the page comes before it in tab order.
+  const before = await page.evaluate(() => {
+    const all = [...document.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])')]
+      .filter((el) => !el.hasAttribute('disabled') && el.getClientRects().length > 0)
+    return all.indexOf(document.activeElement as HTMLElement)
+  })
+  expect(before).toBe(0)
   await expect(skip).toBeVisible()
   await page.keyboard.press('Enter')
   await expect(page.locator('main')).toBeFocused()
@@ -91,6 +97,7 @@ test('no keyboard trap on the longest lesson page', async ({ page }) => {
   await keyboardLogin(page, DEMO.email, DEMO.password)
   await page.goto('/')
   await page.getByRole('link', { name: /Class XI Physics/ }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Class XI Physics' })).toBeVisible()
   await page.getByRole('link', { name: /Motion in a Straight Line/ }).click()
   await page.getByRole('link', { name: 'Motion graphs' }).click()
   await expect(page.getByRole('heading', { level: 1 })).toBeFocused()

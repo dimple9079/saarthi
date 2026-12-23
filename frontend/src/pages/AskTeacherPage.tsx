@@ -74,62 +74,79 @@ export default function AskTeacherPage() {
   return (
     <>
       <Breadcrumbs items={[{ label: 'Dashboard', to: '/' }, ...(title ? [{ label: title, to: `/topics/${topicId}` }] : []), { label: 'Ask the AI Teacher' }]} />
-      <PageHeading title={title ? `Ask the AI Teacher: ${title}` : 'Ask the AI Teacher'}>
+      <PageHeading title={title ? `Ask the AI Teacher: ${title}` : 'Ask the AI Teacher'} eyebrow="Answers only from approved lessons">
         Ask the AI Teacher{title ? `: ${title}` : ''}
       </PageHeading>
-      <p className="mb-2">
+      <p className="mb-6 text-lg text-muted max-w-3xl">
         The AI Teacher answers only from approved SAARTHI lessons. If the lessons do not cover your question, it will say so instead of guessing.
       </p>
       {status.data && !status.data.configured && (
-        <p className="mb-4 border-l-4 border-amber-700 bg-amber-50 p-3">
+        <p className="mb-6 notice notice-warn max-w-3xl">
           The AI Teacher is not switched on for this server. You can still ask: you will get the matching passages from your lessons. Lessons, practice and assessments work normally.
         </p>
       )}
 
-      <form onSubmit={submit} noValidate className="border-2 border-gray-300 rounded bg-white p-4 mb-6">
-        <label htmlFor="ai-question" className="block font-semibold mb-1">Your question</label>
-        <p id="ai-question-hint" className="text-muted text-sm mb-1">For example: What is the difference between speed and velocity? You can type in English, Hindi or Hinglish.</p>
-        <textarea id="ai-question" aria-describedby="ai-question-hint" rows={3} maxLength={500} value={question}
-          onChange={(e) => setQuestion(e.target.value)} className="w-full border-2 border-gray-500 rounded p-2" />
-        <label htmlFor="ai-lang" className="block font-semibold mt-3 mb-1">Explain in</label>
-        <select id="ai-lang" value={lang} onChange={(e) => changeLang(e.target.value)} className="border-2 border-gray-500 rounded p-2">
+      <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:items-start">
+      <form onSubmit={submit} noValidate className="card p-5 sm:p-7 min-w-0 shadow-[6px_6px_0_var(--shadow)]">
+        <label htmlFor="ai-question" className="label text-lg">Your question</label>
+        <p id="ai-question-hint" className="hint mb-2">For example: What is the difference between speed and velocity? You can type in English, Hindi or Hinglish.</p>
+        <textarea id="ai-question" aria-describedby="ai-question-hint" rows={4} maxLength={500} value={question}
+          onChange={(e) => setQuestion(e.target.value)} className="field" />
+        <label htmlFor="ai-lang" className="label mt-4">Explain in</label>
+        <select id="ai-lang" value={lang} onChange={(e) => changeLang(e.target.value)} className="field">
           {LANGS.map((l) => <option key={l.v} value={l.v}>{l.label}</option>)}
         </select>
-        <div className="mt-4">
-          <button type="submit" aria-disabled={busy} className="bg-brand text-white font-semibold px-5 py-2 rounded hover:bg-brand-dark aria-disabled:opacity-60">
+        <div className="mt-5 flex flex-wrap items-center gap-3">
+          <button type="submit" aria-disabled={busy} data-busy={busy} className="btn btn-primary">
             {busy ? 'Thinking…' : 'Ask'}
           </button>
+          <span aria-hidden="true" className="text-sm text-muted">{question.length} / 500</span>
         </div>
-        {busy && <p className="mt-2" role="status">The AI Teacher is thinking. This can take up to a minute.</p>}
-        {err && <p className="mt-2 text-red-800 font-semibold">{err}</p>}
+        {busy && (
+          <p className="mt-4 flex items-center gap-3" role="status">
+            <span aria-hidden="true" className="flex gap-1">
+              {[0, 1, 2].map((i) => <span key={i} className="w-2 h-2 rounded-full bg-[var(--accent)] animate-bounce" style={{ animationDelay: `${i * 120}ms` }} />)}
+            </span>
+            The AI Teacher is thinking. This can take up to a minute.
+          </p>
+        )}
+        {err && <p className="mt-3 font-semibold text-[var(--bad)]">{err}</p>}
       </form>
 
+      <div className="min-w-0" aria-hidden={!result ? true : undefined}>
+      {!result && (
+        <div className="hidden lg:flex card-soft p-7 min-h-[16rem] flex-col justify-center">
+          <p className="display text-3xl">Ask <span className="accent-serif">anything</span> from your lessons.</p>
+          <p className="text-muted mt-3">Your answer appears here, with links to the lesson sections it came from.</p>
+        </div>
+      )}
       {result && (
-        <section aria-labelledby="ai-result-heading" className="mb-8">
-          <h2 id="ai-result-heading" ref={resultRef} tabIndex={-1} className="text-2xl font-bold mb-2">{heading}</h2>
-          <p className="text-muted mb-2">Your question: {asked}</p>
+        <section aria-labelledby="ai-result-heading" className="card p-5 sm:p-7 pop-in">
+          <p className="eyebrow mb-2" aria-hidden="true">AI Teacher</p>
+          <h2 id="ai-result-heading" ref={resultRef} tabIndex={-1} className="h2">{heading}</h2>
+          <p className="text-muted mb-4">Your question: {asked}</p>
           {result.outcome === 'answered' && (
             <>
-              <div lang={result.explanation_language === 'hi' ? 'hi' : 'en'} className="bg-white border-l-4 border-brand p-3 mb-3 whitespace-pre-line">{result.answer}</div>
-              <p className="text-sm mb-3">{result.message}</p>
-              <h3 className="text-xl font-semibold mb-1">Based on these lesson sections</h3>
-              <ul className="list-disc pl-6">
+              <div lang={result.explanation_language === 'hi' ? 'hi' : 'en'} className="notice notice-info !border-l-[var(--accent)] mb-3 whitespace-pre-line">{result.answer}</div>
+              <p className="hint mb-4">{result.message}</p>
+              <h3 className="h3">Based on these lesson sections</h3>
+              <ul className="prose-list">
                 {result.sources.map((s, i) => (
-                  <li key={i}><Link to={`/topics/${s.topic_id}`}>{s.topic_title}</Link>, {s.section} ({s.subject}, {s.chapter_title})</li>
+                  <li key={i}><Link to={`/topics/${s.topic_id}`} className="font-semibold">{s.topic_title}</Link>, {s.section} ({s.subject}, {s.chapter_title})</li>
                 ))}
               </ul>
             </>
           )}
-          {result.outcome === 'no_content' && <p className="border-l-4 border-amber-700 bg-amber-50 p-3">{result.message}</p>}
+          {result.outcome === 'no_content' && <p className="notice notice-warn pop-in">{result.message}</p>}
           {result.outcome === 'unavailable' && (
             <>
-              <p className="border-l-4 border-amber-700 bg-amber-50 p-3 mb-3">{result.message}</p>
+              <p className="notice notice-warn mb-3">{result.message}</p>
               {result.lesson_passages.length > 0 && (
                 <>
-                  <h3 className="text-xl font-semibold mb-1">Matching passages from your approved lessons</h3>
+                  <h3 className="h3">Matching passages from your approved lessons</h3>
                   <ul className="space-y-3">
                     {result.lesson_passages.map((p, i) => (
-                      <li key={i} className="bg-white border-2 border-gray-300 rounded p-3">
+                      <li key={i} className="card-soft p-4">
                         <p className="font-semibold"><Link to={`/topics/${p.source.topic_id}`}>{p.source.topic_title}</Link>: {p.source.section}</p>
                         <p className="whitespace-pre-line">{p.text}</p>
                       </li>
@@ -141,6 +158,8 @@ export default function AskTeacherPage() {
           )}
         </section>
       )}
+      </div>
+      </div>
     </>
   )
 }

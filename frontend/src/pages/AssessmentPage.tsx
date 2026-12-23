@@ -75,22 +75,25 @@ export default function AssessmentPage() {
   return (
     <>
       <Breadcrumbs items={[{ label: 'Dashboard', to: '/' }, { label: data.topic_title, to: `/topics/${data.topic_id}` }, { label: 'Assessment' }]} />
-      <PageHeading title={`Assessment: ${data.topic_title}`}>Assessment: {data.topic_title}</PageHeading>
+      <PageHeading title={`Assessment: ${data.topic_title}`} eyebrow={`Assessment · pass mark ${data.pass_mark_percent}%`}>Assessment: {data.topic_title}</PageHeading>
 
       {result ? (
-        <section aria-labelledby="result-heading">
-          <h2 id="result-heading" ref={resultRef} tabIndex={-1} className="text-2xl font-bold mb-2">
+        <section aria-labelledby="result-heading" className="pop-in">
+          <div className={`card p-6 sm:p-8 mb-8 shadow-[6px_6px_0_var(--shadow)] ${result.passed ? '!bg-[var(--ok-bg)]' : '!bg-[var(--warn-bg)]'}`}>
+          <p aria-hidden="true" className="display text-6xl sm:text-7xl mb-2">{result.score}<span className="text-muted text-4xl sm:text-5xl">/{result.total}</span></p>
+          <h2 id="result-heading" ref={resultRef} tabIndex={-1} className="h2">
             Your result: {result.score} out of {result.total} ({result.percent} percent). {result.passed ? 'Passed.' : 'Not passed yet.'}
           </h2>
-          <p className="mb-4">
+          <p>
             The pass mark is {result.pass_mark_percent} percent.{' '}
             {result.passed ? 'This topic is now marked as completed and your result is saved.' : 'Your result is saved. Review the explanations below, then try again.'}
           </p>
-          <h3 className="text-xl font-semibold mb-2">Review of each question</h3>
+          </div>
+          <h3 className="h3">Review of each question</h3>
           <ol className="space-y-4">
             {result.review.map((r, i) => (
-              <li key={r.question_id} className={`border-l-4 p-3 bg-white ${r.is_correct ? 'border-green-700' : 'border-red-700'}`}>
-                <p className="font-semibold">Question {i + 1}: {r.is_correct ? 'Correct.' : 'Not correct.'}</p>
+              <li key={r.question_id} className={`notice ${r.is_correct ? 'notice-ok' : 'notice-bad'}`} data-reveal>
+                <p className="font-bold">Question {i + 1}: {r.is_correct ? 'Correct.' : 'Not correct.'}</p>
                 <p>{r.prompt}</p>
                 <p>Your answer: {r.your_answer}.</p>
                 <p>Correct answer: <span data-testid="correct-answer">{r.correct_answer}</span>.</p>
@@ -98,48 +101,48 @@ export default function AssessmentPage() {
               </li>
             ))}
           </ol>
-          <p className="mt-6 flex flex-wrap gap-6">
-            <button type="button" onClick={retake} className="bg-brand text-white font-semibold px-4 py-2 rounded hover:bg-brand-dark">Take the assessment again</button>
-            <Link to={`/topics/${data.topic_id}`}>Back to the lesson</Link>
-            <Link to="/">Go to dashboard</Link>
+          <p className="mt-8 flex flex-wrap gap-3">
+            <button type="button" onClick={retake} className="btn btn-primary">Take the assessment again</button>
+            <Link className="btn btn-outline" to={`/topics/${data.topic_id}`}>Back to the lesson</Link>
+            <Link className="btn btn-outline" to="/">Go to dashboard</Link>
           </p>
         </section>
       ) : (
         <>
-          <p className="mb-4">
+          <p className="mb-8 text-lg text-muted max-w-3xl">
             {data.questions.length} questions. Pass mark {data.pass_mark_percent} percent. Answers are marked only when you submit. You can move between questions with Tab.
           </p>
           <form ref={formRef} onSubmit={submit} noValidate aria-label={`Assessment for ${data.topic_title}`}>
-            <ol className="space-y-6">
+            <ol className="space-y-6 max-w-3xl">
               {data.questions.map((q, i) => (
-                <li key={q.id} id={`assess-item-${i}`} tabIndex={-1} onFocus={cursor.onFocusItem(i)} className="border-2 border-gray-300 rounded bg-white p-4">
+                <li key={q.id} id={`assess-item-${i}`} tabIndex={-1} onFocus={cursor.onFocusItem(i)} className="card p-5 sm:p-6">
                   <QuestionField q={q} number={i + 1} idPrefix="assess" value={answers[q.id] ?? ''}
                     onChange={(v) => { setAnswers((a) => ({ ...a, [q.id]: v })); setConfirmUnanswered(false) }} />
                 </li>
               ))}
             </ol>
             {confirmUnanswered && unanswered.length > 0 && (
-              <div ref={warnRef} data-testid="unanswered-warning" tabIndex={-1} role="group" aria-labelledby="unanswered-text unanswered-next" className="mt-4 border-l-4 border-amber-700 bg-amber-50 p-3">
+              <div ref={warnRef} data-testid="unanswered-warning" tabIndex={-1} role="group" aria-labelledby="unanswered-text unanswered-next" className="mt-5 notice notice-warn pop-in">
                 <p id="unanswered-text" className="font-semibold">
                   You have not answered question{unanswered.length > 1 ? 's' : ''} {unanswered.join(', ')}. Unanswered questions are marked wrong.
                 </p>
                 <p id="unanswered-next">Press "Submit anyway" to submit now, or go back and answer them.</p>
               </div>
             )}
-            {err && <p className="mt-2 text-red-800 font-semibold">{err}</p>}
-            <button type="submit" aria-disabled={busy} className="mt-4 bg-brand text-white font-semibold px-5 py-2 rounded hover:bg-brand-dark aria-disabled:opacity-60">
+            {err && <p className="mt-3 font-semibold text-[var(--bad)]">{err}</p>}
+            <button type="submit" aria-disabled={busy} data-busy={busy} className="mt-6 btn btn-primary">
               {busy ? 'Submitting…' : confirmUnanswered && unanswered.length ? 'Submit anyway' : 'Submit assessment'}
             </button>
           </form>
         </>
       )}
 
-      <section aria-labelledby="attempts-heading" className="mt-10">
-        <h2 id="attempts-heading" className="text-xl font-bold mb-2">Previous attempts</h2>
+      <section aria-labelledby="attempts-heading" className="mt-12 card-soft p-5 max-w-3xl">
+        <h2 id="attempts-heading" className="h3">Previous attempts</h2>
         {data.attempts.length === 0 ? (
           <p>No previous attempts.</p>
         ) : (
-          <ul className="list-disc pl-6">
+          <ul className="prose-list">
             {data.attempts.map((a) => (
               <li key={a.id}>{when(a.submitted_at)}: {a.score} out of {a.total}, {a.passed ? 'passed' : 'not passed'}.</li>
             ))}

@@ -1,79 +1,146 @@
-import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { useEffect, useRef } from 'react'
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
 import { useAnnounce } from '../lib/a11y'
+import { useTheme } from '../lib/theme'
+import { useScrollReveal } from '../lib/reveal'
 import { VoiceProvider } from '../lib/voice/VoiceProvider'
 import CommandBar from './CommandBar'
+import { Close, Logo, MenuIcon, Moon, Sun } from './Icons'
+
+type Item = { to: string; label: string; end?: boolean }
 
 export default function Layout() {
   const { user, logout } = useAuth()
   const navigate = useNavigate()
+  const location = useLocation()
   const announce = useAnnounce()
+  const { theme, toggle } = useTheme()
+  const menuRef = useRef<HTMLDialogElement>(null)
+  const menuButtonRef = useRef<HTMLButtonElement>(null)
+  useScrollReveal('main', location.pathname)
+
+  // Close the mobile menu whenever the route changes (a link inside it was followed).
+  useEffect(() => { if (menuRef.current?.open) menuRef.current.close() }, [location.pathname])
 
   async function handleLogout() {
+    menuRef.current?.close()
     await logout()
     announce('You have signed out.')
     navigate('/login', { replace: true, state: null })
   }
 
+  function toggleTheme() {
+    toggle()
+    announce(theme === 'dark' ? 'Light theme on.' : 'Dark theme on.')
+  }
+
+  const items: Item[] = user
+    ? [
+        { to: '/', label: 'Dashboard', end: true },
+        { to: '/ask', label: 'AI Teacher', end: true },
+        { to: '/settings', label: 'Settings', end: true },
+        ...(user.role === 'reviewer' ? [{ to: '/review', label: 'Content review' }] : []),
+      ]
+    : []
+
+  const themeButton = (
+    <button type="button" onClick={toggleTheme} aria-pressed={theme === 'dark'}
+      className="btn btn-outline btn-sm !px-3" title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}>
+      {theme === 'dark' ? <Sun /> : <Moon />}
+      <span className="sr-only">Dark theme</span>
+    </button>
+  )
+
   return (
     <VoiceProvider>
-      <a href="#main" onClick={(e) => { e.preventDefault(); document.getElementById('main')?.focus() }} className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:bg-white focus:text-brand focus:p-3 focus:font-semibold">
+      <a href="#main" onClick={(e) => { e.preventDefault(); document.getElementById('main')?.focus() }}
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 btn btn-dark">
         Skip to main content
       </a>
-      <header className="bg-brand text-white">
-        <div className="max-w-4xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-          <Link to="/" className="text-2xl font-bold text-white no-underline">
-            SAARTHI<span className="sr-only">, home</span>
+
+      <header className="wrap pt-3 sm:pt-4">
+        <div className="card flex items-center gap-3 px-3 py-2 sm:px-4 !rounded-full">
+          <Link to="/" className="flex items-center gap-2 no-underline font-display font-extrabold text-lg tracking-tight shrink-0 rounded-full">
+            <Logo />
+            <span style={{ fontVariationSettings: "'wdth' 112" }}>SAART<span className="text-[var(--accent-text)]">HI</span></span>
+            <span className="sr-only">, home</span>
           </Link>
+
           {user && (
-            <nav aria-label="Main">
-              <ul className="flex flex-wrap items-center gap-4">
-                <li>
-                  <NavLink to="/" end className="text-white">
-                    Dashboard
-                  </NavLink>
-                </li>
-                <li>
-                  <NavLink to="/ask" end className="text-white">
-                    AI Teacher
-                  </NavLink>
-                </li>
-                <li>
-                  <NavLink to="/settings" end className="text-white">
-                    Settings
-                  </NavLink>
-                </li>
-                {user.role === 'reviewer' && (
-                  <li>
-                    <NavLink to="/review" className="text-white">
-                      Content review
-                    </NavLink>
-                  </li>
-                )}
-                <li>
-                  <span className="sr-only">Signed in as </span>
-                  <span>{user.display_name}</span>
-                </li>
-                <li>
-                  <button type="button" onClick={handleLogout} className="bg-white text-brand font-semibold px-3 py-1 rounded border-2 border-white">
-                    Sign out
-                  </button>
-                </li>
+            <nav aria-label="Main" className="hidden lg:block mx-auto">
+              <ul className="flex items-center gap-7">
+                {items.map((i) => (
+                  <li key={i.to}><NavLink to={i.to} end={i.end} className="nav-link">{i.label}</NavLink></li>
+                ))}
               </ul>
             </nav>
           )}
+
+          <div className="ml-auto lg:ml-0 flex items-center gap-2">
+            {user && (
+              <p className="hidden xl:block text-sm text-muted mr-1"><span className="sr-only">Signed in as </span>{user.display_name}</p>
+            )}
+            {themeButton}
+            {user && (
+              <>
+                <button type="button" onClick={handleLogout} className="hidden lg:inline-flex btn btn-dark btn-sm">Sign out</button>
+                <button ref={menuButtonRef} type="button" className="lg:hidden btn btn-dark btn-sm" aria-haspopup="dialog"
+                  onClick={() => menuRef.current?.showModal()}>
+                  <MenuIcon /> Menu
+                </button>
+              </>
+            )}
+          </div>
         </div>
+
         {user && (
-          <div className="max-w-4xl mx-auto px-4 pb-3">
+          <div className="mt-3">
             <CommandBar />
           </div>
         )}
       </header>
-      <main id="main" tabIndex={-1} className="max-w-4xl mx-auto px-4 py-6">
-        <Outlet />
+
+      {user && (
+        <dialog ref={menuRef} className="sheet" aria-labelledby="menu-title"
+          onClick={(e) => { if (e.target === e.currentTarget) menuRef.current?.close() }}
+          onClose={() => menuButtonRef.current?.focus()}>
+          <div className="flex flex-col h-full p-5 gap-6">
+            <div className="flex items-center justify-between">
+              <h2 id="menu-title" className="h2 !mb-0">Menu</h2>
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => menuRef.current?.close()}>
+                <Close /> Close
+              </button>
+            </div>
+            <p className="text-muted">Signed in as {user.display_name}</p>
+            <nav aria-label="Main menu">
+              <ul className="flex flex-col gap-2">
+                {items.map((i) => (
+                  <li key={i.to}>
+                    <NavLink to={i.to} end={i.end}
+                      className="flex items-center justify-between rounded-2xl border-[1.5px] border-[var(--line)] px-4 py-3 no-underline font-semibold aria-[current=page]:bg-[var(--accent)] aria-[current=page]:text-[var(--accent-ink)]">
+                      {i.label}
+                    </NavLink>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+            <button type="button" onClick={handleLogout} className="btn btn-dark mt-auto">Sign out</button>
+          </div>
+        </dialog>
+      )}
+
+      <main id="main" tabIndex={-1} className="wrap py-8 sm:py-10 outline-none">
+        <div key={location.pathname} className="page-enter">
+          <Outlet />
+        </div>
       </main>
-      <footer className="max-w-4xl mx-auto px-4 py-6 text-muted text-sm border-t border-gray-300">
-        <p>SAARTHI prototype. Lessons are aligned to NCERT textbooks and the CBSE syllabus; explanations are original.</p>
+
+      <footer className="wrap pb-8">
+        <div className="border-t-[1.5px] border-[var(--line)] pt-5 flex flex-wrap items-center justify-between gap-3 text-sm text-muted">
+          <p>SAARTHI prototype. Lessons are aligned to NCERT textbooks and the CBSE syllabus; explanations are original.</p>
+          <p className="eyebrow !text-[0.68rem]">Pilot · 4 chapters · 11 topics</p>
+        </div>
       </footer>
     </VoiceProvider>
   )

@@ -1,6 +1,7 @@
 import type { MouseEvent, ReactNode } from 'react'
 import { useAnnounce } from '../lib/a11y'
 import { ApiError, downloadWithSession, hasMemoryToken } from '../lib/api'
+import { Download } from './Icons'
 
 /**
  * A normal download link. In the hosted preview (in-memory session token, no cookies) the click is handled with
@@ -19,5 +20,10 @@ export function DownloadLink({ href, filename, children }: { href: string; filen
       announce(err instanceof ApiError ? err.message : 'The download failed. Please try again.', 'assertive')
     }
   }
-  return <a href={href} download="" onClick={onClick}>{children}</a>
+  return (
+    <a href={href} download="" onClick={onClick} className="btn btn-outline btn-sm !justify-start text-left">
+      <Download className="shrink-0" />
+      <span>{children}</span>
+    </a>
+  )
 }

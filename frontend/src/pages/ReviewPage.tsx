@@ -55,7 +55,7 @@ const TYPE = { build_team: 'Build team check', independent_teacher: 'Independent
 function NotReviewer() {
   return (
     <>
-      <PageHeading title="Content review">Content review</PageHeading>
+      <PageHeading title="Content review" eyebrow="Reviewer workspace">Content review</PageHeading>
       <p>Content review is only for reviewer accounts. <Link to="/">Return to dashboard</Link>.</p>
     </>
   )
@@ -67,7 +67,7 @@ export function ReviewListPage() {
   if (user?.role !== 'reviewer') return <NotReviewer />
   return (
     <>
-      <PageHeading title="Content review">Content review</PageHeading>
+      <PageHeading title="Content review" eyebrow="Reviewer workspace">Content review</PageHeading>
       <p className="mb-4">
         Record academic reviews of the approved topics and their questions. Build team checks and independent teacher
         reviews are kept separate. A topic counts as independently approved only when the latest independent teacher
@@ -76,29 +76,29 @@ export function ReviewListPage() {
       {loading && <Loading what="topics" />}
       {error && <ErrorMessage error={error} />}
       {data && (
-        <table className="w-full border-collapse">
-          <caption className="text-left font-semibold mb-2">{data.length} topics, {data.reduce((a, t) => a + t.questions, 0)} questions</caption>
+        <div className="table-wrap" tabIndex={0} role="region" aria-label="Topics awaiting review"><table className="w-full border-collapse">
+          <caption className="text-left font-semibold p-3">{data.length} topics, {data.reduce((a, t) => a + t.questions, 0)} questions</caption>
           <thead>
             <tr>
-              <th scope="col" className="text-left border-b-2 p-2">Topic</th>
-              <th scope="col" className="text-left border-b-2 p-2">Questions</th>
-              <th scope="col" className="text-left border-b-2 p-2">Build team reviews</th>
-              <th scope="col" className="text-left border-b-2 p-2">Independent reviews</th>
-              <th scope="col" className="text-left border-b-2 p-2">Independently approved</th>
+              <th scope="col" className="text-left p-3 bg-[var(--bg-2)]">Topic</th>
+              <th scope="col" className="text-left p-3 bg-[var(--bg-2)]">Questions</th>
+              <th scope="col" className="text-left p-3 bg-[var(--bg-2)]">Build team reviews</th>
+              <th scope="col" className="text-left p-3 bg-[var(--bg-2)]">Independent reviews</th>
+              <th scope="col" className="text-left p-3 bg-[var(--bg-2)]">Independently approved</th>
             </tr>
           </thead>
           <tbody>
             {data.map((t) => (
               <tr key={t.topic_id}>
-                <th scope="row" className="text-left p-2 border-b"><Link to={`/review/${t.topic_id}`}>{t.title}</Link></th>
-                <td className="p-2 border-b">{t.questions}</td>
-                <td className="p-2 border-b">{t.build_team_reviews}</td>
-                <td className="p-2 border-b">{t.independent_reviews}</td>
-                <td className="p-2 border-b">{t.independently_approved ? 'Yes' : 'No'}</td>
+                <th scope="row" className="text-left p-3 border-t border-[var(--line-soft)]"><Link to={`/review/${t.topic_id}`}>{t.title}</Link></th>
+                <td className="p-3 border-t border-[var(--line-soft)]">{t.questions}</td>
+                <td className="p-3 border-t border-[var(--line-soft)]">{t.build_team_reviews}</td>
+                <td className="p-3 border-t border-[var(--line-soft)]">{t.independent_reviews}</td>
+                <td className="p-3 border-t border-[var(--line-soft)]">{t.independently_approved ? 'Yes' : 'No'}</td>
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       )}
     </>
   )
@@ -168,20 +168,20 @@ export function ReviewTopicPage() {
 
   return (
     <>
-      <PageHeading title={`Review: ${title}`}>Review: {title}</PageHeading>
-      <p className="mb-4"><Link to="/review">Back to all topics</Link></p>
+      <PageHeading title={`Review: ${title}`} eyebrow="Reviewer workspace">Review: {title}</PageHeading>
+      <p className="mb-6"><Link className="btn btn-outline btn-sm" to="/review"><span aria-hidden="true">←</span> Back to all topics</Link></p>
 
       <section aria-labelledby="qs-h" className="mb-8">
-        <h2 id="qs-h" className="text-2xl font-bold mb-2">Questions and answer keys</h2>
+        <h2 id="qs-h" className="h2">Questions and answer keys</h2>
         {questions.loading && <Loading what="questions" />}
         {questions.error && <ErrorMessage error={questions.error} />}
         <ol className="space-y-4">
           {questions.data?.map((q) => (
-            <li key={q.id} className="border-2 border-gray-300 rounded p-3 bg-white">
+            <li key={q.id} className="card-soft p-4">
               <h3 className="font-semibold">{qLabel(q.id)}</h3>
               <p>{q.prompt}</p>
               {q.options && (
-                <ul className="list-disc pl-6">
+                <ul className="prose-list">
                   {q.options.map((o) => (
                     <li key={o.id}>{o.text}{o.id === q.correct_option ? ' (answer key)' : ''}</li>
                   ))}
@@ -197,54 +197,54 @@ export function ReviewTopicPage() {
       </section>
 
       <section aria-labelledby="form-h" className="mb-8">
-        <h2 id="form-h" className="text-2xl font-bold mb-2">Record a review</h2>
-        <form onSubmit={submit} className="space-y-4" noValidate>
+        <h2 id="form-h" className="h2">Record a review</h2>
+        <form onSubmit={submit} className="card p-5 sm:p-7 space-y-5 max-w-3xl" noValidate>
           <div>
-            <label htmlFor="rv-target" className="block font-semibold">What are you reviewing?</label>
-            <select id="rv-target" value={target} onChange={(e) => setTarget(e.target.value)} className="border-2 border-gray-500 rounded p-2">
+            <label htmlFor="rv-target" className="label">What are you reviewing?</label>
+            <select id="rv-target" value={target} onChange={(e) => setTarget(e.target.value)} className="field">
               <option value="lesson">Lesson</option>
               {questions.data?.map((q) => <option key={q.id} value={q.id}>{qLabel(q.id)}</option>)}
             </select>
           </div>
           <fieldset>
-            <legend className="font-semibold">Reviewer type</legend>
+            <legend className="font-bold mb-2">Reviewer type</legend>
             {(Object.keys(TYPE) as (keyof typeof TYPE)[]).map((k) => (
-              <label key={k} className="block"><input type="radio" name="rtype" value={k} checked={rtype === k} onChange={() => setRtype(k)} /> {TYPE[k]}</label>
+              <label key={k} className="option mb-2"><input type="radio" name="rtype" value={k} checked={rtype === k} onChange={() => setRtype(k)} /> {TYPE[k]}</label>
             ))}
           </fieldset>
           <fieldset>
-            <legend className="font-semibold">Verdict</legend>
+            <legend className="font-bold mb-2">Verdict</legend>
             {(Object.keys(VERDICT) as (keyof typeof VERDICT)[]).map((k) => (
-              <label key={k} className="block"><input type="radio" name="verdict" value={k} checked={verdict === k} onChange={() => setVerdict(k)} /> {VERDICT[k]}</label>
+              <label key={k} className="option mb-2"><input type="radio" name="verdict" value={k} checked={verdict === k} onChange={() => setVerdict(k)} /> {VERDICT[k]}</label>
             ))}
           </fieldset>
           <fieldset>
-            <legend className="font-semibold">Checks you completed</legend>
+            <legend className="font-bold mb-2">Checks you completed</legend>
             {CHECKS.map(([k, label]) => (
-              <label key={k} className="block">
+              <label key={k} className="option mb-2">
                 <input type="checkbox" checked={checks.includes(k)} onChange={(e) => setChecks((c) => (e.target.checked ? [...c, k] : c.filter((x) => x !== k)))} /> {label}
               </label>
             ))}
           </fieldset>
           <div>
-            <label htmlFor="rv-notes" className="block font-semibold">Notes</label>
-            <p id="rv-notes-hint" className="text-muted">Required when you request changes or reject.</p>
+            <label htmlFor="rv-notes" className="label">Notes</label>
+            <p id="rv-notes-hint" className="hint mb-2">Required when you request changes or reject.</p>
             <textarea id="rv-notes" aria-describedby={`rv-notes-hint${formError ? ' rv-error' : ''}`} aria-invalid={formError ? true : undefined}
-              value={notes} onChange={(e) => setNotes(e.target.value)} rows={4} maxLength={4000} className="w-full border-2 border-gray-500 rounded p-2" />
+              value={notes} onChange={(e) => setNotes(e.target.value)} rows={4} maxLength={4000} className="field" />
           </div>
-          {formError && <p id="rv-error" ref={errRef} tabIndex={-1} className="text-red-800 font-semibold">{formError}</p>}
-          <button type="submit" aria-disabled={busy} className="bg-brand text-white font-semibold px-4 py-2 rounded">
+          {formError && <p id="rv-error" ref={errRef} tabIndex={-1} className="notice notice-bad pop-in font-semibold">{formError}</p>}
+          <button type="submit" aria-disabled={busy} data-busy={busy} className="btn btn-primary">
             {busy ? 'Saving…' : 'Save review'}
           </button>
         </form>
       </section>
 
       <section aria-labelledby="rec-h">
-        <h2 id="rec-h" className="text-2xl font-bold mb-2">Review history</h2>
+        <h2 id="rec-h" className="h2">Review history</h2>
         {records.length === 0 ? <p>No reviews recorded yet.</p> : (
           <ul className="space-y-2">
             {records.map((r) => (
-              <li key={r.id} className="border-l-4 border-gray-400 pl-3">
+              <li key={r.id} className="card-soft p-4">
                 {qLabel(r.question_id)}: {VERDICT[r.verdict]} by {r.reviewer_name} ({TYPE[r.reviewer_type]}), {new Date(r.created_at).toLocaleDateString('en-IN')}.
                 {r.checks.length > 0 && <> Checks: {r.checks.map((c) => CHECKS.find(([k]) => k === c)?.[1] ?? c).join(', ')}.</>}
                 {r.notes && <> Notes: {r.notes}</>}

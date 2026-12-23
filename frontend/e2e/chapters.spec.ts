@@ -31,6 +31,7 @@ test('all four showcase chapters: practice and assessment work end to end, progr
     for (const [ti, topic] of ch.topics.entries()) {
       await page.goto('/')
       await page.getByRole('link', { name: new RegExp(ch.subject) }).click()
+      await expect(page.getByRole('heading', { level: 1, name: new RegExp(ch.subject) })).toBeVisible()
       await page.getByRole('link', { name: ch.chapter }).click()
       await page.getByRole('link', { name: topic, exact: true }).click()
       await expect(page.getByRole('heading', { level: 1, name: new RegExp(topic) })).toBeFocused()

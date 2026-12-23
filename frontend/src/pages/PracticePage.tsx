@@ -25,20 +25,20 @@ export default function PracticePage() {
   return (
     <>
       <Breadcrumbs items={[{ label: 'Dashboard', to: '/' }, { label: data.topic_title, to: `/topics/${data.topic_id}` }, { label: 'Practice' }]} />
-      <PageHeading title={`Practice: ${data.topic_title}`}>Practice: {data.topic_title}</PageHeading>
-      <p className="mb-4">
+      <PageHeading title={`Practice: ${data.topic_title}`} eyebrow="Practice · does not affect your score">Practice: {data.topic_title}</PageHeading>
+      <p className="mb-8 text-lg text-muted max-w-3xl">
         {data.questions.length} practice questions. Check each answer to hear whether it is right and why. Practice does not affect your assessment score.
       </p>
-      <ol className="space-y-6">
+      <ol className="space-y-6 max-w-3xl">
         {data.questions.map((q, i) => (
-          <li key={q.id} id={`practice-item-${i}`} tabIndex={-1} onFocus={cursor.onFocusItem(i)}>
+          <li key={q.id} id={`practice-item-${i}`} tabIndex={-1} onFocus={cursor.onFocusItem(i)} className="rounded-[1.25rem]" data-reveal>
             <PracticeItem q={q} number={i + 1} formRef={(el) => { forms.current[i] = el }} />
           </li>
         ))}
       </ol>
-      <p className="mt-8 flex flex-wrap gap-6">
-        <Link to={`/topics/${data.topic_id}/assessment`}>Go to the assessment for {data.topic_title}</Link>
-        <Link to={`/topics/${data.topic_id}`}>Back to the lesson</Link>
+      <p className="mt-10 flex flex-wrap gap-3">
+        <Link className="btn btn-primary" to={`/topics/${data.topic_id}/assessment`}>Go to the assessment for {data.topic_title}</Link>
+        <Link className="btn btn-outline" to={`/topics/${data.topic_id}`}>Back to the lesson</Link>
       </p>
     </>
   )
@@ -75,18 +75,21 @@ function PracticeItem({ q, number, formRef }: { q: PracticeSet['questions'][numb
   }
 
   return (
-    <form ref={formRef} onSubmit={check} className="border-2 border-gray-300 rounded bg-white p-4" aria-label={`Practice question ${number}`} noValidate>
+    <form ref={formRef} onSubmit={check} className="card p-5 sm:p-6 lift" aria-label={`Practice question ${number}`} noValidate>
       <QuestionField q={q} value={value} onChange={(v) => { setValue(v); setResult(null) }} idPrefix="practice" number={number} />
       {q.last_result !== null && !result && (
-        <p className="text-muted mb-2">Last time you answered this {q.last_result ? 'correctly' : 'incorrectly'}.</p>
+        <p className="hint mb-3">Last time you answered this {q.last_result ? 'correctly' : 'incorrectly'}.</p>
       )}
-      <button type="submit" aria-disabled={busy} className="bg-brand text-white font-semibold px-4 py-2 rounded hover:bg-brand-dark aria-disabled:opacity-60">
+      <button type="submit" aria-disabled={busy} data-busy={busy} className="btn btn-primary mt-2">
         {busy ? 'Checking…' : `Check answer to question ${number}`}
       </button>
-      {err && <p className="mt-2 text-red-800 font-semibold">{err}</p>}
+      {err && <p className="mt-3 font-semibold text-[var(--bad)]">{err}</p>}
       {result && (
-        <div className={`mt-3 border-l-4 p-3 ${result.is_correct ? 'border-green-700 bg-green-50' : 'border-red-700 bg-red-50'}`}>
-          <p className="font-bold">{result.is_correct ? 'Correct.' : 'Not correct.'}</p>
+        <div className={`mt-4 notice pop-in ${result.is_correct ? 'notice-ok' : 'notice-bad'}`}>
+          <p className="font-bold flex items-center gap-2">
+            <span aria-hidden="true" className={`grid place-items-center w-7 h-7 rounded-full text-[var(--bg)] ${result.is_correct ? 'bg-[var(--ok)]' : 'bg-[var(--bad)]'}`}>{result.is_correct ? '✓' : '✕'}</span>
+            {result.is_correct ? 'Correct.' : 'Not correct.'}
+          </p>
           <p>Your answer: {result.your_answer}. Correct answer: {result.correct_answer}.</p>
           <p className="mt-1">Explanation: {result.explanation}</p>
         </div>

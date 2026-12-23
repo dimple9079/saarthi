@@ -4,6 +4,7 @@ import { useApi } from '../lib/useApi'
 import { AVAILABILITY_LABEL, CLASS_LABEL } from '../lib/api'
 import type { ChapterDetail } from '../lib/types'
 import { Breadcrumbs, ErrorMessage, Loading } from '../components/Status'
+import { ArrowUpRight } from '../components/Icons'
 
 export default function ChapterPage() {
   const { chapterId } = useParams()
@@ -21,38 +22,48 @@ export default function ChapterPage() {
           { label: data.title },
         ]}
       />
-      <PageHeading title={data.title}>
+      <PageHeading title={data.title} eyebrow={subjectLabel}>
         Chapter {data.number}: {data.title}
       </PageHeading>
-      {data.summary && <p className="mb-2">{data.summary}</p>}
-      <p className="text-muted mb-6">
+      {data.summary && <p className="mb-2 text-lg max-w-3xl">{data.summary}</p>}
+      <p className="text-muted mb-10 text-sm">
         {[data.unit_label, data.textbook_reference, `Syllabus session ${data.syllabus_session}`].filter(Boolean).join('. ')}.
       </p>
-      <h2 id="topics-heading" className="text-2xl font-bold mb-2">Topics</h2>
-      <p className="mb-3">
+      <h2 id="topics-heading" className="h2">Topics</h2>
+      <p className="mb-5 text-muted">
         {data.completed_topic_count} of {data.available_topic_count} topics completed.
       </p>
-      <ol aria-labelledby="topics-heading" className="space-y-3">
-        {data.topics.map((t) => (
-          <li key={t.id} className="border-2 border-gray-300 rounded bg-white p-4">
-            {t.availability === 'available' ? (
-              <Link to={`/topics/${t.id}`} className="text-lg font-semibold">
-                {t.title}
-              </Link>
-            ) : (
-              <span className="text-lg font-semibold">{t.title}</span>
-            )}
-            <span className="block text-muted">
-              {t.availability !== 'available'
-                ? AVAILABILITY_LABEL[t.availability]
-                : t.lesson_status === 'completed'
-                  ? 'Completed'
-                  : t.lesson_status === 'started'
-                    ? 'In progress'
-                    : 'Not started'}
-            </span>
-          </li>
-        ))}
+      <ol aria-labelledby="topics-heading" className="grid gap-4">
+        {data.topics.map((t, i) => {
+          const status = t.availability !== 'available'
+            ? AVAILABILITY_LABEL[t.availability]
+            : t.lesson_status === 'completed'
+              ? 'Completed'
+              : t.lesson_status === 'started'
+                ? 'In progress'
+                : 'Not started'
+          const open = t.availability === 'available'
+          return (
+            <li key={t.id} className={`ticket ${open ? '' : '!shadow-none'}`} data-reveal style={{ ['--d' as string]: `${i * 60}ms` }}>
+              <div className="ticket-body flex items-start gap-4">
+                <span aria-hidden="true" className="display text-3xl text-[var(--accent-text)] w-10 shrink-0">{String(i + 1).padStart(2, '0')}</span>
+                <div className="min-w-0">
+                  {open ? (
+                    <Link to={`/topics/${t.id}`} className="stretched no-underline text-lg font-bold">
+                      {t.title}
+                    </Link>
+                  ) : (
+                    <span className="text-lg font-bold">{t.title}</span>
+                  )}
+                  <span className="block mt-1">
+                    <span className={`chip ${status === 'Completed' ? 'chip-ok' : status === 'In progress' ? 'chip-warn' : 'chip-plain'}`}>{status}</span>
+                  </span>
+                </div>
+              </div>
+              <span className={`ticket-tab ${open ? '' : 'is-muted'}`} aria-hidden="true">{open ? <>Start<ArrowUpRight /></> : 'Later'}</span>
+            </li>
+          )
+        })}
       </ol>
     </>
   )

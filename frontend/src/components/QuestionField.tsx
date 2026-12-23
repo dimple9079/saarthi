@@ -8,12 +8,12 @@ export function QuestionField({
   if (q.qtype === 'mcq') {
     return (
       <fieldset className="mb-3">
-        <legend id={legendId} className="font-semibold mb-2">Question {number}: {q.prompt}</legend>
-        <ul className="space-y-2">
+        <legend id={legendId} className="font-bold text-lg mb-3">Question {number}: {q.prompt}</legend>
+        <ul className="grid gap-2">
           {q.options!.map((o) => (
             <li key={o.id}>
-              <label className="flex items-start gap-2">
-                <input type="radio" name={`${idPrefix}-q${q.id}`} value={o.id} checked={value === o.id} onChange={() => onChange(o.id)} className="mt-1" />
+              <label className="option">
+                <input type="radio" name={`${idPrefix}-q${q.id}`} value={o.id} checked={value === o.id} onChange={() => onChange(o.id)} />
                 <span>{o.text}</span>
               </label>
             </li>
@@ -26,13 +26,13 @@ export function QuestionField({
   const hintId = `${inputId}-hint`
   return (
     <div className="mb-3">
-      <p id={legendId} className="font-semibold mb-2">Question {number}: {q.prompt}</p>
-      <label htmlFor={inputId} className="block">Your answer{q.unit ? ` (unit: ${q.unit})` : ''}</label>
-      <p id={hintId} className="text-muted text-sm">Type a number only, for example 12, or minus 2.5 typed as -2.5.</p>
+      <p id={legendId} className="font-bold text-lg mb-3">Question {number}: {q.prompt}</p>
+      <label htmlFor={inputId} className="label">Your answer{q.unit ? ` (unit: ${q.unit})` : ''}</label>
+      <p id={hintId} className="hint mb-2">Type a number only, for example 12, or minus 2.5 typed as -2.5.</p>
       <input
         id={inputId} type="text" inputMode="decimal" autoComplete="off" value={value}
         onChange={(e) => onChange(e.target.value)} aria-describedby={`${legendId} ${hintId}`}
-        className="border-2 border-gray-500 rounded px-3 py-2 w-48"
+        className="field !w-56"
       />
     </div>
   )

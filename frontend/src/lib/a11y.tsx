@@ -26,15 +26,19 @@ export function AnnouncerProvider({ children }: { children: ReactNode }) {
 export const useAnnounce = () => useContext(AnnouncerContext)
 
 /** Page heading that receives focus on navigation and sets the document title. */
-export function PageHeading({ children, title }: { children: ReactNode; title: string }) {
+export function PageHeading({ children, title, eyebrow, size = 'md' }: { children: ReactNode; title: string; eyebrow?: ReactNode; size?: 'md' | 'xl' }) {
   const ref = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
     document.title = `${title} | SAARTHI`
     ref.current?.focus()
   }, [title])
+  const cls = size === 'xl' ? 'text-[clamp(2.4rem,7vw,5.25rem)]' : 'text-[clamp(1.9rem,4.6vw,3.1rem)]'
   return (
-    <h1 ref={ref} tabIndex={-1} className="text-3xl font-bold text-ink mb-4">
-      {children}
-    </h1>
+    <div className="mb-5">
+      {eyebrow && <p className="eyebrow mb-3">{eyebrow}</p>}
+      <h1 ref={ref} tabIndex={-1} className={`display ${cls} text-ink break-words`}>
+        {children}
+      </h1>
+    </div>
   )
 }

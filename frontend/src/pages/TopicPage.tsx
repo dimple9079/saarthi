@@ -6,7 +6,8 @@ import { useAuth } from '../lib/auth'
 import { useApi } from '../lib/useApi'
 import type { TopicDetail, User } from '../lib/types'
 import { Breadcrumbs, ErrorMessage, Loading } from '../components/Status'
-import { LessonBlock } from '../components/LessonBlocks'
+import { LessonBlock, blockHeading } from '../components/LessonBlocks'
+import { ArrowLeft, ArrowRight, Check } from '../components/Icons'
 import { usePageCommands } from '../lib/voice/VoiceProvider'
 
 const LANG_NAME: Record<string, string> = { en: 'English', hi: 'Hindi' }
@@ -56,6 +57,14 @@ export default function TopicPage() {
     }
   }
 
+  function jumpTo(e: React.MouseEvent, id: string) {
+    e.preventDefault() // hash routes in the preview: never change the URL hash
+    const el = document.getElementById(id)
+    if (!el) return
+    el.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' })
+    el.focus({ preventScroll: true })
+  }
+
   if (loading && !data) return <Loading what="lesson" />
   if (error || !data) return <ErrorMessage error={error!} />
   const body = data.lesson.body
@@ -71,88 +80,121 @@ export default function TopicPage() {
           { label: data.title },
         ]}
       />
-      <PageHeading title={data.title}>
+      <PageHeading title={data.title} eyebrow={`${subjectLabel} · ${data.chapter_title}`}>
         Topic {data.order}: {data.title}
       </PageHeading>
 
-      <nav aria-label="Lesson tools" className="mb-6">
-        <ul className="flex flex-wrap gap-x-6 gap-y-2">
-          {data.practice_count > 0 && <li><Link to={`/topics/${data.id}/practice`}>Practice questions ({data.practice_count})</Link></li>}
-          {data.assessment_count > 0 && <li><Link to={`/topics/${data.id}/assessment`}>Take the assessment ({data.assessment_count} questions)</Link></li>}
-          <li><Link to={`/topics/${data.id}/ask`}>Ask the AI Teacher about this topic</Link></li>
-          <li><Link to={`/topics/${data.id}/formats`}>Braille file and tactile diagrams</Link></li>
+      <nav aria-label="Lesson tools" className="mb-8">
+        <ul className="flex flex-wrap gap-3">
+          {data.practice_count > 0 && <li><Link className="btn btn-primary btn-sm" to={`/topics/${data.id}/practice`}>Practice questions ({data.practice_count})</Link></li>}
+          {data.assessment_count > 0 && <li><Link className="btn btn-outline btn-sm" to={`/topics/${data.id}/assessment`}>Take the assessment ({data.assessment_count} questions)</Link></li>}
+          <li><Link className="btn btn-outline btn-sm" to={`/topics/${data.id}/ask`}>Ask the AI Teacher about this topic</Link></li>
+          <li><Link className="btn btn-outline btn-sm" to={`/topics/${data.id}/formats`}>Braille file and tactile diagrams</Link></li>
         </ul>
       </nav>
 
-      <fieldset className="mb-4">
-        <legend className="font-semibold">Lesson language</legend>
-        <div className="flex gap-4">
-          {['en', 'hi'].map((l) => (
-            <label key={l} className="flex items-center gap-2">
-              <input type="radio" name="lesson-lang" value={l} checked={lang === l} onChange={() => changeLanguage(l)} />
-              {LANG_NAME[l]}
-              {!data.available_languages.includes(l) && ' (not yet reviewed)'}
-            </label>
-          ))}
-        </div>
-      </fieldset>
-      {data.language_fallback && (
-        <p className="border-l-4 border-amber-700 bg-amber-50 p-3 mb-4">
-          A reviewed {LANG_NAME[data.requested_language]} version of this lesson is not available yet. Showing the approved English lesson.
-        </p>
-      )}
+      <div className="grid gap-10 lg:grid-cols-[15rem_minmax(0,1fr)]">
+        <aside className="lg:sticky lg:top-6 lg:self-start space-y-5">
+          <fieldset className="card-soft p-4">
+            <legend className="eyebrow px-1">Lesson language</legend>
+            <div className="flex flex-col gap-2 mt-1">
+              {['en', 'hi'].map((l) => (
+                <label key={l} className="option !py-2">
+                  <input type="radio" name="lesson-lang" value={l} checked={lang === l} onChange={() => changeLanguage(l)} />
+                  <span>
+                    {LANG_NAME[l]}
+                    {!data.available_languages.includes(l) && ' (not yet reviewed)'}
+                  </span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <nav aria-label="On this page" className="hidden lg:block">
+            <p className="eyebrow mb-2" aria-hidden="true">On this page</p>
+            <ol className="space-y-1 text-sm border-l-[1.5px] border-[var(--line-soft)]">
+              {[{ id: 'overview-heading', label: 'Overview' }, ...body.sections.map((b, i) => ({ id: `block-${i}`, label: blockHeading(b) }))].map((o) => (
+                <li key={o.id}>
+                  <a href={`#${o.id}`} onClick={(e) => jumpTo(e, o.id)}
+                    className="block -ml-[1.5px] border-l-[3px] border-transparent pl-3 py-1 no-underline text-muted hover:text-[var(--ink)] hover:border-[var(--accent)]">
+                    {o.label}
+                  </a>
+                </li>
+              ))}
+            </ol>
+          </nav>
+        </aside>
 
-      <article lang={data.lesson.language} aria-label={`Lesson: ${data.title}`}>
-        <section aria-labelledby="overview-heading" className="mb-6">
-          <h2 id="overview-heading" className="text-2xl font-bold mb-2">Overview</h2>
-          <p className="mb-3">{body.summary}</p>
-          <h3 className="text-xl font-semibold mb-1">What you will learn</h3>
-          <ul className="list-disc pl-6">{body.learning_objectives.map((o, i) => <li key={i}>{o}</li>)}</ul>
-        </section>
-        <section aria-labelledby="content-heading">
-          <h2 id="content-heading" className="text-2xl font-bold mb-2">Lesson</h2>
-          {body.sections.map((b, i) => (
-            <LessonBlock key={i} block={b} id={`block-${i}`} />
-          ))}
-        </section>
-      </article>
+        <div className="min-w-0 max-w-[46rem]">
+          {data.language_fallback && (
+            <p className="notice notice-warn mb-6">
+              A reviewed {LANG_NAME[data.requested_language]} version of this lesson is not available yet. Showing the approved English lesson.
+            </p>
+          )}
 
-      <section aria-labelledby="progress-heading" className="my-8 border-2 border-gray-400 rounded p-4 bg-white">
-        <h2 id="progress-heading" className="text-2xl font-bold mb-2">Your progress on this topic</h2>
-        <p id="progress-status" tabIndex={-1} className="mb-2">Status: {status === 'completed' ? 'Completed' : 'In progress'}.</p>
-        {status !== 'completed' && (
-          <button type="button" onClick={markComplete} aria-disabled={saving} className="bg-brand text-white font-semibold px-5 py-2 rounded hover:bg-brand-dark aria-disabled:opacity-60">
-            {saving ? 'Saving…' : 'Mark this lesson as completed'}
-          </button>
-        )}
-      </section>
+          <article lang={data.lesson.language} aria-label={`Lesson: ${data.title}`}>
+            <section aria-labelledby="overview-heading" className="mb-8 card p-5 sm:p-7" data-reveal>
+              <h2 id="overview-heading" tabIndex={-1} className="h2 scroll-mt-6">Overview</h2>
+              <p className="mb-4 text-lg">{body.summary}</p>
+              <h3 className="h3">What you will learn</h3>
+              <ul className="space-y-2">{body.learning_objectives.map((o, i) => (
+                <li key={i} className="flex gap-3"><Check className="mt-1 shrink-0 text-[var(--accent-text)]" /><span>{o}</span></li>
+              ))}</ul>
+            </section>
+            <section aria-labelledby="content-heading">
+              <h2 id="content-heading" className="display text-[clamp(1.7rem,3.4vw,2.4rem)] mb-2">Lesson</h2>
+              {body.sections.map((b, i) => (
+                <div key={i} data-reveal><LessonBlock block={b} id={`block-${i}`} /></div>
+              ))}
+            </section>
+          </article>
 
-      {(data.practice_count > 0 || data.assessment_count > 0) && (
-        <section aria-labelledby="next-steps-heading" className="my-6">
-          <h2 id="next-steps-heading" className="text-2xl font-bold mb-2">Check your understanding</h2>
-          <ul className="list-disc pl-6">
-            {data.practice_count > 0 && <li><Link to={`/topics/${data.id}/practice`}>Practise with {data.practice_count} questions and instant feedback</Link></li>}
-            {data.assessment_count > 0 && <li><Link to={`/topics/${data.id}/assessment`}>Take the {data.assessment_count}-question assessment</Link></li>}
-            <li><Link to={`/topics/${data.id}/ask`}>Ask the AI Teacher a question</Link></li>
-          </ul>
-        </section>
-      )}
-
-      <nav aria-label="Topic navigation" className="my-6">
-        <ul className="flex flex-wrap justify-between gap-4">
-          <li>{data.previous_topic && <Link to={`/topics/${data.previous_topic.id}`}>Previous topic: {data.previous_topic.title}</Link>}</li>
-          <li>
-            {data.next_topic ? (
-              <Link to={`/topics/${data.next_topic.id}`}>Next topic: {data.next_topic.title}</Link>
-            ) : (
-              <Link to={`/chapters/${data.chapter_id}`}>Back to chapter: {data.chapter_title}</Link>
+          <section aria-labelledby="progress-heading" className={`my-10 card p-5 sm:p-7 ${status === 'completed' ? '!bg-[var(--ok-bg)]' : ''}`}>
+            <h2 id="progress-heading" className="h2">Your progress on this topic</h2>
+            <p id="progress-status" tabIndex={-1} className="mb-4 flex items-center gap-2">
+              {status === 'completed' && <span aria-hidden="true" className="pop-in grid place-items-center w-7 h-7 rounded-full bg-[var(--ok)] text-[var(--bg)]"><Check size={16} /></span>}
+              Status: {status === 'completed' ? 'Completed' : 'In progress'}.
+            </p>
+            {status !== 'completed' && (
+              <button type="button" onClick={markComplete} aria-disabled={saving} data-busy={saving} className="btn btn-primary">
+                {saving ? 'Saving…' : 'Mark this lesson as completed'}
+              </button>
             )}
-          </li>
-        </ul>
-      </nav>
+          </section>
 
-      <section aria-labelledby="sources-heading" className="my-8 text-muted">
-        <h2 id="sources-heading" className="text-xl font-bold mb-2 text-ink">Sources and review</h2>
+          {(data.practice_count > 0 || data.assessment_count > 0) && (
+            <section aria-labelledby="next-steps-heading" className="my-10">
+              <h2 id="next-steps-heading" className="h2">Check your understanding</h2>
+              <ul className="grid gap-3 sm:grid-cols-3">
+                {data.practice_count > 0 && <li><Link className="card lift block h-full p-4 no-underline font-semibold" to={`/topics/${data.id}/practice`}>Practise with {data.practice_count} questions and instant feedback</Link></li>}
+                {data.assessment_count > 0 && <li><Link className="card lift block h-full p-4 no-underline font-semibold" to={`/topics/${data.id}/assessment`}>Take the {data.assessment_count}-question assessment</Link></li>}
+                <li><Link className="card lift block h-full p-4 no-underline font-semibold" to={`/topics/${data.id}/ask`}>Ask the AI Teacher a question</Link></li>
+              </ul>
+            </section>
+          )}
+
+          <nav aria-label="Topic navigation" className="my-10">
+            <ul className="grid gap-3 sm:grid-cols-2">
+              <li>{data.previous_topic && (
+                <Link className="card lift flex items-center gap-3 h-full p-4 no-underline" to={`/topics/${data.previous_topic.id}`}>
+                  <ArrowLeft className="shrink-0" /><span>Previous topic: <strong>{data.previous_topic.title}</strong></span>
+                </Link>
+              )}</li>
+              <li>
+                {data.next_topic ? (
+                  <Link className="card lift flex items-center justify-end gap-3 h-full p-4 no-underline text-right" to={`/topics/${data.next_topic.id}`}>
+                    <span>Next topic: <strong>{data.next_topic.title}</strong></span><ArrowRight className="shrink-0" />
+                  </Link>
+                ) : (
+                  <Link className="card lift flex items-center justify-end gap-3 h-full p-4 no-underline text-right" to={`/chapters/${data.chapter_id}`}>
+                    <span>Back to chapter: <strong>{data.chapter_title}</strong></span><ArrowRight className="shrink-0" />
+                  </Link>
+                )}
+              </li>
+            </ul>
+          </nav>
+
+      <section aria-labelledby="sources-heading" className="my-10 card-soft p-5 text-muted text-sm">
+        <h2 id="sources-heading" className="h3 text-ink">Sources and review</h2>
         <ul className="list-disc pl-6 mb-2">
           {data.lesson.sources.map((s, i) => (
             <li key={i}>
@@ -164,6 +206,8 @@ export default function TopicPage() {
         <p>Content version {data.lesson.version}, status {data.lesson.status}. {data.lesson.reviewed_by ? `Reviewed by ${data.lesson.reviewed_by}.` : ''}</p>
         {data.lesson.review_notes && <p>Review note: {data.lesson.review_notes}</p>}
       </section>
+        </div>
+      </div>
     </>
   )
 }

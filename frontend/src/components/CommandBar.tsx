@@ -3,6 +3,7 @@ import { useAuth } from '../lib/auth'
 import { useAnnounce } from '../lib/a11y'
 import { useVoice } from '../lib/voice/VoiceProvider'
 import { say, SPEECH_LANG, type VoiceLang } from '../lib/voice/messages'
+import { Mic } from './Icons'
 
 // Minimal typing for the (prefixed) Web Speech API, which is not in the TS DOM lib.
 interface Recognition {
@@ -68,16 +69,17 @@ export default function CommandBar() {
   }
 
   return (
-    <form onSubmit={submit} role="search" aria-label="Commands" className="flex flex-wrap items-end gap-2">
-      <div>
-        <label htmlFor="command-input" className="block text-sm text-white">Command</label>
-        <input id="command-input" value={text} onChange={(e) => setText(e.target.value)} autoComplete="off"
-          aria-describedby="command-hint" className="rounded px-2 py-1 bg-white text-ink border-2 border-white w-56" />
-        <span id="command-hint" className="sr-only">Type a command such as open physics, start practice, next question, or help. Hindi and Hinglish also work. Submitting an assessment asks you to confirm with yes.</span>
-      </div>
-      <button type="submit" className="bg-white text-brand font-semibold px-3 py-1 rounded border-2 border-white">Run</button>
+    <form onSubmit={submit} role="search" aria-label="Commands"
+      className="card-soft !rounded-[1.75rem] flex flex-wrap items-center gap-2 px-3 py-2 sm:px-4">
+      <label htmlFor="command-input" className="eyebrow shrink-0 pl-1">Command</label>
+      <input id="command-input" value={text} onChange={(e) => setText(e.target.value)} autoComplete="off"
+        aria-describedby="command-hint" placeholder="open physics · next question · help"
+        className="field !min-h-[2.6rem] !rounded-full flex-1 min-w-[12rem]" />
+      <span id="command-hint" className="sr-only">Type a command such as open physics, start practice, next question, or help. Hindi and Hinglish also work. Submitting an assessment asks you to confirm with yes.</span>
+      <button type="submit" className="btn btn-outline btn-sm">Run</button>
       {Rec && (
-        <button type="button" onClick={listen} aria-pressed={listening} className="bg-white text-brand font-semibold px-3 py-1 rounded border-2 border-white">
+        <button type="button" onClick={listen} aria-pressed={listening} className={`btn btn-primary btn-sm ${listening ? 'listening' : ''}`}>
+          <Mic />
           {listening ? 'Stop listening' : 'Speak a command'}
         </button>
       )}
