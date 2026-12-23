@@ -52,6 +52,8 @@ off in production, where the HttpOnly cookie is used.
 Build: `cd frontend && VITE_API_BASE=__PORT_8000__ VITE_ROUTER=hash npx vite build --base ./ --outDir ../preview-dist --emptyOutDir`
 
 Preview limitations:
+- The preview frame has no browser storage: the theme choice lasts for the visit only, and the pre-paint theme
+  script is left out of the preview build (a Vite plugin active only for `VITE_ROUTER=hash`).
 - The preview only works while the sandbox API is running, and it uses the dev database and demo accounts.
 - Downloads (BRF, Unicode braille, SVG, PDF): when an in-memory preview token exists, the download link's click is
   handled with an authenticated `fetch` and saved from a Blob (`DownloadLink`). Without a token (production, cookie
