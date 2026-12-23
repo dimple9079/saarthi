@@ -6,6 +6,7 @@ import { useAuth } from '../lib/auth'
 import { useApi } from '../lib/useApi'
 import type { AskResult, PracticeSet, User } from '../lib/types'
 import { Breadcrumbs } from '../components/Status'
+import { usePageCommands } from '../lib/voice/VoiceProvider'
 
 const LANGS = [
   { v: 'en', label: 'English' },
@@ -29,6 +30,9 @@ export default function AskTeacherPage() {
   const resultRef = useRef<HTMLHeadingElement>(null)
 
   useEffect(() => { if (result) resultRef.current?.focus() }, [result])
+  usePageCommands({
+    repeat: () => (!result ? 'There is no answer yet.' : result.outcome === 'answered' ? result.answer ?? '' : `${result.message} ${result.lesson_passages.map((p) => p.text).join(' ')}`),
+  })
 
   const title = topic.data?.topic_title
 

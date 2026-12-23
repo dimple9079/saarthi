@@ -2,6 +2,7 @@ from datetime import UTC, datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
@@ -154,6 +155,30 @@ def chapter_detail(chapter_id: int, db: Session = Depends(get_db), user: User = 
             for t in ch.topics
         ],
     )
+
+
+class AvailableTopic(BaseModel):
+    id: int
+    title: str
+    title_hi: str | None
+    chapter_id: int
+    chapter_title: str
+    subject_slug: str
+    class_level: int
+
+
+@router.get("/available-topics", response_model=list[AvailableTopic])
+def available_topics(db: Session = Depends(get_db), user: User = Depends(require_student)):
+    """Topics with approved content, used to resolve spoken or typed 'open topic' commands."""
+    ids = topic_ids_with_approved_content(db)
+    topics = db.scalars(
+        select(Topic).where(Topic.id.in_(ids)).options(selectinload(Topic.chapter).selectinload(Chapter.subject)).order_by(Topic.id)
+    ).all()
+    return [
+        AvailableTopic(id=t.id, title=t.title, title_hi=t.title_hi, chapter_id=t.chapter_id, chapter_title=t.chapter.title,
+                       subject_slug=t.chapter.subject.slug, class_level=t.chapter.class_level)
+        for t in topics
+    ]
 
 
 @router.get("/topics/{topic_id}", response_model=TopicDetail)

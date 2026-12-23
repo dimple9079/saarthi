@@ -22,6 +22,8 @@ class RegisterIn(BaseModel):
 class PreferencesIn(BaseModel):
     content_language: ContentLang | None = None
     explanation_language: ExplanationLang | None = None
+    voice_command_language: ExplanationLang | None = None
+    voice_response_language: ExplanationLang | None = None
     class_level: Literal[11, 12] | None = None
 
 
@@ -34,6 +36,8 @@ class UserOut(BaseModel):
     class_level: int | None
     content_language: str
     explanation_language: str
+    voice_command_language: str
+    voice_response_language: str
 
 
 class SubjectSummary(BaseModel):

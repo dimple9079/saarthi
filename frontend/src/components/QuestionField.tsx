@@ -27,8 +27,8 @@ export function QuestionField({
   return (
     <div className="mb-3">
       <p id={legendId} className="font-semibold mb-2">Question {number}: {q.prompt}</p>
-      <label htmlFor={inputId} className="block">Your answer{q.unit ? ` in ${q.unit}` : ''}</label>
-      <p id={hintId} className="text-muted text-sm">Type a number only, for example 12 or -2.5.{q.unit ? ` The unit is ${q.unit}.` : ''}</p>
+      <label htmlFor={inputId} className="block">Your answer{q.unit ? ` (unit: ${q.unit})` : ''}</label>
+      <p id={hintId} className="text-muted text-sm">Type a number only, for example 12 or -2.5.</p>
       <input
         id={inputId} type="text" inputMode="decimal" autoComplete="off" value={value}
         onChange={(e) => onChange(e.target.value)} aria-describedby={`${legendId} ${hintId}`}

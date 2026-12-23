@@ -55,6 +55,9 @@ class User(Base):
     class_level: Mapped[int | None] = mapped_column(Integer, nullable=True)
     content_language: Mapped[str] = mapped_column(String(8), default="en")
     explanation_language: Mapped[str] = mapped_column(String(12), default="en")
+    # Voice settings are independent of lesson and explanation languages.
+    voice_command_language: Mapped[str] = mapped_column(String(12), default="en", server_default="en")
+    voice_response_language: Mapped[str] = mapped_column(String(12), default="en", server_default="en")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

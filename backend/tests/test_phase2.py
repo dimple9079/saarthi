@@ -256,8 +256,8 @@ def test_ai_disabled_provider_is_unavailable(student):
 
 
 def test_ai_degenerate_output_falls_back(student, fake):
-    fake.reply = "वेग अवकाश एक वेग अवकाश के अर्थ है " * 10
-    body = ask(student, "What is velocity?", explanation_language="hi").json()
+    fake.reply = "velocity is velocity is velocity is the velocity " * 10
+    body = ask(student, "What is velocity?").json()
     assert body["outcome"] == "unavailable" and body["lesson_passages"] and body["answer"] is None
 
 
@@ -267,11 +267,41 @@ def test_is_degenerate():
     assert not is_degenerate("Acceleration is the rate of change of velocity with time. Its SI unit is metre per second squared.")
 
 
-def test_ai_hindi_and_hinglish_queries_retrieve(student, fake):
+def test_ai_hindi_hinglish_off_by_default_shows_passages(student, fake):
     for q, lang in [("त्वरण क्या है?", "hi"), ("velocity aur speed mein kya difference hai?", "hinglish")]:
         body = ask(student, q, explanation_language=lang).json()
-        assert body["outcome"] == "answered", (q, body)
-    assert "Hindi" in fake.calls[0][0].content or "हिंदी" in fake.calls[0][0].content
+        assert body["outcome"] == "unavailable", (q, body)
+        assert "not switched on" in body["message"] and body["lesson_passages"] and body["answer"] is None
+    assert fake.calls == []  # retrieval found content, but no unverified generation was attempted
+
+
+@pytest.fixture
+def non_english_verified():
+    from app.config import get_settings
+
+    s = get_settings()
+    s.llm_non_english_verified = True
+    yield
+    s.llm_non_english_verified = False
+
+
+def test_ai_hindi_when_verified_requires_devanagari(student, fake, non_english_verified):
+    fake.reply = "त्वरण वेग में परिवर्तन की दर है। इसकी SI इकाई मीटर प्रति सेकंड वर्ग है।\nSources: [1]"
+    body = ask(student, "त्वरण क्या है?", explanation_language="hi").json()
+    assert body["outcome"] == "answered" and "त्वरण" in body["answer"]
+    assert "Hindi" in fake.calls[0][0].content
+    fake.reply = "Acceleration is the rate of change of velocity with respect to time.\nSources: [1]"
+    body = ask(student, "त्वरण क्या है?", explanation_language="hi").json()
+    assert body["outcome"] == "unavailable" and body["answer"] is None
+
+
+def test_ai_hinglish_when_verified_requires_latin_script(student, fake, non_english_verified):
+    fake.reply = "Velocity mein direction hoti hai, speed mein nahi. Speed sirf kitna tez hai batati hai.\nSources: [1]"
+    body = ask(student, "velocity aur speed mein kya difference hai?", explanation_language="hinglish").json()
+    assert body["outcome"] == "answered"
+    fake.reply = "वेग में दिशा होती है और चाल में नहीं होती है, यह अदिश है।\nSources: [1]"
+    body = ask(student, "velocity aur speed mein kya difference hai?", explanation_language="hinglish").json()
+    assert body["outcome"] == "unavailable"
 
 
 def test_ai_rate_limit(student, fake):
@@ -297,3 +327,39 @@ def test_unapproved_content_not_in_retrieval_corpus():
             assert d.body.get("summary") and d.body["summary"] not in corpus
         approved_topics = {c.topic_id for c in db.scalars(select(TopicContent).where(TopicContent.status == ContentStatus.approved))}
         assert {p.topic_id for p in passages} <= approved_topics
+
+
+# ---------- language settings and command support ----------
+
+
+def test_four_language_settings_are_independent(client):
+    email = "phase3.lang@example.com"
+    r = client.post("/api/auth/register", json={"email": email, "password": "lang-pass-1234", "display_name": "Lang"}, headers=HDR)
+    if r.status_code != 201:
+        client.post("/api/auth/login", json={"email": email, "password": "lang-pass-1234"}, headers=HDR)
+    me = client.get("/api/auth/me").json()
+    assert me["voice_command_language"] == "en" and me["voice_response_language"] == "en"
+    r = client.patch("/api/auth/me", json={"content_language": "en", "explanation_language": "hinglish",
+                                            "voice_command_language": "hi", "voice_response_language": "hinglish"}, headers=HDR)
+    assert r.status_code == 200
+    me = client.get("/api/auth/me").json()
+    assert (me["content_language"], me["explanation_language"], me["voice_command_language"], me["voice_response_language"]) == ("en", "hinglish", "hi", "hinglish")
+    # Changing one leaves the others alone.
+    client.patch("/api/auth/me", json={"voice_command_language": "hinglish"}, headers=HDR)
+    me = client.get("/api/auth/me").json()
+    assert me["explanation_language"] == "hinglish" and me["voice_response_language"] == "hinglish" and me["voice_command_language"] == "hinglish"
+    # Hinglish is not an academic content language.
+    assert client.patch("/api/auth/me", json={"content_language": "hinglish"}, headers=HDR).status_code == 422
+    assert client.patch("/api/auth/me", json={"voice_command_language": "fr"}, headers=HDR).status_code == 422
+
+
+def test_available_topics_lists_only_approved(student):
+    topics = student.get("/api/available-topics").json()
+    assert len(topics) == 11
+    assert {t["subject_slug"] for t in topics} == {"physics", "biology", "mathematics", "chemistry"}
+
+
+def test_every_showcase_topic_has_practice_and_assessment(student):
+    for t in student.get("/api/available-topics").json():
+        detail = student.get(f"/api/topics/{t['id']}").json()
+        assert (detail["practice_count"], detail["assessment_count"]) == (3, 5), t["title"]

@@ -21,6 +21,9 @@ class Settings(BaseSettings):
     llm_api_key: str = ""
     llm_model: str = ""
     llm_timeout_seconds: float = 60.0
+    # Hindi/Hinglish AI explanations stay off until the configured model has been checked for them.
+    # When off, students get the approved lesson passages instead of an unverified generated answer.
+    llm_non_english_verified: bool = False
 
 
 @lru_cache

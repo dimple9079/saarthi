@@ -60,4 +60,7 @@ The AI Teacher answers only from approved lesson content (BM25 retrieval over ap
   `SAARTHI_LLM_PROVIDER=openai_compatible SAARTHI_LLM_BASE_URL=http://localhost:11434/v1 SAARTHI_LLM_MODEL=qwen2.5:1.5b-instruct`.
 - Hosted provider: any OpenAI-compatible endpoint; set `SAARTHI_LLM_BASE_URL`, `SAARTHI_LLM_MODEL` and `SAARTHI_LLM_API_KEY` as server environment variables. The key is never sent to the browser. Do not commit it.
 
-Output that loops or repeats (common for small local models in Hindi) is detected and replaced by the lesson passages.
+Hindi and Hinglish AI explanations are off by default; set `SAARTHI_LLM_NON_ENGLISH_VERIFIED=true` only after checking the chosen model's Hindi and Hinglish answers. Output that loops or repeats (common for small local models in Hindi) is detected and replaced by the lesson passages.
+
+## Commands and voice
+Every page has a Command box. Typed commands and speech-recognition transcripts go through the same rule-based parser (`frontend/src/lib/voice/intents.ts`, no AI), in English, Hindi or Hinglish, for example "open physics", "agla sawal", "जमा करो". "Speak a command" uses the browser's Web Speech API where available. Language settings for lessons, AI explanations, voice commands and voice replies are independent (Settings page).

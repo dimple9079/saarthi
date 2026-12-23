@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.ai.llm import ChatMessage, LLMUnavailable, get_provider
 from app.ai.retrieval import Passage, build_passages, retrieve
 
@@ -87,6 +88,26 @@ LOW_QUALITY_MESSAGE = (
 )
 
 
+NON_ENGLISH_OFF_MESSAGE = (
+    "AI explanations in Hindi and Hinglish are not switched on yet, because their quality has not been verified. "
+    "Here are the matching passages from your approved lessons. You can choose English explanations in Settings."
+)
+
+_DEVANAGARI = re.compile(r"[\u0900-\u097F]")
+_LATIN = re.compile(r"[A-Za-z]")
+
+
+def script_mismatch(text: str, language: str) -> bool:
+    """Hindi answers must be mostly Devanagari; Hinglish answers mostly Latin letters."""
+    dev, lat = len(_DEVANAGARI.findall(text)), len(_LATIN.findall(text))
+    total = dev + lat or 1
+    if language == "hi":
+        return dev / total < 0.6
+    if language == "hinglish":
+        return lat / total < 0.8
+    return False
+
+
 def is_degenerate(text: str) -> bool:
     """Detect looping or empty model output (common with small local models in Hindi/Hinglish)."""
     words = re.findall(r"\w+", text)
@@ -120,6 +141,8 @@ def ask(db: Session, question: str, language: str, topic_id: int | None, current
         return TeacherAnswer(outcome="no_content", message=NO_CONTENT_MESSAGE)
 
     provider = get_provider()
+    if language != "en" and provider.name != "none" and not get_settings().llm_non_english_verified:
+        return _passage_fallback(result, NON_ENGLISH_OFF_MESSAGE, provider.name)
     context = "\n\n".join(
         f"[{i}] {p.subject} - {p.chapter_title} - {p.topic_title} - {p.section}\n{p.text}" for i, p in enumerate(result.passages, 1)
     )
@@ -145,7 +168,7 @@ def ask(db: Session, question: str, language: str, topic_id: int | None, current
         cited = [int(n) for n in re.findall(r"\d+", m.group(1)) if 1 <= int(n) <= len(result.passages)]
         body = raw[: m.start()]
     body = re.sub(r"\s*\[\d+(?:\s*,\s*\d+)*\]", "", body)  # inline citation markers read badly aloud
-    if is_degenerate(body):
+    if is_degenerate(body) or script_mismatch(body, language):
         return _passage_fallback(result, LOW_QUALITY_MESSAGE, provider.name, latency)
     used = [result.passages[i - 1] for i in dict.fromkeys(cited)] or result.passages[:2]
     return TeacherAnswer(

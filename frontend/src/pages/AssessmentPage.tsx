@@ -6,6 +6,8 @@ import { useApi } from '../lib/useApi'
 import type { AssessmentSet, AttemptResult } from '../lib/types'
 import { Breadcrumbs, ErrorMessage, Loading } from '../components/Status'
 import { QuestionField } from '../components/QuestionField'
+import { usePageCommands } from '../lib/voice/VoiceProvider'
+import { useQuestionCursor } from '../lib/voice/useQuestionCursor'
 
 const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
 
@@ -21,6 +23,15 @@ export default function AssessmentPage() {
   const [err, setErr] = useState<string | null>(null)
   const resultRef = useRef<HTMLHeadingElement>(null)
   const warnRef = useRef<HTMLDivElement>(null)
+
+  const cursor = useQuestionCursor(data?.questions.length ?? 0, 'assess')
+  const formRef = useRef<HTMLFormElement>(null)
+  usePageCommands({
+    next_question: () => (result ? 'The assessment is already submitted.' : cursor.next()),
+    previous_question: () => (result ? 'The assessment is already submitted.' : cursor.previous()),
+    repeat: () => (result ? resultRef.current?.innerText ?? '' : cursor.itemText()),
+    submit: () => { if (result) return 'The assessment is already submitted.'; formRef.current?.requestSubmit() },
+  })
 
   useEffect(() => { if (result) resultRef.current?.focus() }, [result])
   useEffect(() => { if (confirmUnanswered) warnRef.current?.focus() }, [confirmUnanswered])
@@ -79,7 +90,7 @@ export default function AssessmentPage() {
                 <p className="font-semibold">Question {i + 1}: {r.is_correct ? 'Correct.' : 'Not correct.'}</p>
                 <p>{r.prompt}</p>
                 <p>Your answer: {r.your_answer}.</p>
-                <p>Correct answer: {r.correct_answer}.</p>
+                <p>Correct answer: <span data-testid="correct-answer">{r.correct_answer}</span>.</p>
                 <p className="mt-1">Explanation: {r.explanation}</p>
               </li>
             ))}
@@ -95,10 +106,10 @@ export default function AssessmentPage() {
           <p className="mb-4">
             {data.questions.length} questions. Pass mark {data.pass_mark_percent} percent. Answers are marked only when you submit. You can move between questions with Tab.
           </p>
-          <form onSubmit={submit} noValidate aria-label={`Assessment for ${data.topic_title}`}>
+          <form ref={formRef} onSubmit={submit} noValidate aria-label={`Assessment for ${data.topic_title}`}>
             <ol className="space-y-6">
               {data.questions.map((q, i) => (
-                <li key={q.id} className="border-2 border-gray-300 rounded bg-white p-4">
+                <li key={q.id} id={`assess-item-${i}`} tabIndex={-1} onFocus={cursor.onFocusItem(i)} className="border-2 border-gray-300 rounded bg-white p-4">
                   <QuestionField q={q} number={i + 1} idPrefix="assess" value={answers[q.id] ?? ''}
                     onChange={(v) => { setAnswers((a) => ({ ...a, [q.id]: v })); setConfirmUnanswered(false) }} />
                 </li>

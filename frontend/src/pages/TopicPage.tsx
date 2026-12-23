@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { PageHeading, useAnnounce } from '../lib/a11y'
 import { api, ApiError, CLASS_LABEL } from '../lib/api'
 import { useAuth } from '../lib/auth'
@@ -7,6 +7,7 @@ import { useApi } from '../lib/useApi'
 import type { TopicDetail, User } from '../lib/types'
 import { Breadcrumbs, ErrorMessage, Loading } from '../components/Status'
 import { LessonBlock } from '../components/LessonBlocks'
+import { usePageCommands } from '../lib/voice/VoiceProvider'
 
 const LANG_NAME: Record<string, string> = { en: 'English', hi: 'Hindi' }
 
@@ -18,6 +19,13 @@ export default function TopicPage() {
   const { data, error, loading } = useApi<TopicDetail>(`/api/topics/${topicId}?lang=${lang}`)
   const [status, setStatus] = useState<TopicDetail['lesson_status']>(null)
   const [saving, setSaving] = useState(false)
+
+  const navigate = useNavigate()
+  usePageCommands({
+    next_topic: () => { if (!data?.next_topic) return 'This is the last topic in the chapter.'; navigate(`/topics/${data.next_topic.id}`); return `Opening ${data.next_topic.title}.` },
+    previous_topic: () => { if (!data?.previous_topic) return 'This is the first topic in the chapter.'; navigate(`/topics/${data.previous_topic.id}`); return `Opening ${data.previous_topic.title}.` },
+    repeat: () => (data ? `${data.title}. ${data.lesson.body.summary}` : ''),
+  })
 
   useEffect(() => setStatus(data?.lesson_status ?? null), [data])
   useEffect(() => {

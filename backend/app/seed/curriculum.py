@@ -87,6 +87,7 @@ SHOWCASE = {
         "textbook_reference": "NCERT Biology, Class XII, Chapter 4",
         "summary": "Mendel's experiments on garden pea and the laws of inheritance from monohybrid and dihybrid crosses.",
         "module": "biology",
+        "questions_module": "biology_questions",
         "topics": [
             ("monohybrid-cross", "Mendel's monohybrid cross", "मेंडल का एकसंकर क्रॉस"),
             ("dihybrid-cross", "Dihybrid cross", "द्विसंकर क्रॉस"),
@@ -99,6 +100,7 @@ SHOWCASE = {
         "textbook_reference": "NCERT Mathematics Part I, Class XII, Chapters 3 and 4",
         "summary": "Types of matrices and matrix operations; evaluating determinants and using them for area and invertibility.",
         "module": "maths",
+        "questions_module": "maths_questions",
         "topics": [
             ("types-and-operations-of-matrices", "Types and operations of matrices", "आव्यूहों के प्रकार और संक्रियाएँ"),
             ("determinants-and-properties", "Determinants and their properties", "सारणिक और उनके गुणधर्म"),
@@ -113,6 +115,7 @@ SHOWCASE = {
         "textbook_reference": "NCERT Chemistry Part I, Class XII, Chapter 2",
         "summary": "Galvanic cells, electrode potentials, cell emf and the Nernst equation.",
         "module": "chemistry",
+        "questions_module": "chemistry_questions",
         "topics": [
             ("electrochemical-cells", "Electrochemical cells", "वैद्युतरासायनिक सेल"),
             ("cell-emf-and-electrode-potential", "Cell EMF and electrode potential", "सेल विद्युत वाहक बल और इलेक्ट्रोड विभव"),

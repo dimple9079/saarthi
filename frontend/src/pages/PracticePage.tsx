@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { PageHeading, useAnnounce } from '../lib/a11y'
 import { api, ApiError } from '../lib/api'
@@ -6,10 +6,20 @@ import { useApi } from '../lib/useApi'
 import type { CheckResult, PracticeSet } from '../lib/types'
 import { Breadcrumbs, ErrorMessage, Loading } from '../components/Status'
 import { QuestionField } from '../components/QuestionField'
+import { usePageCommands } from '../lib/voice/VoiceProvider'
+import { useQuestionCursor } from '../lib/voice/useQuestionCursor'
 
 export default function PracticePage() {
   const { topicId } = useParams()
   const { data, error, loading } = useApi<PracticeSet>(`/api/topics/${topicId}/practice`)
+  const cursor = useQuestionCursor(data?.questions.length ?? 0, 'practice')
+  const forms = useRef<(HTMLFormElement | null)[]>([])
+  usePageCommands({
+    next_question: cursor.next,
+    previous_question: cursor.previous,
+    repeat: () => cursor.itemText(),
+    check_answer: () => { forms.current[cursor.current.current]?.requestSubmit() },
+  })
   if (loading && !data) return <Loading what="practice questions" />
   if (error || !data) return <ErrorMessage error={error!} />
   return (
@@ -21,7 +31,9 @@ export default function PracticePage() {
       </p>
       <ol className="space-y-6">
         {data.questions.map((q, i) => (
-          <li key={q.id}><PracticeItem q={q} number={i + 1} /></li>
+          <li key={q.id} id={`practice-item-${i}`} tabIndex={-1} onFocus={cursor.onFocusItem(i)}>
+            <PracticeItem q={q} number={i + 1} formRef={(el) => { forms.current[i] = el }} />
+          </li>
         ))}
       </ol>
       <p className="mt-8 flex flex-wrap gap-6">
@@ -32,7 +44,7 @@ export default function PracticePage() {
   )
 }
 
-function PracticeItem({ q, number }: { q: PracticeSet['questions'][number]; number: number }) {
+function PracticeItem({ q, number, formRef }: { q: PracticeSet['questions'][number]; number: number; formRef: (el: HTMLFormElement | null) => void }) {
   const announce = useAnnounce()
   const [value, setValue] = useState('')
   const [result, setResult] = useState<CheckResult | null>(null)
@@ -62,7 +74,7 @@ function PracticeItem({ q, number }: { q: PracticeSet['questions'][number]; numb
   }
 
   return (
-    <form onSubmit={check} className="border-2 border-gray-300 rounded bg-white p-4" aria-label={`Practice question ${number}`} noValidate>
+    <form ref={formRef} onSubmit={check} className="border-2 border-gray-300 rounded bg-white p-4" aria-label={`Practice question ${number}`} noValidate>
       <QuestionField q={q} value={value} onChange={(v) => { setValue(v); setResult(null) }} idPrefix="practice" number={number} />
       {q.last_result !== null && !result && (
         <p className="text-muted mb-2">Last time you answered this {q.last_result ? 'correctly' : 'incorrectly'}.</p>
