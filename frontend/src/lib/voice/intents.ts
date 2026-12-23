@@ -22,6 +22,11 @@ export type Intent =
   | { type: 'submit' }
   | { type: 'go_back' }
   | { type: 'help' }
+  | { type: 'yes' }
+  | { type: 'no' }
+  | { type: 'stop_speaking' }
+  | { type: 'pause_speaking' }
+  | { type: 'resume_speaking' }
   | { type: 'unknown'; text: string }
 
 /** Lower-case, strip punctuation (keeping Devanagari), collapse spaces. */
@@ -49,13 +54,22 @@ const TOPIC = ['topic', 'lesson', 'paath', 'टॉपिक', 'पाठ', 'व�
 const OPEN = ['open', 'go to', 'show', 'kholo', 'khol do', 'dikhao', 'chalo', 'le chalo', 'jao', 'खोलो', 'दिखाओ', 'चलो', 'जाओ', 'पर जाओ']
 const FILLER = [
   'please', 'the', 'a', 'an', 'to', 'me', 'open', 'go', 'show', 'start', 'topic', 'lesson', 'kholo', 'khol', 'do', 'dikhao', 'chalo',
-  'wala', 'wali', 'vala', 'ka', 'ki', 'ke', 'par', 'pe', 'jao', 'karo', 'please', 'mujhe', 'about', 'on',
+  'now', 'yes', 'haan', 'abhi', 'wala', 'wali', 'vala', 'ka', 'ki', 'ke', 'par', 'pe', 'jao', 'karo', 'please', 'mujhe', 'about', 'on',
   'खोलो', 'दिखाओ', 'वाला', 'वाली', 'का', 'की', 'के', 'पर', 'जाओ', 'टॉपिक', 'पाठ', 'मुझे',
 ]
 
 export function parseCommand(raw: string): Intent {
   const t = normalise(raw)
   if (!t) return { type: 'unknown', text: raw }
+
+  // Confirmation answers and speech controls are checked first; they are short and unambiguous.
+  if (t.split(' ').length <= 3) {
+    if (has(t, ['yes', 'yeah', 'yep', 'confirm', 'haan', 'han', 'haa', 'haanji', 'haan ji', 'ji haan', 'theek hai', 'thik hai', 'हाँ', 'हां', 'हाँ जी', 'जी हाँ', 'ठीक है'])) return { type: 'yes' }
+    if (has(t, ['no', 'nope', 'cancel', 'nahi', 'nahin', 'mat karo', 'नहीं', 'ना', 'रद्द'])) return { type: 'no' }
+  }
+  if (has(t, ['stop', 'stop speaking', 'quiet', 'chup', 'bas', 'band karo', 'बंद करो', 'चुप', 'बस'])) return { type: 'stop_speaking' }
+  if (has(t, ['pause', 'ruko', 'roko', 'रुको', 'रोको'])) return { type: 'pause_speaking' }
+  if (has(t, ['resume', 'continue', 'jari rakho', 'jaari rakho', 'जारी रखो'])) return { type: 'resume_speaking' }
 
   if (has(t, ['help', 'madad', 'sahayata', 'commands', 'मदद', 'सहायता']) || t.includes('what can i say') || t.includes('kya bol sakta'))
     return { type: 'help' }
@@ -107,18 +121,25 @@ function stripWords(t: string, words: string[]): string {
 
 export interface TopicRef { id: number; title: string; title_hi: string | null }
 
-/** Find the best topic for a spoken/typed query by word overlap with English and Hindi titles. */
-export function matchTopic<T extends TopicRef>(query: string, topics: T[]): T | null {
+/** All topics tied for the best word-overlap score with a spoken/typed query (English and Hindi titles). */
+export function matchTopics<T extends TopicRef>(query: string, topics: T[]): T[] {
   const q = normalise(query).split(' ').filter((w) => w.length > 1)
-  if (!q.length) return null
-  let best: T | null = null
+  if (!q.length) return []
+  let best: T[] = []
   let bestScore = 0
   for (const tp of topics) {
     const words = new Set(normalise(`${tp.title} ${tp.title_hi ?? ''}`).split(' '))
     let score = 0
     for (const w of q) if (words.has(w) || [...words].some((x) => x.length > 3 && (x.startsWith(w) || w.startsWith(x)))) score++
     const ratio = score / q.length
-    if (ratio > bestScore) { bestScore = ratio; best = tp }
+    if (ratio > bestScore) { bestScore = ratio; best = [tp] }
+    else if (ratio === bestScore && ratio > 0) best.push(tp)
   }
-  return bestScore >= 0.5 ? best : null
+  return bestScore >= 0.5 ? best : []
+}
+
+/** The single best topic, or null when nothing matches or the match is ambiguous. */
+export function matchTopic<T extends TopicRef>(query: string, topics: T[]): T | null {
+  const m = matchTopics(query, topics)
+  return m.length === 1 ? m[0] : null
 }

@@ -44,13 +44,27 @@ export default function CommandBar() {
     r.lang = SPEECH_LANG[cmdLang]
     r.interimResults = false
     r.maxAlternatives = 1
-    r.onresult = (e) => { void run(e.results[0][0].transcript, true) }
-    r.onerror = () => announce(say('mic_error', respLang))
-    r.onend = () => setListening(false)
+    r.onresult = (e) => { window.clearTimeout(timer); void run(e.results[0][0].transcript, true) }
+    r.onerror = (e) => {
+      const key = e.error === 'not-allowed' || e.error === 'service-not-allowed' ? 'mic_denied'
+        : e.error === 'audio-capture' ? 'mic_missing'
+        : e.error === 'network' ? 'mic_network'
+        : e.error === 'aborted' ? null : 'mic_error'
+      if (key) announce(say(key, respLang), 'assertive')
+    }
+    // Some browsers never report back when no speech service or microphone responds; stop after 10 s.
+    const timer = window.setTimeout(() => { try { r.stop() } catch { /* already stopped */ } setListening(false); announce(say('mic_error', respLang), 'assertive') }, 10_000)
+    r.onend = () => { window.clearTimeout(timer); setListening(false) }
     recRef.current = r
+    window.speechSynthesis?.cancel() // do not let the app's own speech be heard as a command
     setListening(true)
     announce(say('listening', respLang))
-    r.start()
+    try {
+      r.start()
+    } catch {
+      setListening(false)
+      announce(say('mic_error', respLang), 'assertive')
+    }
   }
 
   return (
@@ -59,7 +73,7 @@ export default function CommandBar() {
         <label htmlFor="command-input" className="block text-sm text-white">Command</label>
         <input id="command-input" value={text} onChange={(e) => setText(e.target.value)} autoComplete="off"
           aria-describedby="command-hint" className="rounded px-2 py-1 bg-white text-ink border-2 border-white w-56" />
-        <span id="command-hint" className="sr-only">Type a command such as open physics, start practice, next question, or help. Hindi and Hinglish also work.</span>
+        <span id="command-hint" className="sr-only">Type a command such as open physics, start practice, next question, or help. Hindi and Hinglish also work. Submitting an assessment asks you to confirm with yes.</span>
       </div>
       <button type="submit" className="bg-white text-brand font-semibold px-3 py-1 rounded border-2 border-white">Run</button>
       {Rec && (

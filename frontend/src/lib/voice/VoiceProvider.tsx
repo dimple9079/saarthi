@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { useAnnounce } from '../a11y'
 import { api } from '../api'
 import { useAuth } from '../auth'
-import { matchTopic, parseCommand, type Intent } from './intents'
+import { matchTopics, parseCommand, type Intent } from './intents'
 import { say, SPEECH_LANG, type VoiceLang } from './messages'
 
 export type PageAction = 'next_question' | 'previous_question' | 'repeat' | 'check_answer' | 'submit' | 'next_topic' | 'previous_topic'
@@ -56,6 +56,9 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const topics = useRef<AvailableTopic[] | null>(null)
   const pathRef = useRef(location.pathname)
   pathRef.current = location.pathname
+  // A consequential action (assessment submission) waiting for a spoken or typed "yes".
+  const pending = useRef<{ action: PageAction; path: string; expires: number } | null>(null)
+  const lastReply = useRef('')
 
   const register = useCallback((h: Handlers) => {
     handlers.current = h
@@ -69,7 +72,22 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     let reply = ''
     const go = (to: string, label: string) => { navigate(to); reply = say('opening', lang, label) }
 
+    const synth = typeof window !== 'undefined' ? window.speechSynthesis : undefined
+    const waiting = pending.current && pending.current.expires > Date.now() && pending.current.path === pathRef.current ? pending.current : null
+    if (intent.type !== 'yes' && intent.type !== 'no') pending.current = null
+
     switch (intent.type) {
+      case 'yes': {
+        pending.current = null
+        if (!waiting) { reply = say('nothing_to_confirm', lang); break }
+        const h = handlers.current[waiting.action]
+        reply = h ? (h() || '') : say('not_here', lang, ACTION_LABEL[waiting.action])
+        break
+      }
+      case 'no': pending.current = null; reply = waiting ? say('cancelled', lang) : say('nothing_to_confirm', lang); break
+      case 'stop_speaking': synth?.cancel(); announce(say('stopped', lang)); return say('stopped', lang)
+      case 'pause_speaking': if (synth?.speaking) { synth.pause(); announce(say('paused', lang)); return say('paused', lang) } reply = say('nothing_to_repeat', lang); break
+      case 'resume_speaking': if (synth?.paused) { synth.resume(); return '' } reply = say('nothing_to_repeat', lang); break
       case 'dashboard': go('/', 'dashboard'); break
       case 'settings': go('/settings', 'settings'); break
       case 'go_back': navigate(-1); reply = lang === 'en' ? 'Going back.' : lang === 'hi' ? 'वापस जा रहे हैं।' : 'Wapas ja rahe hain.'; break
@@ -81,8 +99,9 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       }
       case 'open_topic': {
         if (!topics.current) topics.current = await api.get<AvailableTopic[]>('/api/available-topics').catch(() => [])
-        const t = matchTopic(intent.query, topics.current)
-        if (t) go(`/topics/${t.id}`, t.title)
+        const found = matchTopics(intent.query, topics.current)
+        if (found.length === 1) go(`/topics/${found[0].id}`, found[0].title)
+        else if (found.length > 1) reply = say('ambiguous_topic', lang, found.map((f) => f.title).join(', '))
         else reply = say('topic_not_found', lang, intent.query)
         break
       }
@@ -94,7 +113,19 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
         else reply = say('not_here', lang, label) + (lang === 'en' ? ' Open a topic first.' : lang === 'hi' ? ' पहले कोई टॉपिक खोलिए।' : ' Pehle koi topic kholiye.')
         break
       }
-      case 'next_question': case 'previous_question': case 'repeat': case 'check_answer': case 'submit':
+      case 'submit': {
+        // Submission is consequential: always ask for confirmation first.
+        if (!handlers.current.submit) { reply = say('not_here', lang, ACTION_LABEL.submit); break }
+        pending.current = { action: 'submit', path: pathRef.current, expires: Date.now() + 60_000 }
+        reply = say('confirm_submit', lang)
+        break
+      }
+      case 'repeat': {
+        const h = handlers.current.repeat
+        reply = h ? (h() || '') : lastReply.current || say('nothing_to_repeat', lang)
+        break
+      }
+      case 'next_question': case 'previous_question': case 'check_answer':
       case 'next_topic': case 'previous_topic': {
         const h = handlers.current[intent.type]
         reply = h ? (h() || '') : say('not_here', lang, ACTION_LABEL[intent.type])
@@ -103,6 +134,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       default: reply = say('not_understood', lang)
     }
     if (reply) {
+      lastReply.current = reply
       // Spoken commands get a spoken reply; typed commands rely on the live region (and the user's screen reader).
       if (!(viaSpeech && speak(reply, lang))) announce(reply)
     }

@@ -69,15 +69,28 @@ test('typed commands drive the full journey in English, Hinglish and Hindi', asy
   await expect(page.getByRole('heading', { level: 1, name: 'Assessment: Equations of motion' })).toBeVisible()
   await command(page, 'next question')
   await expect(page.locator('#assess-item-1')).toBeFocused()
+  // Submission is consequential: a command asks for confirmation; "nahi" cancels, "haan" confirms.
   await command(page, 'submit kar do')
+  await expect(page.getByTestId('announcer')).toContainText('Do you want to submit the assessment now?')
+  await command(page, 'nahi')
+  await expect(page.getByTestId('announcer')).toContainText('Cancelled. Nothing was submitted.')
+  await expect(page.getByRole('heading', { level: 2, name: /Your result/ })).toHaveCount(0)
+  await command(page, 'haan')
+  await expect(page.getByTestId('announcer')).toContainText('There is nothing waiting for confirmation.')
+  await command(page, 'submit kar do')
+  await command(page, 'haan')
   await expect(page.getByRole('alert').filter({ hasText: 'You have not answered' })).toBeVisible()
   await command(page, 'जमा करो')
+  await command(page, 'हाँ')
   await expect(page.getByRole('heading', { level: 2, name: /Your result: 0 out of 5/ })).toBeVisible()
   await command(page, 'dobara bolo')
   await expect(page.getByTestId('announcer')).toContainText('Your result: 0 out of 5')
 
   await command(page, 'गणित खोलो')
   await expect(page.getByRole('heading', { level: 1, name: 'Class XII Mathematics' })).toBeVisible()
+  await command(page, 'cross kholo')
+  await expect(page.getByTestId('announcer')).toContainText('More than one topic matches')
+  await expect(page.getByTestId('announcer')).toContainText('Dihybrid cross')
   await command(page, 'dihybrid cross kholo')
   await expect(page.getByRole('heading', { level: 1, name: /Dihybrid cross/ })).toBeVisible()
   await command(page, 'next question')
@@ -121,4 +134,32 @@ test('spoken command path with a simulated recogniser: transcript is executed an
   expect(await page.evaluate(() => (window as unknown as Record<string, unknown>).__recLang)).toBe('hi-IN')
   const spoken = await page.evaluate(() => (window as unknown as Record<string, unknown>).__spoken as { text: string; lang: string }[])
   expect(spoken.at(-1)).toEqual({ text: expect.stringContaining('खोल रहे हैं'), lang: 'hi-IN' })
+})
+
+test('microphone permission denied and no-speech errors give clear spoken-language messages', async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as Record<string, unknown>
+    class FakeRec {
+      lang = ''; interimResults = false; maxAlternatives = 1
+      onresult: ((e: unknown) => void) | null = null
+      onerror: ((e: unknown) => void) | null = null
+      onend: (() => void) | null = null
+      start() { setTimeout(() => { this.onerror?.({ error: String(w.__nextError) }); this.onend?.() }, 30) }
+      stop() { this.onend?.() }
+    }
+    w.webkitSpeechRecognition = FakeRec
+    w.SpeechRecognition = FakeRec
+  })
+  await newStudent(page)
+  const speak = page.getByRole('button', { name: 'Speak a command' })
+  await page.evaluate(() => { (window as unknown as Record<string, unknown>).__nextError = 'not-allowed' })
+  await speak.click()
+  await expect(page.getByRole('alert').filter({ hasText: 'Microphone permission is blocked' })).toBeAttached()
+  await expect(speak).toHaveAttribute('aria-pressed', 'false')
+  await page.evaluate(() => { (window as unknown as Record<string, unknown>).__nextError = 'no-speech' })
+  await speak.click()
+  await expect(page.getByRole('alert').filter({ hasText: 'I could not hear a command' })).toBeAttached()
+  await page.evaluate(() => { (window as unknown as Record<string, unknown>).__nextError = 'audio-capture' })
+  await speak.click()
+  await expect(page.getByRole('alert').filter({ hasText: 'No microphone was found' })).toBeAttached()
 })

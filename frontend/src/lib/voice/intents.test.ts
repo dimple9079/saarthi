@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { matchTopic, parseCommand } from './intents'
+import { matchTopic, matchTopics, parseCommand } from './intents'
 
 const cases: [string, ReturnType<typeof parseCommand>['type'], Record<string, unknown>?][] = [
   // English
@@ -19,6 +19,20 @@ const cases: [string, ReturnType<typeof parseCommand>['type'], Record<string, un
   ['go back', 'go_back'],
   ['help', 'help'],
   ['open acceleration', 'open_topic', { query: 'acceleration' }],
+  // Confirmation answers and speech control (English, Roman Hindi, Devanagari)
+  ['yes', 'yes'], ['haan', 'yes'], ['haan ji', 'yes'], ['हाँ', 'yes'], ['theek hai', 'yes'], ['haan submit karo', 'yes'],
+  ['no', 'no'], ['nahi', 'no'], ['नहीं', 'no'], ['cancel', 'no'],
+  ['stop', 'stop_speaking'], ['bas', 'stop_speaking'], ['चुप', 'stop_speaking'], ['band karo', 'stop_speaking'],
+  ['pause', 'pause_speaking'], ['ruko', 'pause_speaking'], ['रुको', 'pause_speaking'],
+  ['resume', 'resume_speaking'], ['jari rakho', 'resume_speaking'], ['जारी रखो', 'resume_speaking'],
+  ['submit karo', 'submit'], ['test jama karo', 'submit'], ['टेस्ट जमा करो', 'submit'],
+  ['dobara bolo', 'repeat'], ['phir se', 'repeat'],
+  ['agle sawal par jao', 'next_question'], ['pichle prashn', 'previous_question'],
+  ['dashboard pe chalo', 'dashboard'], ['vapas jao', 'go_back'],
+  ['biology class 12 kholo', 'open_subject', { subject: 'biology', classLevel: 12 }],
+  ['ganit kholo', 'open_subject', { subject: 'mathematics' }],
+  ['acceleration wala topic kholo', 'open_topic', { query: 'acceleration' }],
+  ['yes please open physics now', 'open_subject'],
   // Hinglish
   ['physics kholo', 'open_subject', { subject: 'physics' }],
   ['maths kholo', 'open_subject', { subject: 'mathematics' }],
@@ -77,3 +91,19 @@ describe('matchTopic', () => {
     expect(matchTopic('photosynthesis', topics)).toBeNull()
   })
 })
+
+describe('ambiguous topic requests', () => {
+  const topics = [
+    { id: 6, title: "Mendel's monohybrid cross", title_hi: null },
+    { id: 7, title: 'Dihybrid cross', title_hi: null },
+    { id: 3, title: 'Acceleration', title_hi: null },
+  ]
+  it('returns every tied topic so the user can be asked to choose', () => {
+    expect(matchTopics('cross', topics).map((t) => t.id).sort()).toEqual([6, 7])
+    expect(matchTopic('cross', topics)).toBeNull()
+  })
+  it('still resolves a specific name', () => {
+    expect(matchTopic('dihybrid cross', topics)?.id).toBe(7)
+  })
+})
+
