@@ -1,21 +1,29 @@
-import { createContext, useCallback, useContext, useEffect, useRef, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useAnnounce } from '../a11y'
-import { api } from '../api'
+import { api, ApiError } from '../api'
 import { useAuth } from '../auth'
 import { matchTopics, parseCommand, type Intent } from './intents'
 import { say, SPEECH_LANG, type VoiceLang } from './messages'
 
-export type PageAction = 'next_question' | 'previous_question' | 'repeat' | 'check_answer' | 'submit' | 'next_topic' | 'previous_topic'
-type Handlers = Partial<Record<PageAction, () => string | void>>
+export type PageAction =
+  | 'next_question' | 'previous_question' | 'repeat' | 'check_answer' | 'submit' | 'next_topic' | 'previous_topic'
+  | 'select_option' | 'dictate_answer' | 'confirm_answer' | 'correct_answer' | 'cancel_answer'
+  | 'dictate_question' | 'send_question' | 'start_lesson'
+  | 'next_section' | 'previous_section' | 'resume_lesson' | 'focus_email' | 'focus_password' | 'focus_name' | 'focus_class'
+  | 'set_language' | 'help' | 'confirmation_prompt'
+type Handlers = Partial<Record<PageAction, (arg?: string) => string | void>>
 
 interface AvailableTopic { id: number; title: string; title_hi: string | null; subject_slug: string; class_level: number }
 
 interface VoiceCtx {
   run: (text: string, viaSpeech?: boolean) => Promise<string>
   register: (h: Handlers) => () => void
+  listening: boolean
+  startListening: () => void
+  stopListening: () => void
 }
-const Ctx = createContext<VoiceCtx>({ run: async () => '', register: () => () => {} })
+const Ctx = createContext<VoiceCtx>({ run: async () => '', register: () => () => {}, listening: false, startListening: () => {}, stopListening: () => {} })
 export const useVoice = () => useContext(Ctx)
 
 /** Pages call this to expose their own actions (next question, submit, repeat...) to commands. */
@@ -25,7 +33,7 @@ export function usePageCommands(handlers: Handlers) {
   ref.current = handlers
   useEffect(() => {
     const proxy: Handlers = {}
-    for (const k of Object.keys(handlers) as PageAction[]) proxy[k] = () => ref.current[k]?.()
+    for (const k of Object.keys(handlers) as PageAction[]) proxy[k] = (arg) => ref.current[k]?.(arg)
     return register(proxy)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [register, Object.keys(handlers).sort().join(',')])
@@ -45,6 +53,36 @@ export function speak(text: string, lang: VoiceLang) {
 const ACTION_LABEL: Record<PageAction, string> = {
   next_question: 'Next question', previous_question: 'Previous question', repeat: 'Repeat', check_answer: 'Check answer',
   submit: 'Submit', next_topic: 'Next topic', previous_topic: 'Previous topic',
+  select_option: 'Select an option', dictate_answer: 'Answer', confirm_answer: 'Confirm answer',
+  correct_answer: 'Correct answer', cancel_answer: 'Cancel answer', start_lesson: 'Start lesson', resume_lesson: 'Resume lesson',
+  dictate_question: 'Question', send_question: 'Send question', next_section: 'Next section', previous_section: 'Previous section',
+  focus_email: 'Email', focus_password: 'Password', focus_name: 'Name', focus_class: 'Class', help: 'Help',
+  set_language: 'Change language setting', confirmation_prompt: 'Confirmation',
+}
+
+interface RecognitionResult {
+  transcript: string
+  isFinal?: boolean
+}
+interface Recognition {
+  lang: string
+  continuous: boolean
+  interimResults: boolean
+  maxAlternatives: number
+  onresult: ((event: { resultIndex: number; results: ArrayLike<ArrayLike<RecognitionResult>> }) => void) | null
+  onerror: ((event: { error: string }) => void) | null
+  onend: (() => void) | null
+  start: () => void
+  stop: () => void
+  abort: () => void
+}
+type RecognitionCtor = new () => Recognition
+type SpeechWindow = Window & { SpeechRecognition?: RecognitionCtor; webkitSpeechRecognition?: RecognitionCtor }
+
+export function speechRecognitionAvailable() {
+  if (typeof window === 'undefined') return false
+  const w = window as SpeechWindow
+  return Boolean(w.SpeechRecognition || w.webkitSpeechRecognition)
 }
 
 export function VoiceProvider({ children }: { children: ReactNode }) {
@@ -57,13 +95,131 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const pathRef = useRef(location.pathname)
   pathRef.current = location.pathname
   // A consequential action (assessment submission) waiting for a spoken or typed "yes".
-  const pending = useRef<{ action: PageAction; path: string; expires: number } | null>(null)
+  const pending = useRef<{ action: PageAction; path: string; expires: number; prompt: string } | null>(null)
   const lastReply = useRef('')
+  const recognitionRef = useRef<Recognition | null>(null)
+  const intendedListening = useRef(false)
+  const generationRef = useRef(0)
+  const retryRef = useRef(0)
+  const silenceTimerRef = useRef<number | null>(null)
+  const restartTimerRef = useRef<number | null>(null)
+  const lastVoiceCommand = useRef<{ text: string; path: string; at: number } | null>(null)
+  const previousUser = useRef(user)
+  const runRef = useRef<(text: string, viaSpeech?: boolean) => Promise<string>>(async () => '')
+  const [listening, setListening] = useState(false)
 
   const register = useCallback((h: Handlers) => {
     handlers.current = h
     return () => { if (handlers.current === h) handlers.current = {} }
   }, [])
+
+  const stopListening = useCallback(() => {
+    intendedListening.current = false
+    generationRef.current += 1
+    retryRef.current = 0
+    if (silenceTimerRef.current !== null) window.clearTimeout(silenceTimerRef.current)
+    if (restartTimerRef.current !== null) window.clearTimeout(restartTimerRef.current)
+    silenceTimerRef.current = null
+    restartTimerRef.current = null
+    const active = recognitionRef.current
+    recognitionRef.current = null
+    try { active?.abort() } catch { /* Recognition may already have stopped. */ }
+    window.speechSynthesis?.cancel()
+    setListening(false)
+  }, [])
+
+  const startListening = useCallback(() => {
+    if (intendedListening.current) return
+    const w = window as SpeechWindow
+    const RecognitionCtor = w.SpeechRecognition ?? w.webkitSpeechRecognition
+    if (!RecognitionCtor) {
+      announce(say('no_mic', (user?.voice_response_language ?? 'en') as VoiceLang), 'assertive')
+      return
+    }
+    intendedListening.current = true
+    const generation = ++generationRef.current
+    retryRef.current = 0
+    lastVoiceCommand.current = null
+    setListening(true)
+    announce(say('listening', (user?.voice_response_language ?? 'en') as VoiceLang))
+
+    const create = () => {
+      if (!intendedListening.current || generation !== generationRef.current) return
+      let r: Recognition
+      try {
+        r = new RecognitionCtor()
+      } catch {
+        stopListening()
+        announce(say('mic_error', (user?.voice_response_language ?? 'en') as VoiceLang), 'assertive')
+        return
+      }
+      r.lang = SPEECH_LANG[(user?.voice_command_language ?? 'en') as VoiceLang]
+      r.continuous = true
+      r.interimResults = false
+      r.maxAlternatives = 1
+      r.onresult = (event) => {
+        if (!intendedListening.current || generation !== generationRef.current) return
+        if (silenceTimerRef.current !== null) window.clearTimeout(silenceTimerRef.current)
+        retryRef.current = 0
+        const index = Math.min(event.resultIndex, event.results.length - 1)
+        const result = event.results[index]?.[0]
+        const transcript = result?.transcript.trim()
+        if (transcript && result?.isFinal !== false) {
+          const normalized = transcript.toLocaleLowerCase().replace(/\s+/g, ' ')
+          const previous = lastVoiceCommand.current
+          const now = Date.now()
+          if (!previous || previous.text !== normalized || previous.path !== pathRef.current || now - previous.at > 1800) {
+            lastVoiceCommand.current = { text: normalized, path: pathRef.current, at: now }
+            void runRef.current(transcript, true)
+          }
+        }
+        silenceTimerRef.current = window.setTimeout(() => {
+          if (intendedListening.current && generation === generationRef.current && recognitionRef.current === r) r.stop()
+        }, 10_000)
+      }
+      r.onerror = (event) => {
+        if (!intendedListening.current || generation !== generationRef.current) return
+        const lang = (user?.voice_response_language ?? 'en') as VoiceLang
+        const fatal = ['not-allowed', 'service-not-allowed', 'audio-capture', 'language-not-supported', 'bad-grammar'].includes(event.error)
+        const key = event.error === 'not-allowed' || event.error === 'service-not-allowed' ? 'mic_denied'
+          : event.error === 'audio-capture' ? 'mic_missing'
+          : event.error === 'network' ? 'mic_network'
+          : event.error === 'aborted' || event.error === 'no-speech' ? null : 'mic_error'
+        if (key && (fatal || retryRef.current === 0)) announce(say(key, lang), 'assertive')
+        if (fatal) {
+          stopListening()
+          return
+        }
+        retryRef.current += 1
+      }
+      r.onend = () => {
+        if (generation !== generationRef.current) return
+        if (!intendedListening.current) { setListening(false); return }
+        if (retryRef.current >= 5) {
+          stopListening()
+          announce(say('mic_error', (user?.voice_response_language ?? 'en') as VoiceLang), 'assertive')
+          return
+        }
+        const delay = Math.min(500 * 2 ** retryRef.current, 8_000)
+        restartTimerRef.current = window.setTimeout(() => {
+          restartTimerRef.current = null
+          if (intendedListening.current && generation === generationRef.current) create()
+        }, delay)
+      }
+      recognitionRef.current = r
+      window.speechSynthesis?.cancel()
+      try {
+        r.start()
+      } catch (error) {
+        if (error instanceof DOMException && error.name === 'InvalidStateError') r.onend?.()
+        else {
+          stopListening()
+          announce(say('mic_error', (user?.voice_response_language ?? 'en') as VoiceLang), 'assertive')
+        }
+      }
+    }
+    create()
+  }, [announce, stopListening, user])
 
   const run = useCallback(async (text: string, viaSpeech = false) => {
     const lang = (user?.voice_response_language ?? 'en') as VoiceLang
@@ -90,15 +246,48 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       case 'resume_speaking': if (synth?.paused) { synth.resume(); return '' } reply = say('nothing_to_repeat', lang); break
       case 'dashboard': go('/', 'dashboard'); break
       case 'settings': go('/settings', 'settings'); break
+      case 'set_language': {
+        const h = handlers.current.set_language
+        reply = h ? (h(`${intent.field}:${intent.value}`) || '') : say('not_here', lang, ACTION_LABEL.set_language)
+        break
+      }
       case 'go_back': navigate(-1); reply = lang === 'en' ? 'Going back.' : lang === 'hi' ? 'वापस जा रहे हैं।' : 'Wapas ja rahe hain.'; break
-      case 'help': reply = say('help', lang); break
+      case 'help': reply = handlers.current.help?.() || say('help', lang); break
+      case 'register': {
+        if (pathRef.current === '/register' && handlers.current.submit) {
+          const prompt = handlers.current.confirmation_prompt?.() || say('confirm_register', lang)
+          pending.current = { action: 'submit', path: pathRef.current, expires: Date.now() + 60_000, prompt }
+          reply = prompt
+        } else go('/register', 'registration')
+        break
+      }
+      case 'sign_in': {
+        if (pathRef.current === '/login' && handlers.current.submit) {
+          const prompt = handlers.current.confirmation_prompt?.() || say('confirm_signin', lang)
+          pending.current = { action: 'submit', path: pathRef.current, expires: Date.now() + 60_000, prompt }
+          reply = prompt
+        } else go('/login', 'sign in')
+        break
+      }
+      case 'focus_email': case 'focus_password': case 'focus_name': case 'focus_class': {
+        const h = handlers.current[intent.type]
+        reply = h ? (h() || '') : say('not_here', lang, ACTION_LABEL[intent.type])
+        break
+      }
       case 'open_subject': {
-        const cls = intent.classLevel ?? (intent.subject === 'physics' ? 11 : (user?.class_level ?? 12))
+        const cls = intent.classLevel ?? (user?.class_level === 12 ? 12 : 11)
         go(`/class/${cls}/${intent.subject}`, `Class ${cls === 11 ? 'XI' : 'XII'} ${intent.subject}`)
         break
       }
       case 'open_topic': {
-        if (!topics.current) topics.current = await api.get<AvailableTopic[]>('/api/available-topics').catch(() => [])
+        if (!topics.current) {
+          try {
+            topics.current = await api.get<AvailableTopic[]>('/api/available-topics')
+          } catch (e) {
+            reply = e instanceof ApiError ? e.message : 'Could not load available topics. Check your connection and try again.'
+            break
+          }
+        }
         const found = matchTopics(intent.query, topics.current)
         if (found.length === 1) go(`/topics/${found[0].id}`, found[0].title)
         else if (found.length > 1) reply = say('ambiguous_topic', lang, found.map((f) => f.title).join(', '))
@@ -116,8 +305,9 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       case 'submit': {
         // Submission is consequential: always ask for confirmation first.
         if (!handlers.current.submit) { reply = say('not_here', lang, ACTION_LABEL.submit); break }
-        pending.current = { action: 'submit', path: pathRef.current, expires: Date.now() + 60_000 }
-        reply = say('confirm_submit', lang)
+        const prompt = handlers.current.confirmation_prompt?.() || say('confirm_submit', lang)
+        pending.current = { action: 'submit', path: pathRef.current, expires: Date.now() + 60_000, prompt }
+        reply = prompt
         break
       }
       case 'repeat': {
@@ -131,7 +321,38 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
         reply = h ? (h() || '') : say('not_here', lang, ACTION_LABEL[intent.type])
         break
       }
-      default: reply = say('not_understood', lang)
+      case 'select_option':
+      case 'dictate_answer':
+      case 'confirm_answer':
+      case 'correct_answer':
+      case 'cancel_answer':
+      case 'dictate_question':
+      case 'send_question':
+      case 'start_lesson':
+      case 'resume_lesson':
+      case 'next_section':
+      case 'previous_section': {
+        const h = handlers.current[intent.type]
+        if (h) reply = h(
+          'option' in intent ? intent.option
+            : 'answer' in intent ? intent.answer
+              : 'question' in intent ? intent.question : undefined,
+        ) || ''
+        else if (intent.type === 'select_option' || intent.type === 'dictate_answer') {
+          const detail = intent.type === 'select_option' ? { option: intent.option } : { answer: intent.answer }
+          window.dispatchEvent(new CustomEvent('saarthi:voice-answer', { detail }))
+          reply = intent.type === 'select_option' ? `Selected option ${intent.option}.` : 'Answer entered.'
+        } else if (intent.type === 'send_question') reply = say('not_here', lang, ACTION_LABEL.send_question)
+        else if (intent.type === 'dictate_question') reply = say('not_here', lang, ACTION_LABEL.dictate_question)
+        else reply = say('not_here', lang, ACTION_LABEL[intent.type])
+        break
+      }
+      default: {
+        const captureQuestion = handlers.current.dictate_question
+        reply = intent.type === 'unknown' && captureQuestion
+          ? captureQuestion(text) || say('question_captured', lang)
+          : say('not_understood', lang)
+      }
     }
     if (reply) {
       lastReply.current = reply
@@ -140,6 +361,13 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     }
     return reply
   }, [navigate, announce, user])
+  useEffect(() => { runRef.current = run }, [run])
 
-  return <Ctx.Provider value={{ run, register }}>{children}</Ctx.Provider>
+  useEffect(() => stopListening, [stopListening])
+  useEffect(() => {
+    if (previousUser.current && !user) stopListening()
+    previousUser.current = user
+  }, [stopListening, user])
+
+  return <Ctx.Provider value={{ run, register, listening, startListening, stopListening }}>{children}</Ctx.Provider>
 }

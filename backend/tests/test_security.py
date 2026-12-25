@@ -106,7 +106,10 @@ def test_review_rejects_question_from_other_topic(reviewer):
 def test_reviewer_sees_answer_keys_students_do_not(reviewer):
     tid = reviewer.get("/api/review/topics").json()[0]["topic_id"]
     qs = reviewer.get(f"/api/review/topics/{tid}/questions").json()
-    assert qs and all(q["correct_option"] or q["numeric_answer"] is not None for q in qs)
+    assert qs and all(
+        q["correct_option"] or q["numeric_answer"] is not None or q["accepted_answers"]
+        for q in qs
+    )
 
 
 def test_student_cannot_read_review_questions(student):

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { PageHeading, useAnnounce } from '../lib/a11y'
 import { api, ApiError } from '../lib/api'
@@ -6,70 +6,259 @@ import { useApi } from '../lib/useApi'
 import type { AssessmentSet, AttemptResult } from '../lib/types'
 import { Breadcrumbs, ErrorMessage, Loading } from '../components/Status'
 import { QuestionField } from '../components/QuestionField'
-import { usePageCommands } from '../lib/voice/VoiceProvider'
+import { QuestionAnswerReview } from '../components/QuestionAnswerReview'
+import { speak, usePageCommands } from '../lib/voice/VoiceProvider'
 import { useQuestionCursor } from '../lib/voice/useQuestionCursor'
+import { useAnswerConfirmation } from '../lib/voice/useAnswerConfirmation'
+import { useAuth } from '../lib/auth'
+import { say, type VoiceLang } from '../lib/voice/messages'
+import {
+  clearAssessmentSubmissionKey,
+  getAssessmentSubmissionKey,
+  storeNewAssessmentSubmissionKey,
+} from '../lib/assessmentSubmission'
 
 const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
 
 export default function AssessmentPage() {
   const { topicId } = useParams()
+  const { user } = useAuth()
+  const userId = user?.id ?? null
   const announce = useAnnounce()
   const [reload, setReload] = useState(0)
   const { data, error, loading } = useApi<AssessmentSet>(`/api/topics/${topicId}/assessment?r=${reload}`)
+  const dataTopicId = data?.topic_id
   const [answers, setAnswers] = useState<Record<number, string>>({})
   const [result, setResult] = useState<AttemptResult | null>(null)
   const [confirmUnanswered, setConfirmUnanswered] = useState(false)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
+  type DraftState = 'loading' | 'ready' | 'saving' | 'error' | 'conflict'
+  const [draftStateEntry, setDraftStateEntry] = useState<{ key: string; state: DraftState }>({ key: '', state: 'loading' })
+  const [draftError, setDraftError] = useState<string | null>(null)
+  const [draftErrorKind, setDraftErrorKind] = useState<'restore' | 'save'>('restore')
+  const [draftVersion, setDraftVersion] = useState<number | null>(null)
+  const [submissionKey, setSubmissionKey] = useState<string | null>(null)
+  const [draftReload, setDraftReload] = useState(0)
+  const [saveRevision, setSaveRevision] = useState(0)
+  const savedAnswersRef = useRef<string | null>(null)
+  const saveInFlightRef = useRef(false)
+  const mountedRef = useRef(true)
+  const voiceSubmissionRef = useRef(false)
+  const draftRequestKey = `${user?.id ?? ''}:${topicId ?? ''}:${draftReload}:${reload}`
+  const draftState = draftStateEntry.key === draftRequestKey ? draftStateEntry.state : 'loading'
+  const setDraftState = useCallback(
+    (state: DraftState) => setDraftStateEntry({ key: draftRequestKey, state }),
+    [draftRequestKey],
+  )
   const resultRef = useRef<HTMLHeadingElement>(null)
   const warnRef = useRef<HTMLDivElement>(null)
   // The unanswered warning is focused (tabIndex -1) as a named group rather than role="alert": with both, Orca read it three times;
   // as a plain div, Orca read nothing on focus. Verified in Orca 2026-12-23.
 
+  const voiceLanguage = (user?.voice_response_language ?? 'en') as VoiceLang
   const cursor = useQuestionCursor(data?.questions.length ?? 0, 'assess')
+  const voiceAnswers = useAnswerConfirmation(data?.questions ?? [], voiceLanguage)
   const formRef = useRef<HTMLFormElement>(null)
+
+  function proposeVoiceAnswer(value: string, optionOnly: boolean) {
+    const index = cursor.currentIndex()
+    cursor.focus(index)
+    return voiceAnswers.propose(index, value, optionOnly)
+  }
+
   usePageCommands({
-    next_question: () => (result ? 'The assessment is already submitted.' : cursor.next()),
-    previous_question: () => (result ? 'The assessment is already submitted.' : cursor.previous()),
-    repeat: () => (result ? resultRef.current?.innerText ?? '' : cursor.itemText()),
-    submit: () => { if (result) return 'The assessment is already submitted.'; formRef.current?.requestSubmit() },
+    next_question: () => result ? 'The assessment is already submitted.' : voiceAnswers.pending
+      ? `Question ${voiceAnswers.pending.questionNumber} has an unconfirmed dictated answer. Confirm, correct, or cancel it first.`
+      : cursor.next(),
+    previous_question: () => result ? 'The assessment is already submitted.' : voiceAnswers.pending
+      ? `Question ${voiceAnswers.pending.questionNumber} has an unconfirmed dictated answer. Confirm, correct, or cancel it first.`
+      : cursor.previous(),
+    repeat: () => result ? resultRef.current?.innerText ?? '' : voiceAnswers.pending
+      ? `I heard ${voiceAnswers.pending.spoken} for question ${voiceAnswers.pending.questionNumber}. Say confirm answer, correct answer is followed by your correction, or cancel answer.`
+      : cursor.itemText(),
+    select_option: (option) => (result ? 'The assessment is already submitted.' : proposeVoiceAnswer(option ?? '', true)),
+    dictate_answer: (answer) => (result ? 'The assessment is already submitted.' : proposeVoiceAnswer(answer ?? '', false)),
+    confirm_answer: () => result ? 'The assessment is already submitted.' : voiceAnswers.confirm(),
+    correct_answer: (answer) => result ? 'The assessment is already submitted.' : voiceAnswers.correct(answer ?? ''),
+    cancel_answer: voiceAnswers.cancel,
+    help: () => say('answer_help', voiceLanguage),
+    ...(draftState === 'ready' && !result ? {
+      submit: () => {
+        voiceSubmissionRef.current = true
+        formRef.current?.requestSubmit()
+        return 'Submitting your assessment.'
+      },
+    } : {}),
   })
 
   useEffect(() => { if (result) resultRef.current?.focus() }, [result])
   useEffect(() => { if (confirmUnanswered) warnRef.current?.focus() }, [confirmUnanswered])
+  useEffect(() => {
+    if (!topicId || !dataTopicId || !userId) return
+    let active = true
+    api.get<{ answers: Record<number, string>; version: number | null }>(`/api/topics/${topicId}/assessment/draft`)
+      .then((draft) => {
+        if (!active) return
+        const restored = Object.fromEntries(Object.entries(draft.answers).map(([k, v]) => [Number(k), v]))
+        setAnswers(restored)
+        savedAnswersRef.current = JSON.stringify(restored)
+        setDraftVersion(draft.version)
+        setSubmissionKey(getAssessmentSubmissionKey(userId, Number(topicId)))
+        setDraftState('ready')
+      })
+      .catch((e: unknown) => {
+        if (!active) return
+        const message = e instanceof Error ? e.message : 'Could not restore your saved assessment.'
+        setDraftError(message)
+        setDraftErrorKind('restore')
+        setDraftState('error')
+        announce(message, 'assertive')
+      })
+    return () => { active = false }
+  }, [topicId, dataTopicId, draftReload, reload, userId, announce, setDraftState])
 
-  if (loading && !data) return <Loading what="assessment" />
-  if (error || !data) return <ErrorMessage error={error!} />
+  useEffect(() => {
+    if (draftState !== 'ready' || !topicId || result) return
+    const snapshot = answers
+    const serialized = JSON.stringify(snapshot)
+    if (serialized === savedAnswersRef.current) return
+    const timer = window.setTimeout(() => {
+      if (saveInFlightRef.current) return
+      saveInFlightRef.current = true
+      setDraftState('saving')
+      api.put<{ answers: Record<number, string>; version: number }>(`/api/topics/${topicId}/assessment/draft`, {
+        answers: snapshot,
+        expected_version: draftVersion,
+      }).then((saved) => {
+        if (!mountedRef.current) return
+        savedAnswersRef.current = serialized
+        setDraftVersion(saved.version)
+        setDraftError(null)
+        setErr(null)
+        setDraftState('ready')
+      }).catch((e: unknown) => {
+        if (!mountedRef.current) return
+        const conflict = e instanceof ApiError && e.status === 409
+        const message = conflict
+          ? 'This assessment draft changed in another session. Your answers are still on this screen and were not saved over it.'
+          : e instanceof Error ? e.message : 'Could not save your assessment draft.'
+        setDraftError(message)
+        setDraftErrorKind('save')
+        announce(message, 'assertive')
+        setDraftState(conflict ? 'conflict' : 'error')
+      }).finally(() => {
+        saveInFlightRef.current = false
+        if (mountedRef.current) setSaveRevision((n) => n + 1)
+      })
+    }, 500)
+    return () => window.clearTimeout(timer)
+  }, [answers, draftState, draftVersion, topicId, result, saveRevision, announce, setDraftState])
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => { mountedRef.current = false }
+  }, [])
+
+  if (loading && (!data || data.topic_id !== Number(topicId))) return <Loading what="assessment" />
+  if (error || !data || data.topic_id !== Number(topicId)) {
+    return <ErrorMessage error={error ?? new ApiError(404, 'Assessment could not be loaded.')} />
+  }
 
   const unanswered = data.questions.filter((q) => !answers[q.id]?.trim()).map((q) => data.questions.indexOf(q) + 1)
 
   async function submit(e?: React.FormEvent) {
     e?.preventDefault()
     if (busy) return
+    if (voiceAnswers.pending) {
+      const message = 'Confirm, edit, or discard the dictated answer before submitting the assessment.'
+      setErr(message)
+      announce(message, 'assertive')
+      if (voiceSubmissionRef.current) speak(message, voiceLanguage)
+      voiceSubmissionRef.current = false
+      return
+    }
+    if (draftState !== 'ready' || !submissionKey) {
+      const message = draftError ?? 'Your saved answers are not ready yet. Restore or save the draft before submitting.'
+      setErr(message)
+      announce(message, 'assertive')
+      return
+    }
     if (unanswered.length && !confirmUnanswered) {
       setConfirmUnanswered(true)
+      const message = `Questions ${unanswered.join(', ')} are unanswered. Answer them, or say submit again and confirm to submit anyway.`
+      announce(message, 'assertive')
+      if (voiceSubmissionRef.current) speak(message, voiceLanguage)
+      voiceSubmissionRef.current = false
       return
     }
     setBusy(true)
     setErr(null)
     try {
-      const r = await api.post<AttemptResult>(`/api/topics/${data!.topic_id}/assessment`, { answers })
+      const r = await api.post<AttemptResult>(`/api/topics/${data!.topic_id}/assessment`, {
+        answers,
+        submission_key: submissionKey,
+      })
       setResult(r)
       setConfirmUnanswered(false)
-      announce(`Assessment submitted. You scored ${r.score} out of ${r.total}.`)
+      try {
+        clearAssessmentSubmissionKey(user!.id, data!.topic_id)
+        setSubmissionKey(null)
+      } catch (e) {
+        const message = e instanceof Error ? e.message : 'Could not clear the assessment retry key.'
+        setErr(message)
+      }
+      const message = `Assessment submitted. You scored ${r.score} out of ${r.total}.`
+      announce(message)
+      if (voiceSubmissionRef.current) speak(message, voiceLanguage)
+      voiceSubmissionRef.current = false
     } catch (e) {
       const m = e instanceof ApiError ? e.message : 'Could not submit the assessment.'
       setErr(m)
       announce(m, 'assertive')
+      if (voiceSubmissionRef.current) speak(m, voiceLanguage)
+      voiceSubmissionRef.current = false
     } finally {
       setBusy(false)
     }
   }
 
+  async function reconcileDraft(keepCurrent: boolean) {
+    if (!topicId) return
+    try {
+      const latest = await api.get<{ answers: Record<number, string>; version: number | null }>(`/api/topics/${topicId}/assessment/draft`)
+      const restored = Object.fromEntries(Object.entries(latest.answers).map(([k, v]) => [Number(k), v]))
+      if (!keepCurrent) {
+        setAnswers(restored)
+        savedAnswersRef.current = JSON.stringify(restored)
+      } else {
+        savedAnswersRef.current = JSON.stringify(restored)
+      }
+      setDraftVersion(latest.version)
+      setDraftError(null)
+      setDraftState('ready')
+    } catch (e) {
+      const message = e instanceof Error ? e.message : 'Could not reload the saved assessment.'
+      setDraftError(message)
+      setDraftErrorKind('restore')
+      setDraftState('error')
+      announce(message, 'assertive')
+    }
+  }
+
   function retake() {
-    setResult(null)
-    setAnswers({})
-    setReload((n) => n + 1)
+    try {
+      setSubmissionKey(storeNewAssessmentSubmissionKey(user!.id, data!.topic_id))
+      setErr(null)
+      setAnswers({})
+      savedAnswersRef.current = null
+      setResult(null)
+      setReload((n) => n + 1)
+    } catch (e) {
+      const message = e instanceof Error ? e.message : 'Could not start a new assessment attempt.'
+      setErr(message)
+      announce(message, 'assertive')
+    }
   }
 
   return (
@@ -88,6 +277,7 @@ export default function AssessmentPage() {
             The pass mark is {result.pass_mark_percent} percent.{' '}
             {result.passed ? 'This topic is now marked as completed and your result is saved.' : 'Your result is saved. Review the explanations below, then try again.'}
           </p>
+          {err && <p role="alert" className="mt-3 font-semibold text-[var(--bad)]">{err}</p>}
           </div>
           <h3 className="h3">Review of each question</h3>
           <ol className="space-y-4">
@@ -109,15 +299,58 @@ export default function AssessmentPage() {
         </section>
       ) : (
         <>
-          <p className="mb-8 text-lg text-muted max-w-3xl">
-            {data.questions.length} questions. Pass mark {data.pass_mark_percent} percent. Answers are marked only when you submit. You can move between questions with Tab.
-          </p>
-          <form ref={formRef} onSubmit={submit} noValidate aria-label={`Assessment for ${data.topic_title}`}>
+          <section className="atlas-panel mb-8 p-5 sm:p-6 max-w-3xl" aria-label="Assessment instructions">
+            <p className="text-lg">
+              {data.questions.length} questions. Pass mark {data.pass_mark_percent} percent. Answers are marked only when you submit. You can move between questions with Tab.
+            </p>
+          </section>
+          {draftState === 'loading' && <p role="status" className="notice notice-info mb-6">Restoring your saved answers before opening the assessment.</p>}
+          {draftState === 'saving' && <p role="status" className="notice notice-info mb-6">Saving your assessment answers. Submission will be available when saving finishes.</p>}
+          {(draftState === 'error' || draftState === 'conflict') && (
+            <section aria-labelledby="draft-recovery-heading" className="notice notice-warn mb-6 max-w-3xl">
+              <h2 id="draft-recovery-heading" className="font-bold">Assessment draft needs attention</h2>
+              <p role="alert" className="my-2">{draftError}</p>
+              {draftState === 'conflict' ? (
+                <div className="flex flex-wrap gap-3">
+                  <button type="button" className="btn btn-outline" onClick={() => reconcileDraft(false)}>Load the saved draft</button>
+                  <button type="button" className="btn btn-primary" onClick={() => reconcileDraft(true)}>Keep my answers and overwrite the saved draft</button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-outline mt-2"
+                  onClick={() => {
+                    if (draftErrorKind === 'save') {
+                      setDraftError(null)
+                      setDraftState('ready')
+                    } else {
+                      setDraftReload((n) => n + 1)
+                    }
+                  }}
+                >
+                  {draftErrorKind === 'save' ? 'Retry saving my current answers' : 'Retry restoring the draft'}
+                </button>
+              )}
+            </section>
+          )}
+          {(draftState === 'ready' || draftState === 'saving') && <form ref={formRef} onSubmit={submit} noValidate aria-label={`Assessment for ${data.topic_title}`}>
             <ol className="space-y-6 max-w-3xl">
               {data.questions.map((q, i) => (
-                <li key={q.id} id={`assess-item-${i}`} tabIndex={-1} onFocus={cursor.onFocusItem(i)} className="card p-5 sm:p-6">
+                <li key={q.id} id={`assess-item-${i}`} tabIndex={-1} onFocus={cursor.onFocusItem(i)} className="card atlas-question p-5 sm:p-6">
                   <QuestionField q={q} number={i + 1} idPrefix="assess" value={answers[q.id] ?? ''}
                     onChange={(v) => { setAnswers((a) => ({ ...a, [q.id]: v })); setConfirmUnanswered(false) }} />
+                  {voiceAnswers.pending?.questionId === q.id && (
+                    <QuestionAnswerReview
+                      candidate={voiceAnswers.pending}
+                      onConfirm={() => announce(voiceAnswers.confirm())}
+                      onEdit={() => {
+                        announce(voiceAnswers.cancel())
+                        if (q.qtype === 'mcq') document.getElementsByName(`assess-q${q.id}`)[0]?.focus()
+                        else document.getElementById(`assess-q${q.id}-input`)?.focus()
+                      }}
+                      onCancel={() => announce(voiceAnswers.cancel())}
+                    />
+                  )}
                 </li>
               ))}
             </ol>
@@ -129,11 +362,11 @@ export default function AssessmentPage() {
                 <p id="unanswered-next">Press "Submit anyway" to submit now, or go back and answer them.</p>
               </div>
             )}
-            {err && <p className="mt-3 font-semibold text-[var(--bad)]">{err}</p>}
-            <button type="submit" aria-disabled={busy} data-busy={busy} className="mt-6 btn btn-primary">
+            {err && <p role="alert" className="mt-3 font-semibold text-[var(--bad)]">{err}</p>}
+            <button type="submit" aria-disabled={busy || draftState !== 'ready'} data-busy={busy || draftState !== 'ready'} className="mt-6 btn btn-primary">
               {busy ? 'Submitting…' : confirmUnanswered && unanswered.length ? 'Submit anyway' : 'Submit assessment'}
             </button>
-          </form>
+          </form>}
         </>
       )}
 

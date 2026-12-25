@@ -2,7 +2,7 @@ import { useCallback, useRef } from 'react'
 
 /** Tracks which question the student is on and moves focus between questions for commands. */
 export function useQuestionCursor(count: number, idPrefix: string) {
-  const current = useRef(0)
+  const current = useRef(-1)
   const focus = useCallback((i: number) => {
     const el = document.getElementById(`${idPrefix}-item-${i}`)
     if (!el) return false
@@ -12,8 +12,20 @@ export function useQuestionCursor(count: number, idPrefix: string) {
     return true
   }, [idPrefix])
   const onFocusItem = (i: number) => () => { current.current = i }
-  const next = () => (current.current + 1 < count ? (focus(current.current + 1), `Question ${current.current + 1} of ${count}.`) : 'This is the last question.')
-  const previous = () => (current.current > 0 ? (focus(current.current - 1), `Question ${current.current + 1} of ${count}.`) : 'This is the first question.')
-  const itemText = () => document.getElementById(`${idPrefix}-item-${current.current}`)?.innerText.replace(/\s+/g, ' ').trim() ?? ''
-  return { current, focus, onFocusItem, next, previous, itemText }
+  const currentIndex = () => Math.min(Math.max(current.current, 0), count - 1)
+  const itemTextAt = (index: number) => document.getElementById(`${idPrefix}-item-${index}`)?.textContent?.replace(/\s+/g, ' ').trim() ?? ''
+  const itemText = () => (count > 0 ? itemTextAt(currentIndex()) : '')
+  const next = () => {
+    if (count === 0) return 'There are no questions on this page.'
+    if (current.current >= count - 1) return `This is the last question. ${itemText()}`
+    focus(Math.max(0, current.current + 1))
+    return itemText()
+  }
+  const previous = () => {
+    if (count === 0) return 'There are no questions on this page.'
+    const first = current.current <= 0
+    focus(first ? 0 : current.current - 1)
+    return `${first ? 'This is the first question. ' : ''}${itemText()}`
+  }
+  return { current, currentIndex, focus, onFocusItem, next, previous, itemText }
 }

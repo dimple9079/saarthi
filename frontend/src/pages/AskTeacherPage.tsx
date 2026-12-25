@@ -6,7 +6,8 @@ import { useAuth } from '../lib/auth'
 import { useApi } from '../lib/useApi'
 import type { AskResult, PracticeSet, User } from '../lib/types'
 import { Breadcrumbs } from '../components/Status'
-import { usePageCommands } from '../lib/voice/VoiceProvider'
+import { speak, usePageCommands } from '../lib/voice/VoiceProvider'
+import { say, type VoiceLang } from '../lib/voice/messages'
 
 const LANGS = [
   { v: 'en', label: 'English' },
@@ -28,17 +29,47 @@ export default function AskTeacherPage() {
   const [asked, setAsked] = useState('')
   const [err, setErr] = useState<string | null>(null)
   const resultRef = useRef<HTMLHeadingElement>(null)
+  const formRef = useRef<HTMLFormElement>(null)
+  const answerByVoice = useRef(false)
 
   useEffect(() => { if (result) resultRef.current?.focus() }, [result])
   usePageCommands({
     repeat: () => (!result ? 'There is no answer yet.' : result.outcome === 'answered' ? result.answer ?? '' : `${result.message} ${result.lesson_passages.map((p) => p.text).join(' ')}`),
+    dictate_question: (spoken) => {
+      if (!spoken?.trim()) return 'I did not hear a question. Please try again.'
+      answerByVoice.current = true
+      setQuestion(spoken.trim().slice(0, 500))
+      setErr(null)
+      document.getElementById('ai-question')?.focus()
+      return say('question_captured', (user?.voice_response_language ?? 'en') as VoiceLang)
+    },
+    send_question: () => {
+      if (busy) return 'The AI Teacher is already answering your question.'
+      answerByVoice.current = true
+      formRef.current?.requestSubmit()
+      return say('question_submitting', (user?.voice_response_language ?? 'en') as VoiceLang)
+    },
+    help: () => say('teacher_help', (user?.voice_response_language ?? 'en') as VoiceLang),
   })
+
+  useEffect(() => {
+    if (!result || !answerByVoice.current) return
+    answerByVoice.current = false
+    const response = result.outcome === 'answered'
+      ? result.answer ?? result.message
+      : `${result.message} ${result.lesson_passages.map((p) => p.text).join(' ')}`
+    if (!speak(response, (user?.voice_response_language ?? 'en') as VoiceLang)) announce(response)
+  }, [announce, result, user?.voice_response_language])
 
   const title = topic.data?.topic_title
 
   async function changeLang(v: string) {
     setLang(v)
-    try { setUser(await api.patch<User>('/api/auth/me', { explanation_language: v })) } catch { /* non-critical */ }
+    try {
+      setUser(await api.patch<User>('/api/auth/me', { explanation_language: v }))
+    } catch (e) {
+      announce(e instanceof ApiError ? e.message : 'Could not save your explanation language preference.', 'assertive')
+    }
   }
 
   async function submit(e: React.FormEvent) {
@@ -63,7 +94,12 @@ export default function AskTeacherPage() {
     } catch (e) {
       const m = e instanceof ApiError ? e.message : 'Could not reach the AI Teacher.'
       setErr(m)
-      announce(m, 'assertive')
+      if (answerByVoice.current) {
+        answerByVoice.current = false
+        if (!speak(m, (user?.voice_response_language ?? 'en') as VoiceLang)) announce(m, 'assertive')
+      } else {
+        announce(m, 'assertive')
+      }
     } finally {
       setBusy(false)
     }
@@ -87,9 +123,9 @@ export default function AskTeacherPage() {
       )}
 
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:items-start">
-      <form onSubmit={submit} noValidate className="card p-5 sm:p-7 min-w-0 shadow-[6px_6px_0_var(--shadow)]">
+      <form ref={formRef} onSubmit={submit} noValidate className="atlas-panel p-5 sm:p-7 min-w-0">
         <label htmlFor="ai-question" className="label text-lg">Your question</label>
-        <p id="ai-question-hint" className="hint mb-2">For example: What is the difference between speed and velocity? You can type in English, Hindi or Hinglish.</p>
+        <p id="ai-question-hint" className="hint mb-2">For example: What is the difference between speed and velocity? You can type in English, Hindi or Hinglish. While listening, speak your question; say “send question” to ask it.</p>
         <textarea id="ai-question" aria-describedby="ai-question-hint" rows={4} maxLength={500} value={question}
           onChange={(e) => setQuestion(e.target.value)} className="field" />
         <label htmlFor="ai-lang" className="label mt-4">Explain in</label>
@@ -110,7 +146,7 @@ export default function AskTeacherPage() {
             The AI Teacher is thinking. This can take up to a minute.
           </p>
         )}
-        {err && <p className="mt-3 font-semibold text-[var(--bad)]">{err}</p>}
+        {err && <p role="alert" className="mt-3 font-semibold text-[var(--bad)]">{err}</p>}
       </form>
 
       <div className="min-w-0" aria-hidden={!result ? true : undefined}>

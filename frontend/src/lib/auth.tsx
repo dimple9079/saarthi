@@ -8,6 +8,7 @@ interface AuthState {
   /** True after an explicit sign-out, so the next sign-in starts at the dashboard. */
   signedOut: boolean
   login: (email: string, password: string) => Promise<User>
+  register: (displayName: string, email: string, password: string, classLevel: 11 | 12) => Promise<User>
   logout: () => Promise<void>
   setUser: (u: User) => void
 }
@@ -36,6 +37,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return u
   }, [])
 
+  const register = useCallback(async (displayName: string, email: string, password: string, classLevel: 11 | 12) => {
+    const u = await api.post<User>('/api/auth/register', {
+      display_name: displayName,
+      email,
+      password,
+      class_level: classLevel,
+    })
+    setUser(u)
+    setSignedOut(false)
+    return u
+  }, [])
+
   const logout = useCallback(async () => {
     await api.post('/api/auth/logout')
     clearMemoryToken()
@@ -43,7 +56,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null)
   }, [])
 
-  return <AuthContext.Provider value={{ user, loading, signedOut, login, logout, setUser }}>{children}</AuthContext.Provider>
+  return <AuthContext.Provider value={{ user, loading, signedOut, login, register, logout, setUser }}>{children}</AuthContext.Provider>
 }
 
 export function useAuth() {

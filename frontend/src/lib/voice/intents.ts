@@ -8,11 +8,20 @@ export type SubjectSlug = 'physics' | 'chemistry' | 'biology' | 'mathematics'
 export type Intent =
   | { type: 'dashboard' }
   | { type: 'settings' }
+  | { type: 'set_language'; field: 'content_language' | 'explanation_language' | 'voice_command_language' | 'voice_response_language'; value: 'en' | 'hi' | 'hinglish' }
+  | { type: 'register' }
+  | { type: 'sign_in' }
+  | { type: 'focus_email' }
+  | { type: 'focus_password' }
+  | { type: 'focus_name' }
+  | { type: 'focus_class' }
   | { type: 'open_subject'; subject: SubjectSlug; classLevel: 11 | 12 | null }
   | { type: 'open_topic'; query: string }
   | { type: 'practice' }
   | { type: 'assessment' }
   | { type: 'ask_teacher' }
+  | { type: 'send_question' }
+  | { type: 'dictate_question'; question: string }
   | { type: 'next_question' }
   | { type: 'previous_question' }
   | { type: 'next_topic' }
@@ -27,6 +36,15 @@ export type Intent =
   | { type: 'stop_speaking' }
   | { type: 'pause_speaking' }
   | { type: 'resume_speaking' }
+  | { type: 'start_lesson' }
+  | { type: 'resume_lesson' }
+  | { type: 'next_section' }
+  | { type: 'previous_section' }
+  | { type: 'select_option'; option: string }
+  | { type: 'dictate_answer'; answer: string }
+  | { type: 'confirm_answer' }
+  | { type: 'correct_answer'; answer: string }
+  | { type: 'cancel_answer' }
   | { type: 'unknown'; text: string }
 
 /** Lower-case, strip punctuation (keeping Devanagari), collapse spaces. */
@@ -62,6 +80,20 @@ export function parseCommand(raw: string): Intent {
   const t = normalise(raw)
   if (!t) return { type: 'unknown', text: raw }
 
+  const optionMatch = t.match(/(?:option|choose|select)\s*([a-d])(?:\s|$)/u)
+    ?? t.match(/([a-d])\s*(?:option|select|chuno|select karo)\b/u)
+  if (optionMatch) return { type: 'select_option', option: optionMatch[1].toUpperCase() }
+
+  if (has(t, ['confirm answer', 'use answer', 'उत्तर स्वीकार', 'उत्तर पक्का', 'जवाब पक्का', 'जवाब स्वीकार'])) return { type: 'confirm_answer' }
+  if (has(t, ['cancel answer', 'discard answer', 'उत्तर रद्द', 'जवाब रद्द', 'जवाब हटाओ', 'उत्तर हटाओ'])) return { type: 'cancel_answer' }
+  const correctionMatch = t.match(/(?:correct|change|replace) (?:my )?answer (?:to|as|is)\s*(.+)$/u)
+    ?? t.match(/(?:मेरा उत्तर बदलो|मेरा जवाब बदलो|उत्तर बदलो|जवाब बदलो|उत्तर सुधारो|जवाब सुधारो)\s*(.+)$/u)
+  if (correctionMatch) return { type: 'correct_answer', answer: correctionMatch[1].trim() }
+  const answerMatch = t.match(/(?:my answer is|answer is|mera answer|mera jawaab|मेरा जवाब है|मेरा उत्तर है|जवाब है|जवाब)\s*(.+)$/u)
+  if (answerMatch) return { type: 'dictate_answer', answer: answerMatch[1].trim() }
+  const questionMatch = t.match(/(?:my question is|question is|mera sawal|mera prashn|मेरा सवाल|मेरा प्रश्न)\s*(.+)$/u)
+  if (questionMatch) return { type: 'dictate_question', question: questionMatch[1].trim() }
+
   // Confirmation answers and speech controls are checked first; they are short and unambiguous.
   if (t.split(' ').length <= 3) {
     if (has(t, ['yes', 'yeah', 'yep', 'confirm', 'haan', 'han', 'haa', 'haanji', 'haan ji', 'ji haan', 'theek hai', 'thik hai', 'हाँ', 'हां', 'हाँ जी', 'जी हाँ', 'ठीक है'])) return { type: 'yes' }
@@ -69,14 +101,26 @@ export function parseCommand(raw: string): Intent {
   }
   if (has(t, ['stop', 'stop speaking', 'quiet', 'chup', 'bas', 'band karo', 'बंद करो', 'चुप', 'बस'])) return { type: 'stop_speaking' }
   if (has(t, ['pause', 'ruko', 'roko', 'रुको', 'रोको'])) return { type: 'pause_speaking' }
+  if (has(t, ['resume lesson', 'continue lesson', 'lesson resume', 'पाठ फिर से शुरू', 'पाठ जारी रखो'])) return { type: 'resume_lesson' }
   if (has(t, ['resume', 'continue', 'jari rakho', 'jaari rakho', 'जारी रखो'])) return { type: 'resume_speaking' }
+  if (has(t, ['start teaching', 'read lesson', 'start lesson', 'lesson padhao', 'पाठ पढ़ो'])) return { type: 'start_lesson' }
+  if (has(t, ['next section', 'agla section', 'अगला अनुभाग'])) return { type: 'next_section' }
+  if (has(t, ['previous section', 'pichla section', 'पिछला अनुभाग'])) return { type: 'previous_section' }
 
   if (has(t, ['help', 'madad', 'sahayata', 'commands', 'मदद', 'सहायता']) || t.includes('what can i say') || t.includes('kya bol sakta'))
     return { type: 'help' }
+  if (has(t, ['focus email', 'email field', 'ईमेल पर'])) return { type: 'focus_email' }
+  if (has(t, ['focus password', 'password field', 'पासवर्ड पर'])) return { type: 'focus_password' }
+  if (has(t, ['focus name', 'name field', 'नाम पर'])) return { type: 'focus_name' }
+  if (has(t, ['focus class', 'class field', 'कक्षा पर'])) return { type: 'focus_class' }
+  if (has(t, ['register', 'registration', 'signup', 'sign up', 'create account', 'खाता बनाएं', 'खाता बनाएँ']))
+    return { type: 'register' }
+  if (has(t, ['sign in', 'signin', 'log in', 'login'])) return { type: 'sign_in' }
   if (has(t, ['repeat', 'again', 'dobara', 'dubara', 'phir se', 'fir se', 'firse', 'दोबारा', 'फिर से', 'दुबारा']) || t.includes('say that again'))
     return { type: 'repeat' }
   if (has(t, ['submit', 'jama', 'जमा', 'सबमिट']) || t.includes('finish test') || t.includes('finish assessment')) return { type: 'submit' }
   if (has(t, ['check', 'jaancho', 'jancho', 'जाँचो', 'जांचो', 'चेक']) && !has(t, SUBJECTS.chemistry)) return { type: 'check_answer' }
+  if (has(t, ['ask now', 'send question', 'send it', 'sawal bhejo', 'प्रश्न भेजो', 'सवाल भेजो'])) return { type: 'send_question' }
 
   if (has(t, NEXT) && has(t, QUESTION)) return { type: 'next_question' }
   if (has(t, PREV) && has(t, QUESTION)) return { type: 'previous_question' }
@@ -91,6 +135,15 @@ export function parseCommand(raw: string): Intent {
   if (has(t, ['assessment', 'test', 'quiz', 'exam', 'pariksha', 'parikshan', 'टेस्ट', 'परीक्षा', 'मूल्यांकन'])) return { type: 'assessment' }
   if (has(t, ['ai teacher', 'teacher', 'ask', 'poochna', 'puchna', 'poocho', 'pucho', 'शिक्षक', 'टीचर', 'पूछो', 'पूछना'])) return { type: 'ask_teacher' }
   if (has(t, ['dashboard', 'home', 'ghar', 'डैशबोर्ड', 'होम'])) return { type: 'dashboard' }
+  const languageMatch = t.match(/(?:set|change) (lesson|content|(?:ai )?explanation|(?:voice )?command|(?:voice )?response) language (?:to )?(english|en|hinglish|hindi|hi)/u)
+  if (languageMatch) {
+    const field = /^(?:lesson|content)$/.test(languageMatch[1]) ? 'content_language'
+      : /explanation/.test(languageMatch[1]) ? 'explanation_language'
+        : /command/.test(languageMatch[1]) ? 'voice_command_language' : 'voice_response_language'
+    const value = /^(?:english|en)$/.test(languageMatch[2]) ? 'en'
+      : /^(?:hindi|hi)$/.test(languageMatch[2]) ? 'hi' : 'hinglish'
+    if (field !== 'content_language' || value !== 'hinglish') return { type: 'set_language', field, value }
+  }
   if (has(t, ['settings', 'setting', 'preferences', 'सेटिंग', 'सेटिंग्स'])) return { type: 'settings' }
   if (has(t, ['back', 'go back', 'wapas', 'vapas', 'वापस'])) return { type: 'go_back' }
 

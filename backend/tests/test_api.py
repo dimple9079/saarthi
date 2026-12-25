@@ -96,6 +96,40 @@ def test_all_eleven_topics_load_content(student):
     assert total == 11
 
 
+def test_assessment_draft_is_private_and_restorable(student):
+    assessment = student.get("/api/topics/1/assessment")
+    assert assessment.status_code == 200
+    question_id = assessment.json()["questions"][0]["id"]
+    saved = student.put("/api/topics/1/assessment/draft", json={"answers": {question_id: "A"}})
+    assert saved.status_code == 200 and saved.json()["version"] == 1
+    restored = student.get("/api/topics/1/assessment/draft")
+    assert restored.status_code == 200
+    assert str(question_id) in restored.json()["answers"] or restored.json()["answers"].get(str(question_id)) == "A"
+    conflict = student.put("/api/topics/1/assessment/draft", json={"answers": {}, "expected_version": 0})
+    assert conflict.status_code == 409
+    updated = student.put(
+        "/api/topics/1/assessment/draft",
+        json={"answers": {question_id: "B"}, "expected_version": restored.json()["version"]},
+    )
+    assert updated.status_code == 200 and updated.json()["version"] == 2
+    stale = student.put(
+        "/api/topics/1/assessment/draft",
+        json={"answers": {question_id: "A"}, "expected_version": restored.json()["version"]},
+    )
+    assert stale.status_code == 409
+
+
+def test_assessment_submission_key_prevents_duplicate_attempts(student):
+    submission_key = "550e8400-e29b-41d4-a716-446655440000"
+    payload = {"answers": {}, "submission_key": submission_key}
+    first = student.post("/api/topics/1/assessment", json=payload)
+    retry = student.post("/api/topics/1/assessment", json=payload)
+    assert first.status_code == 201
+    assert retry.status_code == 201 and retry.json()["id"] == first.json()["id"]
+    attempts = student.get("/api/topics/1/assessment").json()["attempts"]
+    assert len([a for a in attempts if a["id"] == first.json()["id"]]) == 1
+
+
 def test_every_approved_record_has_provenance():
     with SessionLocal() as db:
         rows = db.scalars(select(TopicContent).where(TopicContent.status == ContentStatus.approved)).all()

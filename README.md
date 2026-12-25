@@ -2,7 +2,7 @@
 
 Accessible STEM learning prototype for fully blind CBSE Class XI–XII Science students (GHCI Hackathon).
 
-Status: **Phase 1 (foundation and curriculum) complete.** See [PROGRESS.md](PROGRESS.md) for what is implemented and tested.
+Status: **Phases 1–3 complete locally; Phase 4 (deployment and demo readiness) is in progress.** See [PROGRESS.md](PROGRESS.md) for verified functionality and remaining limits.
 
 ## Stack
 
@@ -19,6 +19,7 @@ Requires PostgreSQL, Python 3.12 and Node 20+.
 
 ```bash
 # Database (example)
+# Only for a brand-new local database. Do not run these setup commands against an existing database.
 createuser -P saarthi            # password: saarthi_dev (dev only)
 createdb -O saarthi saarthi
 createdb -O saarthi saarthi_test
@@ -47,6 +48,8 @@ cd backend && .venv/bin/python -m pytest -q        # uses the saarthi_test datab
 cd frontend && npm test                            # Vitest
 cd frontend && npm run e2e                         # Playwright + axe; needs the app running on :8000
 ```
+
+Before running backend tests, inspect the test fixture and confirm its effective database target is a disposable, isolated test database. The backend fixture resets the schema; never point it at a development database with user data or at production. If the target cannot be confirmed, do not run the backend suite.
 
 ## Content approval rule
 

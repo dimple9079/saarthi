@@ -22,12 +22,18 @@ def physics_topic(title: str) -> int:
 
 
 def correct_response(q: Question) -> str:
-    return q.correct_option if q.qtype == QuestionType.mcq else f"{q.numeric_answer:g}"
+    if q.qtype == QuestionType.mcq:
+        return q.correct_option
+    if q.qtype == QuestionType.short_answer:
+        return q.accepted_answers[0]
+    return f"{q.numeric_answer:g}"
 
 
 def wrong_response(q: Question) -> str:
     if q.qtype == QuestionType.mcq:
         return next(o["id"] for o in q.options if o["id"] != q.correct_option)
+    if q.qtype == QuestionType.short_answer:
+        return f"not {q.accepted_answers[0]}"
     return f"{q.numeric_answer + 1000:g}"
 
 
@@ -68,6 +74,9 @@ def test_every_numeric_answer_is_self_consistent():
             if q.qtype == QuestionType.numeric:
                 assert q.unit is not None, q.slug
                 assert q.correct_option is None
+            elif q.qtype == QuestionType.short_answer:
+                assert q.accepted_answers and q.accepted_answers[0].strip(), q.slug
+                assert q.correct_option is None and q.numeric_answer is None
             else:
                 assert q.correct_option in {o["id"] for o in q.options}, q.slug
 
@@ -82,7 +91,7 @@ def test_practice_list_hides_answers(student):
     body = r.json()
     assert len(body["questions"]) == 3
     text = r.text
-    for banned in ("correct_option", "numeric_answer", "tolerance", "explanation"):
+    for banned in ("correct_option", "numeric_answer", "accepted_answers", "tolerance", "explanation"):
         assert banned not in text
 
 

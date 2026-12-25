@@ -4,21 +4,58 @@ import { PageHeading, useAnnounce } from '../lib/a11y'
 import { api, ApiError } from '../lib/api'
 import { useApi } from '../lib/useApi'
 import type { CheckResult, PracticeSet } from '../lib/types'
+import type { VoiceAnswerCandidate } from '../lib/voice/questionAnswer'
 import { Breadcrumbs, ErrorMessage, Loading } from '../components/Status'
 import { QuestionField } from '../components/QuestionField'
-import { usePageCommands } from '../lib/voice/VoiceProvider'
+import { speak, usePageCommands } from '../lib/voice/VoiceProvider'
 import { useQuestionCursor } from '../lib/voice/useQuestionCursor'
+import { useAuth } from '../lib/auth'
+import { say, type VoiceLang } from '../lib/voice/messages'
+import { QuestionAnswerReview } from '../components/QuestionAnswerReview'
+import { useAnswerConfirmation } from '../lib/voice/useAnswerConfirmation'
 
 export default function PracticePage() {
   const { topicId } = useParams()
+  const { user } = useAuth()
+  const announce = useAnnounce()
   const { data, error, loading } = useApi<PracticeSet>(`/api/topics/${topicId}/practice`)
+  const voiceLanguage = (user?.voice_response_language ?? 'en') as VoiceLang
   const cursor = useQuestionCursor(data?.questions.length ?? 0, 'practice')
+  const voiceAnswers = useAnswerConfirmation(data?.questions ?? [], voiceLanguage)
   const forms = useRef<(HTMLFormElement | null)[]>([])
+  const voiceChecks = useRef<boolean[]>([])
+
+  function proposeVoiceAnswer(value: string, optionOnly: boolean) {
+    const index = cursor.currentIndex()
+    cursor.focus(index)
+    return voiceAnswers.propose(index, value, optionOnly)
+  }
+
   usePageCommands({
-    next_question: cursor.next,
-    previous_question: cursor.previous,
-    repeat: () => cursor.itemText(),
-    check_answer: () => { forms.current[cursor.current.current]?.requestSubmit() },
+    next_question: () => voiceAnswers.pending
+      ? `Question ${voiceAnswers.pending.questionNumber} has an unconfirmed dictated answer. Confirm, correct, or cancel it first.`
+      : cursor.next(),
+    previous_question: () => voiceAnswers.pending
+      ? `Question ${voiceAnswers.pending.questionNumber} has an unconfirmed dictated answer. Confirm, correct, or cancel it first.`
+      : cursor.previous(),
+    repeat: () => voiceAnswers.pending
+      ? `I heard ${voiceAnswers.pending.spoken} for question ${voiceAnswers.pending.questionNumber}. Say confirm answer, correct answer is followed by your correction, or cancel answer.`
+      : cursor.itemText(),
+    select_option: (option) => proposeVoiceAnswer(option ?? '', true),
+    dictate_answer: (answer) => proposeVoiceAnswer(answer ?? '', false),
+    confirm_answer: voiceAnswers.confirm,
+    correct_answer: (answer) => voiceAnswers.correct(answer ?? ''),
+    cancel_answer: voiceAnswers.cancel,
+    check_answer: () => {
+      if (voiceAnswers.pending) return 'Confirm or cancel the dictated answer before checking this question.'
+      const index = cursor.currentIndex()
+      const form = forms.current[index]
+      if (!form) return 'There is no question to check.'
+      voiceChecks.current[index] = true
+      form.requestSubmit()
+      return `Checking answer to question ${index + 1}.`
+    },
+    help: () => say('answer_help', voiceLanguage),
   })
   if (loading && !data) return <Loading what="practice questions" />
   if (error || !data) return <ErrorMessage error={error!} />
@@ -26,13 +63,30 @@ export default function PracticePage() {
     <>
       <Breadcrumbs items={[{ label: 'Dashboard', to: '/' }, { label: data.topic_title, to: `/topics/${data.topic_id}` }, { label: 'Practice' }]} />
       <PageHeading title={`Practice: ${data.topic_title}`} eyebrow="Practice · does not affect your score">Practice: {data.topic_title}</PageHeading>
-      <p className="mb-8 text-lg text-muted max-w-3xl">
-        {data.questions.length} practice questions. Check each answer to hear whether it is right and why. Practice does not affect your assessment score.
-      </p>
+      <section className="atlas-panel mb-8 p-5 sm:p-6 max-w-3xl" aria-label="Practice instructions">
+        <p className="text-lg">
+          {data.questions.length} practice questions. Check each answer to hear whether it is right and why. Practice does not affect your assessment score.
+        </p>
+      </section>
       <ol className="space-y-6 max-w-3xl">
         {data.questions.map((q, i) => (
           <li key={q.id} id={`practice-item-${i}`} tabIndex={-1} onFocus={cursor.onFocusItem(i)} className="rounded-[1.25rem]" data-reveal>
-            <PracticeItem q={q} number={i + 1} formRef={(el) => { forms.current[i] = el }} />
+            <PracticeItem
+              q={q}
+              number={i + 1}
+              index={i}
+              voiceCandidate={voiceAnswers.pending?.questionId === q.id ? voiceAnswers.pending : null}
+              onConfirmVoiceAnswer={() => announce(voiceAnswers.confirm())}
+              onEditVoiceAnswer={() => {
+                announce(voiceAnswers.cancel())
+                if (q.qtype === 'mcq') document.getElementsByName(`practice-q${q.id}`)[0]?.focus()
+                else document.getElementById(`practice-q${q.id}-input`)?.focus()
+              }}
+              onCancelVoiceAnswer={() => announce(voiceAnswers.cancel())}
+              voiceLanguage={voiceLanguage}
+              voiceCheckRef={voiceChecks}
+              formRef={(el) => { forms.current[i] = el }}
+            />
           </li>
         ))}
       </ol>
@@ -44,7 +98,21 @@ export default function PracticePage() {
   )
 }
 
-function PracticeItem({ q, number, formRef }: { q: PracticeSet['questions'][number]; number: number; formRef: (el: HTMLFormElement | null) => void }) {
+function PracticeItem({
+  q, number, index, voiceCandidate, onConfirmVoiceAnswer, onEditVoiceAnswer, onCancelVoiceAnswer,
+  voiceLanguage, voiceCheckRef, formRef,
+}: {
+  q: PracticeSet['questions'][number]
+  number: number
+  index: number
+  voiceCandidate: VoiceAnswerCandidate | null
+  onConfirmVoiceAnswer: () => void
+  onEditVoiceAnswer: () => void
+  onCancelVoiceAnswer: () => void
+  voiceLanguage: VoiceLang
+  voiceCheckRef: { current: boolean[] }
+  formRef: (el: HTMLFormElement | null) => void
+}) {
   const announce = useAnnounce()
   const [value, setValue] = useState('')
   const [result, setResult] = useState<CheckResult | null>(null)
@@ -53,10 +121,18 @@ function PracticeItem({ q, number, formRef }: { q: PracticeSet['questions'][numb
 
   async function check(e: React.FormEvent) {
     e.preventDefault()
+    const fromVoice = !!voiceCheckRef.current[index]
+    voiceCheckRef.current[index] = false
+    if (voiceCandidate) {
+      announce('Confirm, edit, or discard the dictated answer before checking it.', 'assertive')
+      return
+    }
     if (busy) return // button stays focusable (aria-disabled) so focus is never lost
     if (!value.trim()) {
-      setErr('Please give an answer before checking.')
-      announce(`Question ${number}: please give an answer before checking.`, 'assertive')
+      const message = `Question ${number}: please give an answer before checking.`
+      setErr(message)
+      announce(message, 'assertive')
+      if (fromVoice) speak(message, voiceLanguage)
       return
     }
     setBusy(true)
@@ -64,26 +140,37 @@ function PracticeItem({ q, number, formRef }: { q: PracticeSet['questions'][numb
     try {
       const r = await api.post<CheckResult>(`/api/practice/questions/${q.id}/check`, { response: value })
       setResult(r)
-      announce(`Question ${number}: ${r.is_correct ? 'Correct.' : `Not correct. The correct answer is ${r.correct_answer}.`} ${r.explanation}`)
+      const message = `Question ${number}: ${r.is_correct ? 'Correct.' : `Not correct. The correct answer is ${r.correct_answer}.`} ${r.explanation}`
+      announce(message)
+      if (fromVoice) speak(message, voiceLanguage)
     } catch (e) {
       const m = e instanceof ApiError ? e.message : 'Could not check the answer.'
       setErr(m)
       announce(m, 'assertive')
+      if (fromVoice) speak(m, voiceLanguage)
     } finally {
       setBusy(false)
     }
   }
 
   return (
-    <form ref={formRef} onSubmit={check} className="card p-5 sm:p-6 lift" aria-label={`Practice question ${number}`} noValidate>
+    <form ref={formRef} onSubmit={check} className="card atlas-question p-5 sm:p-6 lift" aria-label={`Practice question ${number}`} noValidate>
       <QuestionField q={q} value={value} onChange={(v) => { setValue(v); setResult(null) }} idPrefix="practice" number={number} />
+      {voiceCandidate && (
+        <QuestionAnswerReview
+          candidate={voiceCandidate}
+          onConfirm={onConfirmVoiceAnswer}
+          onEdit={onEditVoiceAnswer}
+          onCancel={onCancelVoiceAnswer}
+        />
+      )}
       {q.last_result !== null && !result && (
         <p className="hint mb-3">Last time you answered this {q.last_result ? 'correctly' : 'incorrectly'}.</p>
       )}
       <button type="submit" aria-disabled={busy} data-busy={busy} className="btn btn-primary mt-2">
         {busy ? 'Checking…' : `Check answer to question ${number}`}
       </button>
-      {err && <p className="mt-3 font-semibold text-[var(--bad)]">{err}</p>}
+      {err && <p role="alert" className="mt-3 font-semibold text-[var(--bad)]">{err}</p>}
       {result && (
         <div className={`mt-4 notice pop-in ${result.is_correct ? 'notice-ok' : 'notice-bad'}`}>
           <p className="font-bold flex items-center gap-2">

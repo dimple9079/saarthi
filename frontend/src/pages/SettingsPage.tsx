@@ -3,6 +3,7 @@ import { PageHeading, useAnnounce } from '../lib/a11y'
 import { api, ApiError } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import type { User } from '../lib/types'
+import { speechRecognitionAvailable, usePageCommands } from '../lib/voice/VoiceProvider'
 
 type Field = 'content_language' | 'explanation_language' | 'voice_command_language' | 'voice_response_language'
 
@@ -18,17 +19,23 @@ const SETTINGS: { field: Field; label: string; hint: string; options: { v: strin
   { field: 'voice_response_language', label: 'Voice response language', hint: 'The language SAARTHI uses to reply to commands.', options: THREE },
 ]
 
-function speechRecognitionSupported() {
-  if (typeof window === 'undefined') return false
-  const w = window as unknown as Record<string, unknown>
-  return Boolean(w.SpeechRecognition || w.webkitSpeechRecognition)
-}
-
 export default function SettingsPage() {
   const { user, setUser } = useAuth()
   const announce = useAnnounce()
   const [saving, setSaving] = useState<Field | null>(null)
-  if (!user) return null
+
+  usePageCommands({
+    set_language: (arg) => {
+      if (saving) return 'Another setting is still being saved.'
+      const [field, value] = arg?.split(':') ?? []
+      const setting = SETTINGS.find((item) => item.field === field)
+      const option = setting?.options.find((item) => item.v === value)
+      if (!setting || !option) return 'That language setting is not available. Say help for the exact setting names.'
+      void change(setting.field, option.v, setting.label, option.label)
+      return `Saving ${setting.label}: ${option.label}.`
+    },
+    help: () => 'You can say set lesson language to English or Hindi; set explanation language to English, Hindi, or Hinglish; or set voice command or response language to English, Hindi, or Hinglish.',
+  })
 
   async function change(field: Field, value: string, label: string, optionLabel: string) {
     if (saving) return
@@ -43,13 +50,15 @@ export default function SettingsPage() {
     }
   }
 
+  if (!user) return null
+
   return (
     <>
       <PageHeading title="Settings" eyebrow="Language and voice">Settings</PageHeading>
       <p className="mb-8 text-lg text-muted max-w-3xl">Each language setting is separate. For example, you can read lessons in English, get AI explanations in Hinglish, and speak commands in Hindi.</p>
       <form onSubmit={(e) => e.preventDefault()} className="grid gap-4 md:grid-cols-2">
         {SETTINGS.map((s) => (
-          <div key={s.field} className="card lift p-5 sm:p-6 min-w-0">
+          <div key={s.field} className="atlas-panel p-5 sm:p-6 min-w-0">
             <label htmlFor={`set-${s.field}`} className="label text-lg">{s.label}</label>
             <p id={`set-${s.field}-hint`} className="hint mb-3">{s.hint}</p>
             <select id={`set-${s.field}`} aria-describedby={`set-${s.field}-hint`} value={user[s.field]} aria-busy={saving === s.field}
@@ -68,6 +77,8 @@ export default function SettingsPage() {
           <li>Open a topic: "open acceleration", "dihybrid cross kholo".</li>
           <li>On a topic: "start practice", "test shuru karo", "teacher se poocho", "next topic".</li>
           <li>In practice or assessment: "next question", "agla sawal", "पिछला प्रश्न", "check answer", "repeat", "submit".</li>
+          <li>To answer by voice: say "my answer is" followed by your answer. SAARTHI repeats the candidate; say "confirm answer", "correct answer is" followed by a correction, or "cancel answer". You can also type or edit the answer.</li>
+          <li>For settings, use exact commands such as "set lesson language to Hindi" or "set voice response language to English". These are fixed commands, not open-ended natural-language understanding.</li>
           <li>Submitting an assessment by command asks first: answer "yes", "haan" or "हाँ" to submit, or "no", "nahi" or "नहीं" to cancel.</li>
           <li>Speech: "stop" or "bas" stops speaking, "pause" or "ruko" pauses, "resume" or "jari rakho" continues, "repeat" or "dobara" repeats the last reply.</li>
           <li>Anywhere: "dashboard", "wapas jao", "help".</li>
@@ -76,12 +87,16 @@ export default function SettingsPage() {
       <section aria-labelledby="voice-privacy-heading" className="mt-6 card-soft p-5 sm:p-7">
         <h2 id="voice-privacy-heading" className="h2">Voice and privacy</h2>
         <ul className="prose-list">
-          <li>Speech recognition in this browser: {speechRecognitionSupported() ? 'available' : 'not available. Use the typed Command box; every command also works by typing.'}</li>
+          <li>Speech recognition in this browser: {speechRecognitionAvailable() ? 'available' : 'not available. Use the typed Command box; every command also works by typing.'}</li>
           <li>Spoken replies in this browser: {typeof window !== 'undefined' && 'speechSynthesis' in window ? 'available' : 'not available. Replies are announced to your screen reader instead.'}</li>
           <li>"Speak a command" uses your browser's own speech recognition. In Google Chrome and Microsoft Edge, your voice recording is sent to Google or Microsoft to be converted to text. SAARTHI does not record or store audio; it only receives the recognised text, which is processed in your browser and is not saved.</li>
           <li>Typed commands never leave your browser. Spoken replies use the voices installed on your device.</li>
           <li>The microphone is used only while "Stop listening" is shown, after you press "Speak a command". If permission was refused, allow the microphone for this site in your browser settings.</li>
         </ul>
+      </section>
+      <section aria-labelledby="help-heading" className="mt-6 atlas-panel p-5 sm:p-7">
+        <h2 id="help-heading" className="h2">Help and support</h2>
+        <p>For immediate guidance, say “help” or type it in the Command box. Say “dashboard”, “go back”, “pause”, or “resume” to move safely through SAARTHI.</p>
       </section>
     </>
   )

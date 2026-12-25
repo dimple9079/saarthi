@@ -5,6 +5,7 @@ import { Loading } from './components/Status'
 import { useAuth } from './lib/auth'
 import { PageHeading } from './lib/a11y'
 import LoginPage from './pages/LoginPage'
+import RegisterPage from './pages/RegisterPage'
 import DashboardPage from './pages/DashboardPage'
 import SubjectPage from './pages/SubjectPage'
 import ChapterPage from './pages/ChapterPage'
@@ -33,6 +34,7 @@ export default function App() {
     <Routes>
       <Route element={<Layout />}>
         <Route path="/login" element={<LoginPage />} />
+        <Route path="/register" element={<RegisterPage />} />
         <Route path="/" element={<RequireAuth><DashboardPage /></RequireAuth>} />
         <Route path="/class/:classLevel/:subject" element={<RequireAuth><SubjectPage /></RequireAuth>} />
         <Route path="/chapters/:chapterId" element={<RequireAuth><ChapterPage /></RequireAuth>} />

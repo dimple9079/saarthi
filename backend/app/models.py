@@ -151,6 +151,7 @@ class TopicProgress(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     topic_id: Mapped[int] = mapped_column(ForeignKey("topics.id", ondelete="CASCADE"))
     lesson_status: Mapped[str] = mapped_column(String(20), default="started")  # started|completed
+    lesson_section: Mapped[int] = mapped_column(Integer, default=-1, server_default="-1")
     first_opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     last_opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -164,6 +165,7 @@ class QuestionKind(StrEnum):
 class QuestionType(StrEnum):
     mcq = "mcq"
     numeric = "numeric"
+    short_answer = "short_answer"
 
 
 class Question(Base):
@@ -184,6 +186,7 @@ class Question(Base):
     prompt: Mapped[str] = mapped_column(Text)
     # mcq: [{"id": "a", "text": "..."}]
     options: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    accepted_answers: Mapped[list | None] = mapped_column(JSON, nullable=True)
     correct_option: Mapped[str | None] = mapped_column(String(8), nullable=True)
     numeric_answer: Mapped[float | None] = mapped_column(nullable=True)
     tolerance: Mapped[float | None] = mapped_column(nullable=True)  # absolute tolerance
@@ -206,6 +209,9 @@ class PracticeAnswer(Base):
 
 class AssessmentAttempt(Base):
     __tablename__ = "assessment_attempts"
+    __table_args__ = (
+        UniqueConstraint("user_id", "topic_id", "submission_key", name="uq_assessment_attempt_user_topic_submission_key"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
@@ -215,7 +221,22 @@ class AssessmentAttempt(Base):
     passed: Mapped[bool]
     # [{"question_id", "response", "is_correct"}]
     answers: Mapped[list] = mapped_column(JSON)
+    submission_key: Mapped[str | None] = mapped_column(String(36), nullable=True)
     submitted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AssessmentDraft(Base):
+    __tablename__ = "assessment_drafts"
+    __table_args__ = (UniqueConstraint("user_id", "topic_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    topic_id: Mapped[int] = mapped_column(ForeignKey("topics.id", ondelete="CASCADE"), index=True)
+    answers: Mapped[dict] = mapped_column(JSON, default=dict)
+    version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
 
 
 class AIQueryLog(Base):

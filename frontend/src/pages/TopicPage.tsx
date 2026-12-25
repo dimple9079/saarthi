@@ -1,16 +1,41 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { PageHeading, useAnnounce } from '../lib/a11y'
 import { api, ApiError, CLASS_LABEL } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { useApi } from '../lib/useApi'
-import type { TopicDetail, User } from '../lib/types'
+import type { Block, TopicDetail, User } from '../lib/types'
 import { Breadcrumbs, ErrorMessage, Loading } from '../components/Status'
 import { LessonBlock, blockHeading } from '../components/LessonBlocks'
 import { ArrowLeft, ArrowRight, Check } from '../components/Icons'
-import { usePageCommands } from '../lib/voice/VoiceProvider'
+import { speak, usePageCommands } from '../lib/voice/VoiceProvider'
+import { say, type VoiceLang } from '../lib/voice/messages'
 
 const LANG_NAME: Record<string, string> = { en: 'English', hi: 'Hindi' }
+
+function textForBlock(block: Block): string {
+  switch (block.type) {
+    case 'text': return [block.heading, ...block.paragraphs].join('. ')
+    case 'definition': return `${block.term}. ${block.definition}`
+    case 'equation': return [
+      block.label, block.spoken, ...block.variables.map((v) => `${v.spoken}: ${v.meaning}${v.unit ? `, measured in ${v.unit}` : ''}`),
+      block.explanation, block.conditions,
+    ].filter(Boolean).join('. ')
+    case 'graph': return [
+      block.title, block.shape, `Horizontal axis: ${block.x_axis.label}, ${block.x_axis.unit}.`,
+      `Vertical axis: ${block.y_axis.label}, ${block.y_axis.unit}.`, ...block.key_points, ...block.interpretation,
+      block.data_table && `${block.data_table.columns.join(', ')}. ${block.data_table.rows.map((row) => row.join(', ')).join('. ')}`,
+    ].filter(Boolean).join('. ')
+    case 'worked_example': return [block.title, block.problem, ...block.steps, block.answer].join('. ')
+    case 'table': return [
+      block.caption, block.spoken_summary, block.columns.join(', '),
+      ...block.rows.map((row) => row.join(', ')),
+    ].join('. ')
+    case 'matrix': return [block.name, block.spoken, ...block.rows.map((row) => row.join(', ')), block.note].filter(Boolean).join('. ')
+    case 'key_points': return block.items.join('. ')
+    case 'note': return `${block.kind.replace('_', ' ')}. ${block.body}`
+  }
+}
 
 export default function TopicPage() {
   const { topicId } = useParams()
@@ -20,15 +45,54 @@ export default function TopicPage() {
   const { data, error, loading } = useApi<TopicDetail>(`/api/topics/${topicId}?lang=${lang}`)
   const [status, setStatus] = useState<TopicDetail['lesson_status']>(null)
   const [saving, setSaving] = useState(false)
+  const sectionRef = useRef(-1)
+  const positionSaveRef = useRef<Promise<void>>(Promise.resolve())
 
   const navigate = useNavigate()
+  function saveLessonPosition(topicId: number, sectionIndex: number) {
+    positionSaveRef.current = positionSaveRef.current.then(async () => {
+      await api.put<{ topic_id: number; section_index: number }>(`/api/progress/topics/${topicId}/lesson-position`, { section_index: sectionIndex })
+    }).catch((e: unknown) => {
+      const message = e instanceof ApiError ? e.message : 'Could not save your lesson position.'
+      announce(message, 'assertive')
+      speak(message, (user?.voice_response_language ?? 'en') as VoiceLang)
+    })
+  }
+
+  function narrateSection(index: number) {
+    if (!data) return 'The lesson is still loading.'
+    const sectionIndex = Math.max(-1, Math.min(index, data.lesson.body.sections.length - 1))
+    sectionRef.current = sectionIndex
+    const text = sectionIndex < 0
+      ? `${data.title}. Overview. ${data.lesson.body.summary}. ${data.lesson.body.learning_objectives.map((o: string) => o).join('. ')}`
+      : `${blockHeading(data.lesson.body.sections[sectionIndex])}. ${textForBlock(data.lesson.body.sections[sectionIndex])}`
+    saveLessonPosition(data.id, sectionIndex)
+    return text
+  }
   usePageCommands({
     next_topic: () => { if (!data?.next_topic) return 'This is the last topic in the chapter.'; navigate(`/topics/${data.next_topic.id}`); return `Opening ${data.next_topic.title}.` },
     previous_topic: () => { if (!data?.previous_topic) return 'This is the first topic in the chapter.'; navigate(`/topics/${data.previous_topic.id}`); return `Opening ${data.previous_topic.title}.` },
-    repeat: () => (data ? `${data.title}. ${data.lesson.body.summary}` : ''),
+    start_lesson: () => narrateSection(-1),
+    resume_lesson: () => narrateSection(sectionRef.current),
+    next_section: () => {
+      if (!data) return 'The lesson is still loading.'
+      const next = Math.min(sectionRef.current + 1, data.lesson.body.sections.length - 1)
+      return next === sectionRef.current ? 'This is the last section.' : narrateSection(next)
+    },
+    previous_section: () => {
+      if (!data) return 'The lesson is still loading.'
+      const previous = Math.max(sectionRef.current - 1, -1)
+      return previous === sectionRef.current ? 'This is the beginning of the lesson.' : narrateSection(previous)
+    },
+    repeat: () => narrateSection(sectionRef.current),
+    help: () => say('lesson_help', (user?.voice_response_language ?? 'en') as VoiceLang),
   })
 
-  useEffect(() => setStatus(data?.lesson_status ?? null), [data])
+  useEffect(() => {
+    setStatus(data?.lesson_status ?? null)
+    if (!data) return
+    sectionRef.current = Math.max(-1, Math.min(data.lesson_section ?? -1, data.lesson.body.sections.length - 1))
+  }, [data])
   useEffect(() => {
     if (data?.language_fallback) announce(`A reviewed ${LANG_NAME[data.requested_language]} version of this lesson is not available yet. Showing English.`)
   }, [data, announce])
@@ -37,8 +101,10 @@ export default function TopicPage() {
     setLang(next)
     try {
       setUser(await api.patch<User>('/api/auth/me', { content_language: next }))
-    } catch {
-      /* preference save is non-critical */
+    } catch (e) {
+      const message = e instanceof ApiError ? e.message : 'Could not save your lesson language preference.'
+      announce(message, 'assertive')
+      speak(message, (user?.voice_response_language ?? 'en') as VoiceLang)
     }
   }
 
@@ -93,7 +159,7 @@ export default function TopicPage() {
         </ul>
       </nav>
 
-      <div className="grid gap-10 lg:grid-cols-[15rem_minmax(0,1fr)]">
+      <div className={`subject-${data.subject_slug} grid gap-10 lg:grid-cols-[15rem_minmax(0,1fr)]`}>
         <aside className="lg:sticky lg:top-6 lg:self-start space-y-5">
           <fieldset className="card-soft p-4">
             <legend className="eyebrow px-1">Lesson language</legend>
@@ -132,7 +198,7 @@ export default function TopicPage() {
           )}
 
           <article lang={data.lesson.language} aria-label={`Lesson: ${data.title}`}>
-            <section aria-labelledby="overview-heading" className="mb-8 card p-5 sm:p-7" data-reveal>
+            <section aria-labelledby="overview-heading" className="mb-8 atlas-panel p-5 sm:p-7" data-reveal>
               <h2 id="overview-heading" tabIndex={-1} className="h2 scroll-mt-6">Overview</h2>
               <p className="mb-4 text-lg">{body.summary}</p>
               <h3 className="h3">What you will learn</h3>

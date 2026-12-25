@@ -1,5 +1,6 @@
 import math
 import re
+import unicodedata
 
 from app.models import Question, QuestionType
 
@@ -21,11 +22,23 @@ def parse_number(raw: str) -> float | None:
     return v if math.isfinite(v) else None
 
 
+def normalize_short_answer(raw: str) -> str:
+    normalized = unicodedata.normalize("NFKC", raw).casefold()
+    words = "".join(" " if unicodedata.category(char).startswith("P") else char for char in normalized)
+    return " ".join(words.split())
+
+
 def grade(q: Question, response: str | None) -> bool:
     if response is None or not str(response).strip():
         return False
     if q.qtype == QuestionType.mcq:
         return str(response).strip().lower() == (q.correct_option or "").lower()
+    if q.qtype == QuestionType.short_answer:
+        candidate = normalize_short_answer(str(response))
+        return bool(candidate) and any(
+            candidate == normalize_short_answer(answer)
+            for answer in (q.accepted_answers or [])
+        )
     value = parse_number(str(response))
     if value is None or q.numeric_answer is None:
         return False
@@ -36,6 +49,8 @@ def correct_answer_text(q: Question) -> str:
     if q.qtype == QuestionType.mcq:
         opt = next((o for o in (q.options or []) if o["id"] == q.correct_option), None)
         return opt["text"] if opt else ""
+    if q.qtype == QuestionType.short_answer:
+        return (q.accepted_answers or [""])[0]
     n = q.numeric_answer
     shown = f"{n:g}" if n is not None else ""
     return f"{shown} {q.unit}".strip()

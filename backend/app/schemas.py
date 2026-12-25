@@ -1,7 +1,8 @@
 from datetime import datetime
 from typing import Literal
+from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 ContentLang = Literal["en", "hi"]
 ExplanationLang = Literal["en", "hi", "hinglish"]
@@ -134,6 +135,7 @@ class TopicDetail(BaseModel):
     available_languages: list[str]
     lesson: LessonOut
     lesson_status: str | None
+    lesson_section: int = -1
     previous_topic: TopicNav | None
     next_topic: TopicNav | None
     practice_count: int = 0
@@ -163,7 +165,7 @@ class QuestionOut(BaseModel):
 
     id: int
     order: int
-    qtype: str
+    qtype: Literal["mcq", "numeric", "short_answer"]
     prompt: str
     options: list[QuestionOption] | None
     unit: str | None
@@ -209,6 +211,36 @@ class AssessmentSet(BaseModel):
 
 class AssessmentIn(BaseModel):
     answers: dict[int, str] = Field(default_factory=dict)
+
+    @field_validator("answers")
+    @classmethod
+    def answer_text_is_bounded(cls, answers: dict[int, str]) -> dict[int, str]:
+        if any(len(answer) > 100 for answer in answers.values()):
+            raise ValueError("Answers must be 100 characters or fewer.")
+        return answers
+
+
+class AssessmentDraftIn(AssessmentIn):
+    expected_version: int | None = None
+
+
+class LessonPositionIn(BaseModel):
+    section_index: int = Field(ge=-1)
+
+
+class LessonPositionOut(BaseModel):
+    topic_id: int
+    section_index: int
+
+
+class AssessmentSubmissionIn(AssessmentIn):
+    submission_key: UUID | None = None
+
+
+class AssessmentDraftOut(BaseModel):
+    topic_id: int
+    answers: dict[int, str]
+    version: int | None = None
 
 
 class AnswerReview(CheckOut):

@@ -4,7 +4,11 @@ export type VoiceLang = 'en' | 'hi' | 'hinglish'
 type Key =
   | 'opening' | 'not_understood' | 'topic_not_found' | 'not_here' | 'help' | 'listening' | 'no_mic' | 'mic_error'
   | 'mic_denied' | 'mic_missing' | 'mic_network' | 'confirm_submit' | 'cancelled' | 'nothing_to_confirm' | 'ambiguous_topic'
-  | 'stopped' | 'paused' | 'resumed' | 'nothing_to_repeat'
+  | 'stopped' | 'paused' | 'resumed' | 'nothing_to_repeat' | 'auth_help' | 'permission_notice'
+  | 'question_captured' | 'question_submitting' | 'field_focused'
+  | 'confirm_signin' | 'confirm_register'
+  | 'answer_heard' | 'answer_entered' | 'answer_discarded' | 'answer_no_active'
+  | 'answer_nothing_pending' | 'answer_question_missing' | 'answer_help' | 'lesson_help' | 'teacher_help'
 
 const M: Record<Key, Record<VoiceLang, (x?: string) => string>> = {
   opening: { en: (x) => `Opening ${x}.`, hi: (x) => `${x} खोल रहे हैं।`, hinglish: (x) => `${x} khol rahe hain.` },
@@ -24,9 +28,34 @@ const M: Record<Key, Record<VoiceLang, (x?: string) => string>> = {
     hinglish: (x) => `${x} is page par available nahi hai.`,
   },
   help: {
-    en: () => 'You can say: open physics, open acceleration, start practice, start assessment, next question, previous question, check answer, repeat, submit, next topic, ask the teacher, dashboard, or go back.',
-    hi: () => 'आप बोल सकते हैं: भौतिकी खोलो, अभ्यास शुरू करो, टेस्ट शुरू करो, अगला प्रश्न, पिछला प्रश्न, जाँचो, दोबारा, जमा करो, अगला टॉपिक, डैशबोर्ड, या वापस।',
-    hinglish: () => 'Aap bol sakte hain: physics kholo, acceleration kholo, practice shuru karo, test shuru karo, agla sawal, pichla sawal, check karo, dobara bolo, submit karo, agla topic, teacher se poocho, dashboard, ya wapas jao.',
+    en: () => 'You can say: open a subject or topic, start or resume the lesson, next or previous section, start practice or assessment, next or previous question, choose option A, my answer is, confirm answer, correct answer is, cancel answer, check answer, repeat, submit, ask the teacher, dashboard, go back, or help.',
+    hi: () => 'आप बोल सकते हैं: विषय या टॉपिक खोलो, पाठ पढ़ो या पाठ जारी रखो, अगला या पिछला अनुभाग, अभ्यास या टेस्ट शुरू करो, अगला या पिछला प्रश्न, विकल्प ए चुनो, मेरा जवाब है, जवाब पक्का, जवाब बदलो, जवाब रद्द, जाँचो, दोबारा, जमा करो, शिक्षक से पूछो, डैशबोर्ड, वापस, या मदद।',
+    hinglish: () => 'Aap bol sakte hain: subject ya topic kholo, lesson start ya resume karo, next ya previous section, practice ya assessment start karo, next ya previous question, option A choose karo, my answer is, confirm answer, correct answer is, cancel answer, check answer, repeat, submit, teacher se poocho, dashboard, go back, ya help.',
+  },
+  auth_help: {
+    en: () => 'You can say focus name, focus email, focus password, focus class, create account, sign in, or help. For your security, enter passwords with your screen reader, keyboard, or password manager. Never speak a password.',
+    hi: () => 'आप नाम पर जाएँ, ईमेल पर जाएँ, पासवर्ड पर जाएँ, कक्षा पर जाएँ, खाता बनाएँ, साइन इन, या मदद बोल सकते हैं। सुरक्षा के लिए पासवर्ड स्क्रीन रीडर, कीबोर्ड या पासवर्ड मैनेजर से भरें। पासवर्ड बोलकर न बताएं।',
+    hinglish: () => 'Aap focus name, focus email, focus password, focus class, create account, sign in, ya help bol sakte hain. Security ke liye password screen reader, keyboard ya password manager se bhariye. Password kabhi bolkar na batayein.',
+  },
+  permission_notice: {
+    en: () => 'Voice recognition needs microphone permission from your browser. The browser may send audio to its speech service. Never speak your password.',
+    hi: () => 'आवाज़ पहचान के लिए ब्राउज़र को माइक्रोफ़ोन की अनुमति चाहिए। ब्राउज़र ऑडियो को अपनी आवाज़ सेवा पर भेज सकता है। पासवर्ड कभी बोलकर न बताएं।',
+    hinglish: () => 'Voice recognition ke liye browser microphone permission maangega. Browser audio apni speech service ko bhej sakta hai. Password kabhi bolkar na batayein.',
+  },
+  question_captured: {
+    en: () => 'Question entered. Say send question to ask the AI Teacher.',
+    hi: () => 'सवाल दर्ज हो गया। AI Teacher से पूछने के लिए सवाल भेजो बोलिए।',
+    hinglish: () => 'Question enter ho gaya. AI Teacher se poochne ke liye send question boliye.',
+  },
+  question_submitting: {
+    en: () => 'Sending your question to the AI Teacher.',
+    hi: () => 'आपका सवाल AI Teacher को भेज रहे हैं।',
+    hinglish: () => 'Aapka question AI Teacher ko bhej rahe hain.',
+  },
+  field_focused: {
+    en: (x) => `${x} field focused.`,
+    hi: (x) => `${x} फ़ील्ड पर फ़ोकस किया।`,
+    hinglish: (x) => `${x} field par focus kiya.`,
   },
   listening: { en: () => 'Listening.', hi: () => 'सुन रहे हैं।', hinglish: () => 'Sun rahe hain.' },
   no_mic: {
@@ -58,6 +87,61 @@ const M: Record<Key, Record<VoiceLang, (x?: string) => string>> = {
     en: () => 'Do you want to submit the assessment now? Say yes to submit, or no to cancel.',
     hi: () => 'क्या आप अभी टेस्ट जमा करना चाहते हैं? जमा करने के लिए हाँ बोलिए, या रद्द करने के लिए नहीं।',
     hinglish: () => 'Kya aap abhi assessment submit karna chahte hain? Submit ke liye haan boliye, ya cancel ke liye nahi.',
+  },
+  confirm_signin: {
+    en: () => 'Do you want to sign in now? Say yes to continue, or no to cancel.',
+    hi: () => 'क्या आप अभी साइन इन करना चाहते हैं? आगे बढ़ने के लिए हाँ, या रद्द करने के लिए नहीं बोलिए।',
+    hinglish: () => 'Kya aap abhi sign in karna chahte hain? Aage badhne ke liye haan boliye, ya cancel ke liye nahi.',
+  },
+  confirm_register: {
+    en: () => 'Do you want to create this account now? Say yes to continue, or no to cancel.',
+    hi: () => 'क्या आप अभी यह खाता बनाना चाहते हैं? आगे बढ़ने के लिए हाँ, या रद्द करने के लिए नहीं बोलिए।',
+    hinglish: () => 'Kya aap abhi account banana chahte hain? Aage badhne ke liye haan boliye, ya cancel ke liye nahi.',
+  },
+  answer_heard: {
+    en: (x) => `I heard ${x}. Say confirm answer to enter it, say correct answer is followed by your correction, or cancel answer.`,
+    hi: (x) => `मैंने ${x} सुना। जवाब दर्ज करने के लिए जवाब पक्का बोलें, सुधार के लिए जवाब बदलो के बाद सही जवाब बोलें, या जवाब रद्द बोलें।`,
+    hinglish: (x) => `Maine ${x} suna. Enter karne ke liye confirm answer boliye, correction ke liye jawab badlo ke baad sahi jawab boliye, ya jawab cancel boliye.`,
+  },
+  answer_entered: {
+    en: (x) => `Entered ${x}.`,
+    hi: (x) => `${x} दर्ज किया।`,
+    hinglish: (x) => `${x} enter kiya.`,
+  },
+  answer_discarded: {
+    en: (x) => `Discarded the dictated answer for question ${x}.`,
+    hi: (x) => `प्रश्न ${x} का बोला हुआ जवाब हटा दिया।`,
+    hinglish: (x) => `Question ${x} ka bola hua jawab hata diya.`,
+  },
+  answer_no_active: {
+    en: () => 'There is no active question to answer.',
+    hi: () => 'जवाब देने के लिए कोई सक्रिय प्रश्न नहीं है।',
+    hinglish: () => 'Jawab dene ke liye koi active question nahi hai.',
+  },
+  answer_nothing_pending: {
+    en: () => 'There is no dictated answer waiting for confirmation.',
+    hi: () => 'पुष्टि के लिए कोई बोला हुआ जवाब बाकी नहीं है।',
+    hinglish: () => 'Confirm karne ke liye koi bola hua jawab pending nahi hai.',
+  },
+  answer_question_missing: {
+    en: () => 'That question is no longer available. Dictate the answer again.',
+    hi: () => 'वह प्रश्न अब उपलब्ध नहीं है। जवाब फिर से बोलें।',
+    hinglish: () => 'Woh question ab available nahi hai. Jawab phir se boliye.',
+  },
+  answer_help: {
+    en: () => 'Say next question, my answer is followed by your answer, then confirm answer. To change it, say correct answer is followed by the correction; say cancel answer to discard it. You can type your answer instead.',
+    hi: () => 'अगले प्रश्न के लिए अगला प्रश्न बोलें। जवाब बोलने के लिए मेरा जवाब है के बाद जवाब बोलें, फिर जवाब पक्का बोलें। सुधार के लिए जवाब बदलो के बाद सही जवाब बोलें, या हटाने के लिए जवाब रद्द बोलें। जवाब टाइप भी कर सकते हैं।',
+    hinglish: () => 'Agla question boliye. Jawab ke liye mera jawab hai ke baad jawab boliye, phir confirm answer boliye. Badalne ke liye jawab badlo ke baad sahi jawab boliye, ya discard ke liye jawab cancel boliye. Type bhi kar sakte hain.',
+  },
+  lesson_help: {
+    en: () => 'Say start lesson for the overview, next section or previous section to move, resume lesson to continue from the saved place, repeat to hear the current section, and stop, pause, or resume to control speech.',
+    hi: () => 'सारांश सुनने के लिए पाठ पढ़ो बोलें। आगे या पीछे जाने के लिए अगला अनुभाग या पिछला अनुभाग बोलें। सहेजी जगह से सुनने के लिए पाठ जारी रखो, वर्तमान भाग के लिए दोबारा, आवाज़ रोकने के लिए बंद करो, अस्थायी रूप से रोकने के लिए रुको, और आगे चलाने के लिए जारी रखो बोलें।',
+    hinglish: () => 'Overview ke liye lesson start boliye. Aage ya peeche jane ke liye next section ya previous section. Saved jagah se resume lesson, current section ke liye repeat, aur speech control ke liye stop, pause ya resume boliye.',
+  },
+  teacher_help: {
+    en: () => 'Say my question is followed by your question, then send question. The AI Teacher response is spoken when browser speech synthesis is available. You can also type the question and use Ask.',
+    hi: () => 'सवाल बोलने के लिए मेरा सवाल है के बाद अपना सवाल बोलें, फिर सवाल भेजो बोलें। ब्राउज़र की आवाज़ सुविधा उपलब्ध होने पर AI Teacher का जवाब सुनाया जाएगा। आप सवाल टाइप करके पूछें भी चुन सकते हैं।',
+    hinglish: () => 'Question ke liye mera sawal hai ke baad apna sawal boliye, phir send question boliye. Browser speech synthesis available ho to AI Teacher ka jawab bola jayega. Type karke Ask bhi kar sakte hain.',
   },
   cancelled: { en: () => 'Cancelled. Nothing was submitted.', hi: () => 'रद्द किया। कुछ भी जमा नहीं हुआ।', hinglish: () => 'Cancel kar diya. Kuch submit nahi hua.' },
   nothing_to_confirm: {

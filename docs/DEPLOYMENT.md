@@ -37,6 +37,10 @@ verifies it with `pg_restore --list`, and deletes dumps older than `KEEP_DAYS` (
 Restoring with `--clean` overwrites the target database; do it only with approval.
 Tested locally on 23 Dec 2026: backup created and restored into a scratch database (88 questions, 34 users), then the scratch database was dropped.
 
+## Recovering an existing local database connection
+
+If PostgreSQL is running but authentication fails, do not recreate or reset the database. First confirm the intended host, port, and database name without displaying or copying the password. Check the authorized local secret store or environment configuration for the current credential; if it is unavailable, ask the database owner or administrator to restore access using the approved credential-management process. After access is restored, verify the target with a read-only query such as `SELECT current_database(), current_user` before running application commands. Do not run migrations, seeding, tests, role changes, or data-directory repair until the target is confirmed and a current backup exists. Never use destructive reset/reinitialization procedures to solve an authentication failure.
+
 ## Not done
 - No production deployment has been made from this guide yet. Hosting and a managed PostgreSQL need the owner's account and approval.
 
