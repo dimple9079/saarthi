@@ -3,12 +3,14 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { useAnnounce } from '../a11y'
 import { api, ApiError } from '../api'
 import { useAuth } from '../auth'
+import type { ProgressSummary } from '../types'
 import { matchTopics, parseCommand, type Intent } from './intents'
 import { say, SPEECH_LANG, type VoiceLang } from './messages'
 
 export type PageAction =
   | 'next_question' | 'previous_question' | 'repeat' | 'check_answer' | 'submit' | 'next_topic' | 'previous_topic'
   | 'select_option' | 'dictate_answer' | 'confirm_answer' | 'correct_answer' | 'cancel_answer'
+  | 'edit_answer'
   | 'dictate_question' | 'send_question' | 'start_lesson'
   | 'next_section' | 'previous_section' | 'resume_lesson' | 'focus_email' | 'focus_password' | 'focus_name' | 'focus_class'
   | 'set_language' | 'help' | 'confirmation_prompt'
@@ -57,7 +59,7 @@ const ACTION_LABEL: Record<PageAction, string> = {
   correct_answer: 'Correct answer', cancel_answer: 'Cancel answer', start_lesson: 'Start lesson', resume_lesson: 'Resume lesson',
   dictate_question: 'Question', send_question: 'Send question', next_section: 'Next section', previous_section: 'Previous section',
   focus_email: 'Email', focus_password: 'Password', focus_name: 'Name', focus_class: 'Class', help: 'Help',
-  set_language: 'Change language setting', confirmation_prompt: 'Confirmation',
+  set_language: 'Change language setting', confirmation_prompt: 'Confirmation', edit_answer: 'Edit answer',
 }
 
 interface RecognitionResult {
@@ -90,6 +92,8 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const location = useLocation()
   const announce = useAnnounce()
   const { user } = useAuth()
+  const voiceCommandLanguage = (user?.voice_command_language ?? 'en') as VoiceLang
+  const voiceResponseLanguage = (user?.voice_response_language ?? 'en') as VoiceLang
   const handlers = useRef<Handlers>({})
   const topics = useRef<AvailableTopic[] | null>(null)
   const pathRef = useRef(location.pathname)
@@ -133,7 +137,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     const w = window as SpeechWindow
     const RecognitionCtor = w.SpeechRecognition ?? w.webkitSpeechRecognition
     if (!RecognitionCtor) {
-      announce(say('no_mic', (user?.voice_response_language ?? 'en') as VoiceLang), 'assertive')
+      announce(say('no_mic', voiceResponseLanguage), 'assertive')
       return
     }
     intendedListening.current = true
@@ -141,7 +145,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     retryRef.current = 0
     lastVoiceCommand.current = null
     setListening(true)
-    announce(say('listening', (user?.voice_response_language ?? 'en') as VoiceLang))
+    announce(say('listening', voiceResponseLanguage))
 
     const create = () => {
       if (!intendedListening.current || generation !== generationRef.current) return
@@ -150,10 +154,10 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
         r = new RecognitionCtor()
       } catch {
         stopListening()
-        announce(say('mic_error', (user?.voice_response_language ?? 'en') as VoiceLang), 'assertive')
+        announce(say('mic_error', voiceResponseLanguage), 'assertive')
         return
       }
-      r.lang = SPEECH_LANG[(user?.voice_command_language ?? 'en') as VoiceLang]
+      r.lang = SPEECH_LANG[voiceCommandLanguage]
       r.continuous = true
       r.interimResults = false
       r.maxAlternatives = 1
@@ -179,7 +183,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       }
       r.onerror = (event) => {
         if (!intendedListening.current || generation !== generationRef.current) return
-        const lang = (user?.voice_response_language ?? 'en') as VoiceLang
+        const lang = voiceResponseLanguage
         const fatal = ['not-allowed', 'service-not-allowed', 'audio-capture', 'language-not-supported', 'bad-grammar'].includes(event.error)
         const key = event.error === 'not-allowed' || event.error === 'service-not-allowed' ? 'mic_denied'
           : event.error === 'audio-capture' ? 'mic_missing'
@@ -197,7 +201,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
         if (!intendedListening.current) { setListening(false); return }
         if (retryRef.current >= 5) {
           stopListening()
-          announce(say('mic_error', (user?.voice_response_language ?? 'en') as VoiceLang), 'assertive')
+          announce(say('mic_error', voiceResponseLanguage), 'assertive')
           return
         }
         const delay = Math.min(500 * 2 ** retryRef.current, 8_000)
@@ -214,12 +218,23 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
         if (error instanceof DOMException && error.name === 'InvalidStateError') r.onend?.()
         else {
           stopListening()
-          announce(say('mic_error', (user?.voice_response_language ?? 'en') as VoiceLang), 'assertive')
+          announce(say('mic_error', voiceResponseLanguage), 'assertive')
         }
       }
     }
     create()
-  }, [announce, stopListening, user])
+  }, [announce, stopListening, voiceCommandLanguage, voiceResponseLanguage])
+
+  useEffect(() => {
+    function onVoiceShortcut(event: KeyboardEvent) {
+      if (!event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey || event.key.toLowerCase() !== 'v') return
+      event.preventDefault()
+      if (intendedListening.current) stopListening()
+      else startListening()
+    }
+    window.addEventListener('keydown', onVoiceShortcut)
+    return () => window.removeEventListener('keydown', onVoiceShortcut)
+  }, [startListening, stopListening])
 
   const run = useCallback(async (text: string, viaSpeech = false) => {
     const lang = (user?.voice_response_language ?? 'en') as VoiceLang
@@ -246,6 +261,42 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       case 'resume_speaking': if (synth?.paused) { synth.resume(); return '' } reply = say('nothing_to_repeat', lang); break
       case 'dashboard': go('/', 'dashboard'); break
       case 'settings': go('/settings', 'settings'); break
+      case 'progress': {
+        try {
+          const progress = await api.get<ProgressSummary>('/api/progress')
+          reply = lang === 'hi'
+            ? `आपने ${progress.available_topics} में से ${progress.topics_completed} विषय पूरे किए हैं। ${progress.topics_started} विषय शुरू किए हैं।`
+            : lang === 'mr'
+              ? `तुम्ही ${progress.available_topics} पैकी ${progress.topics_completed} धडे पूर्ण केले आहेत आणि ${progress.topics_started} धडे सुरू केले आहेत.`
+              : lang === 'hinglish'
+              ? `Aapne ${progress.available_topics} mein se ${progress.topics_completed} topics complete kiye hain. ${progress.topics_started} topics shuru kiye hain.`
+              : `You have completed ${progress.topics_completed} of ${progress.available_topics} available topics and started ${progress.topics_started}.`
+          if (progress.recent[0]) {
+            const recent = progress.recent[0]
+            reply += lang === 'hi' ? ` हाल का विषय: ${recent.topic_title}।`
+              : lang === 'mr' ? ` अलीकडचा धडा: ${recent.topic_title}.`
+              : lang === 'hinglish' ? ` Aakhri topic: ${recent.topic_title}.`
+                : ` Your most recent topic is ${recent.topic_title}.`
+          }
+        } catch (e) {
+          reply = e instanceof ApiError ? e.message : 'Could not load your progress. Check your connection and try again.'
+        }
+        break
+      }
+      case 'explain_simple': {
+        if (!topicId) {
+          reply = lang === 'hi' ? 'पहले कोई पाठ खोलिए, फिर सरल भाषा में समझाने के लिए कहिए।'
+            : lang === 'hinglish' ? 'Pehle koi lesson kholiye, phir simple explanation maangiye.'
+              : 'Open a lesson first, then ask for a simple explanation.'
+          break
+        }
+        const query = new URLSearchParams({ voice_explain: '1', language: intent.language, request: String(Date.now()) })
+        navigate(`/topics/${topicId}/ask?${query.toString()}`)
+        reply = intent.language === 'hi'
+          ? 'इस पाठ को सरल हिंदी में समझाने के लिए AI Teacher से पूछ रही हूँ।'
+          : 'Asking the AI Teacher to explain this lesson simply.'
+        break
+      }
       case 'set_language': {
         const h = handlers.current.set_language
         reply = h ? (h(`${intent.field}:${intent.value}`) || '') : say('not_here', lang, ACTION_LABEL.set_language)
@@ -326,6 +377,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       case 'confirm_answer':
       case 'correct_answer':
       case 'cancel_answer':
+      case 'edit_answer':
       case 'dictate_question':
       case 'send_question':
       case 'start_lesson':
@@ -342,7 +394,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
           const detail = intent.type === 'select_option' ? { option: intent.option } : { answer: intent.answer }
           window.dispatchEvent(new CustomEvent('saarthi:voice-answer', { detail }))
           reply = intent.type === 'select_option' ? `Selected option ${intent.option}.` : 'Answer entered.'
-        } else if (intent.type === 'send_question') reply = say('not_here', lang, ACTION_LABEL.send_question)
+        }         else if (intent.type === 'send_question') reply = say('not_here', lang, ACTION_LABEL.send_question)
         else if (intent.type === 'dictate_question') reply = say('not_here', lang, ACTION_LABEL.dictate_question)
         else reply = say('not_here', lang, ACTION_LABEL[intent.type])
         break

@@ -29,10 +29,10 @@ export default function CommandBar() {
         aria-describedby="command-hint" placeholder="open physics · next question · help"
         className="field !min-h-[2.6rem] !rounded-full flex-1 min-w-[12rem]" />
       <span id="command-hint" className="sr-only">Type a command such as open physics, start practice, next question, or help. Hindi and Hinglish also work. Submitting an assessment asks you to confirm with yes.</span>
-      {recognitionSupported && <span id="command-voice-hint" className="sr-only">The microphone starts only after you press Speak a command. Browser speech recognition may send audio to the browser provider. Never speak a password.</span>}
+      {recognitionSupported && <span id="command-voice-hint" className="sr-only">Press Alt plus Shift plus V to start or stop voice commands from the keyboard, or use the Speak a command button. Browser speech recognition may send audio to the browser provider. Never speak a password.</span>}
       <button type="submit" className="btn btn-outline btn-sm">Run</button>
       {recognitionSupported && (
-        <button type="button" onClick={listen} aria-describedby="command-voice-hint" aria-pressed={listening} className={`btn btn-primary btn-sm ${listening ? 'listening' : ''}`}>
+        <button type="button" onClick={listen} aria-describedby="command-voice-hint" aria-keyshortcuts="Alt+Shift+V" aria-pressed={listening} className={`btn btn-primary btn-sm ${listening ? 'listening' : ''}`}>
           <Mic />
           {listening ? 'Stop listening' : 'Speak a command'}
         </button>

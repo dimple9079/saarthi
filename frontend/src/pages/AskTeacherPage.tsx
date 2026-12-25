@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { PageHeading, useAnnounce } from '../lib/a11y'
 import { api, ApiError } from '../lib/api'
 import { useAuth } from '../lib/auth'
@@ -17,13 +17,16 @@ const LANGS = [
 
 export default function AskTeacherPage() {
   const { topicId } = useParams()
+  const [searchParams] = useSearchParams()
   const { user, setUser } = useAuth()
   const announce = useAnnounce()
   // Topic title for context; the practice endpoint is light and never reveals answers.
   const topic = useApi<PracticeSet>(topicId ? `/api/topics/${topicId}/practice` : null)
   const status = useApi<{ configured: boolean }>('/api/ai-teacher/status')
-  const [question, setQuestion] = useState('')
-  const [lang, setLang] = useState<string>(user?.explanation_language ?? 'en')
+  const voiceExplainRequest = searchParams.get('voice_explain') === '1' ? searchParams.get('request') : null
+  const voiceExplainLanguage = searchParams.get('language') === 'hi' ? 'hi' : 'en'
+  const [question, setQuestion] = useState(voiceExplainRequest ? 'Explain this topic simply.' : '')
+  const [lang, setLang] = useState<string>(voiceExplainRequest ? voiceExplainLanguage : user?.explanation_language ?? 'en')
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<AskResult | null>(null)
   const [asked, setAsked] = useState('')
@@ -31,8 +34,19 @@ export default function AskTeacherPage() {
   const resultRef = useRef<HTMLHeadingElement>(null)
   const formRef = useRef<HTMLFormElement>(null)
   const answerByVoice = useRef(false)
+  const autoAskedVoiceRequest = useRef<string | null>(null)
 
   useEffect(() => { if (result) resultRef.current?.focus() }, [result])
+  useEffect(() => {
+    if (!voiceExplainRequest || autoAskedVoiceRequest.current === voiceExplainRequest) return
+    autoAskedVoiceRequest.current = voiceExplainRequest
+    answerByVoice.current = true
+    setLang(voiceExplainLanguage)
+    setQuestion('Explain this topic simply.')
+    window.setTimeout(() => {
+      if (autoAskedVoiceRequest.current === voiceExplainRequest) formRef.current?.requestSubmit()
+    }, 0)
+  }, [voiceExplainLanguage, voiceExplainRequest])
   usePageCommands({
     repeat: () => (!result ? 'There is no answer yet.' : result.outcome === 'answered' ? result.answer ?? '' : `${result.message} ${result.lesson_passages.map((p) => p.text).join(' ')}`),
     dictate_question: (spoken) => {

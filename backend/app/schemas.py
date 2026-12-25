@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 ContentLang = Literal["en", "hi"]
 ExplanationLang = Literal["en", "hi", "hinglish"]
+VoiceLang = Literal["en", "hi", "hinglish", "mr"]
 
 
 class LoginIn(BaseModel):
@@ -23,8 +24,8 @@ class RegisterIn(BaseModel):
 class PreferencesIn(BaseModel):
     content_language: ContentLang | None = None
     explanation_language: ExplanationLang | None = None
-    voice_command_language: ExplanationLang | None = None
-    voice_response_language: ExplanationLang | None = None
+    voice_command_language: VoiceLang | None = None
+    voice_response_language: VoiceLang | None = None
     class_level: Literal[11, 12] | None = None
 
 

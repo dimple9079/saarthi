@@ -46,6 +46,15 @@ export default function PracticePage() {
     confirm_answer: voiceAnswers.confirm,
     correct_answer: (answer) => voiceAnswers.correct(answer ?? ''),
     cancel_answer: voiceAnswers.cancel,
+    edit_answer: () => {
+      const index = cursor.currentIndex()
+      const question = data?.questions[index]
+      if (!question) return 'There is no active question to edit.'
+      if (voiceAnswers.pending) voiceAnswers.cancel()
+      if (question.qtype === 'mcq') document.getElementsByName(`practice-q${question.id}`)[0]?.focus()
+      else document.getElementById(`practice-q${question.id}-input`)?.focus()
+      return `Question ${index + 1}: answer field focused.`
+    },
     check_answer: () => {
       if (voiceAnswers.pending) return 'Confirm or cancel the dictated answer before checking this question.'
       const index = cursor.currentIndex()

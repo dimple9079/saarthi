@@ -14,7 +14,9 @@ export function useAnswerConfirmation(questions: Question[], language: VoiceLang
     setPending(resolution.candidate)
     const target = language === 'hi'
       ? `${resolution.candidate.spoken}, प्रश्न ${index + 1}`
-      : `${resolution.candidate.spoken}, question ${index + 1}`
+      : language === 'mr'
+        ? `${resolution.candidate.spoken}, प्रश्न क्रमांक ${index + 1}`
+        : `${resolution.candidate.spoken}, question ${index + 1}`
     return say('answer_heard', language, target)
   }, [language, questions])
 
@@ -31,7 +33,9 @@ export function useAnswerConfirmation(questions: Question[], language: VoiceLang
     setPending(resolution.candidate)
     const target = language === 'hi'
       ? `${resolution.candidate.spoken}, प्रश्न ${index + 1}`
-      : `${resolution.candidate.spoken}, question ${index + 1}`
+      : language === 'mr'
+        ? `${resolution.candidate.spoken}, प्रश्न क्रमांक ${index + 1}`
+        : `${resolution.candidate.spoken}, question ${index + 1}`
     return say('answer_heard', language, target)
   }, [language, pending, questions])
 
@@ -41,7 +45,9 @@ export function useAnswerConfirmation(questions: Question[], language: VoiceLang
     setPending(null)
     const target = language === 'hi'
       ? `${pending.spoken}, प्रश्न ${pending.questionNumber}`
-      : `${pending.spoken}, question ${pending.questionNumber}`
+      : language === 'mr'
+        ? `${pending.spoken}, प्रश्न क्रमांक ${pending.questionNumber}`
+        : `${pending.spoken}, question ${pending.questionNumber}`
     return say('answer_entered', language, target)
   }, [language, pending])
 

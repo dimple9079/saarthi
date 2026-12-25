@@ -12,11 +12,12 @@ const THREE = [
   { v: 'hi', label: 'Hindi' },
   { v: 'hinglish', label: 'Hinglish (Hindi in English letters)' },
 ]
+const VOICE_LANGUAGES = [...THREE, { v: 'mr', label: 'Marathi' }]
 const SETTINGS: { field: Field; label: string; hint: string; options: { v: string; label: string }[] }[] = [
   { field: 'content_language', label: 'Lesson language', hint: 'Language of the approved lessons and questions. Hinglish is not offered, so lesson content and scientific terms stay accurate. If a reviewed Hindi lesson is not available, English is shown.', options: THREE.slice(0, 2) },
   { field: 'explanation_language', label: 'AI Teacher explanation language', hint: 'Language for simplified AI explanations. If an AI answer in Hindi or Hinglish is not reliable, you get the approved lesson passages instead.', options: THREE },
-  { field: 'voice_command_language', label: 'Voice command language', hint: 'The language you will speak commands in, such as "agla sawal" or "open physics".', options: THREE },
-  { field: 'voice_response_language', label: 'Voice response language', hint: 'The language SAARTHI uses to reply to commands.', options: THREE },
+  { field: 'voice_command_language', label: 'Voice command language', hint: 'The language you will speak commands in, such as "agla sawal", "open physics", or "मागील प्रश्न". Marathi recognition depends on browser speech-service support.', options: VOICE_LANGUAGES },
+  { field: 'voice_response_language', label: 'Voice response language', hint: 'The language SAARTHI uses to reply to commands. Marathi spoken output also depends on an installed browser/device voice.', options: VOICE_LANGUAGES },
 ]
 
 export default function SettingsPage() {
@@ -34,7 +35,7 @@ export default function SettingsPage() {
       void change(setting.field, option.v, setting.label, option.label)
       return `Saving ${setting.label}: ${option.label}.`
     },
-    help: () => 'You can say set lesson language to English or Hindi; set explanation language to English, Hindi, or Hinglish; or set voice command or response language to English, Hindi, or Hinglish.',
+    help: () => 'You can say set lesson language to English or Hindi; set explanation language to English, Hindi, or Hinglish; or set voice command or response language to English, Hindi, Hinglish, or Marathi.',
   })
 
   async function change(field: Field, value: string, label: string, optionLabel: string) {
@@ -75,10 +76,11 @@ export default function SettingsPage() {
         <ul className="prose-list">
           <li>Open a subject: "open physics", "biology kholo", "गणित खोलो".</li>
           <li>Open a topic: "open acceleration", "dihybrid cross kholo".</li>
-          <li>On a topic: "start practice", "test shuru karo", "teacher se poocho", "next topic".</li>
+          <li>Natural variations work for common actions: "mujhe physics padhni hai", "Motion in a Straight Line kholo", "agla topic shuru karo", and "pichhla question dobara sunao".</li>
           <li>In practice or assessment: "next question", "agla sawal", "पिछला प्रश्न", "check answer", "repeat", "submit".</li>
-          <li>To answer by voice: say "my answer is" followed by your answer. SAARTHI repeats the candidate; say "confirm answer", "correct answer is" followed by a correction, or "cancel answer". You can also type or edit the answer.</li>
-          <li>For settings, use exact commands such as "set lesson language to Hindi" or "set voice response language to English". These are fixed commands, not open-ended natural-language understanding.</li>
+          <li>On a topic, say "is concept ko simple Hindi mein samjhao" to ask the AI Teacher about that topic. Say "meri progress batao" from any page to hear your saved progress.</li>
+          <li>To answer by voice: say "my answer is" followed by your answer. SAARTHI repeats the candidate; say "confirm answer", "correct answer is" followed by a correction, "mera answer galat ho gaya change karo" to edit it, or "cancel answer". You can also type or edit the answer.</li>
+          <li>For settings, use commands such as "set lesson language to Hindi" or "set voice response language to Marathi". These use a deterministic parser, not open-ended natural-language understanding.</li>
           <li>Submitting an assessment by command asks first: answer "yes", "haan" or "हाँ" to submit, or "no", "nahi" or "नहीं" to cancel.</li>
           <li>Speech: "stop" or "bas" stops speaking, "pause" or "ruko" pauses, "resume" or "jari rakho" continues, "repeat" or "dobara" repeats the last reply.</li>
           <li>Anywhere: "dashboard", "wapas jao", "help".</li>
@@ -87,11 +89,11 @@ export default function SettingsPage() {
       <section aria-labelledby="voice-privacy-heading" className="mt-6 card-soft p-5 sm:p-7">
         <h2 id="voice-privacy-heading" className="h2">Voice and privacy</h2>
         <ul className="prose-list">
-          <li>Speech recognition in this browser: {speechRecognitionAvailable() ? 'available' : 'not available. Use the typed Command box; every command also works by typing.'}</li>
+          <li>Speech recognition in this browser: {speechRecognitionAvailable() ? 'available; individual languages depend on the browser speech service' : 'not available. Use the typed Command box; every command also works by typing.'}</li>
           <li>Spoken replies in this browser: {typeof window !== 'undefined' && 'speechSynthesis' in window ? 'available' : 'not available. Replies are announced to your screen reader instead.'}</li>
           <li>"Speak a command" uses your browser's own speech recognition. In Google Chrome and Microsoft Edge, your voice recording is sent to Google or Microsoft to be converted to text. SAARTHI does not record or store audio; it only receives the recognised text, which is processed in your browser and is not saved.</li>
           <li>Typed commands never leave your browser. Spoken replies use the voices installed on your device.</li>
-          <li>The microphone is used only while "Stop listening" is shown, after you press "Speak a command". If permission was refused, allow the microphone for this site in your browser settings.</li>
+          <li>The microphone is used only while "Stop listening" is shown, after you press "Speak a command" or use Alt+Shift+V. A browser requires a user action to start microphone capture; allow the microphone for this site if permission was refused.</li>
         </ul>
       </section>
       <section aria-labelledby="help-heading" className="mt-6 atlas-panel p-5 sm:p-7">

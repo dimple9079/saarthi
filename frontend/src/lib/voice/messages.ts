@@ -1,5 +1,6 @@
 /** Spoken/announced responses, in the user's chosen voice-response language (independent of lesson language). */
-export type VoiceLang = 'en' | 'hi' | 'hinglish'
+export type VoiceLang = 'en' | 'hi' | 'hinglish' | 'mr'
+type ExistingVoiceLang = Exclude<VoiceLang, 'mr'>
 
 type Key =
   | 'opening' | 'not_understood' | 'topic_not_found' | 'not_here' | 'help' | 'listening' | 'no_mic' | 'mic_error'
@@ -10,7 +11,7 @@ type Key =
   | 'answer_heard' | 'answer_entered' | 'answer_discarded' | 'answer_no_active'
   | 'answer_nothing_pending' | 'answer_question_missing' | 'answer_help' | 'lesson_help' | 'teacher_help'
 
-const M: Record<Key, Record<VoiceLang, (x?: string) => string>> = {
+const M: Record<Key, Record<ExistingVoiceLang, (x?: string) => string>> = {
   opening: { en: (x) => `Opening ${x}.`, hi: (x) => `${x} खोल रहे हैं।`, hinglish: (x) => `${x} khol rahe hain.` },
   not_understood: {
     en: () => 'Sorry, I did not understand that command. Say help to hear the commands.',
@@ -28,9 +29,9 @@ const M: Record<Key, Record<VoiceLang, (x?: string) => string>> = {
     hinglish: (x) => `${x} is page par available nahi hai.`,
   },
   help: {
-    en: () => 'You can say: open a subject or topic, start or resume the lesson, next or previous section, start practice or assessment, next or previous question, choose option A, my answer is, confirm answer, correct answer is, cancel answer, check answer, repeat, submit, ask the teacher, dashboard, go back, or help.',
-    hi: () => 'आप बोल सकते हैं: विषय या टॉपिक खोलो, पाठ पढ़ो या पाठ जारी रखो, अगला या पिछला अनुभाग, अभ्यास या टेस्ट शुरू करो, अगला या पिछला प्रश्न, विकल्प ए चुनो, मेरा जवाब है, जवाब पक्का, जवाब बदलो, जवाब रद्द, जाँचो, दोबारा, जमा करो, शिक्षक से पूछो, डैशबोर्ड, वापस, या मदद।',
-    hinglish: () => 'Aap bol sakte hain: subject ya topic kholo, lesson start ya resume karo, next ya previous section, practice ya assessment start karo, next ya previous question, option A choose karo, my answer is, confirm answer, correct answer is, cancel answer, check answer, repeat, submit, teacher se poocho, dashboard, go back, ya help.',
+    en: () => 'You can say: open a subject or topic, start or resume the lesson, next or previous section, start practice or assessment, next or previous question, choose option A, my answer is, confirm answer, correct answer is, change answer, cancel answer, check answer, repeat, submit, explain this topic simply, tell me my progress, ask the teacher, dashboard, go back, or help.',
+    hi: () => 'आप बोल सकते हैं: विषय या टॉपिक खोलो, पाठ पढ़ो या जारी रखो, अगला या पिछला अनुभाग, अभ्यास या टेस्ट शुरू करो, अगला या पिछला प्रश्न, विकल्प ए चुनो, मेरा जवाब है, जवाब पक्का, जवाब बदलो, जवाब रद्द, जाँचो, दोबारा, जमा करो, इस पाठ को सरल हिंदी में समझाओ, मेरी प्रगति बताओ, शिक्षक से पूछो, डैशबोर्ड, वापस, या मदद।',
+    hinglish: () => 'Aap bol sakte hain: subject ya topic kholo, lesson start ya resume karo, next ya previous section, practice ya assessment start karo, next ya previous question, option A choose karo, my answer is, confirm answer, correct answer is, change answer, cancel answer, check answer, repeat, submit, explain this topic simply, meri progress batao, teacher se poocho, dashboard, go back, ya help.',
   },
   auth_help: {
     en: () => 'You can say focus name, focus email, focus password, focus class, create account, sign in, or help. For your security, enter passwords with your screen reader, keyboard, or password manager. Never speak a password.',
@@ -129,9 +130,9 @@ const M: Record<Key, Record<VoiceLang, (x?: string) => string>> = {
     hinglish: () => 'Woh question ab available nahi hai. Jawab phir se boliye.',
   },
   answer_help: {
-    en: () => 'Say next question, my answer is followed by your answer, then confirm answer. To change it, say correct answer is followed by the correction; say cancel answer to discard it. You can type your answer instead.',
-    hi: () => 'अगले प्रश्न के लिए अगला प्रश्न बोलें। जवाब बोलने के लिए मेरा जवाब है के बाद जवाब बोलें, फिर जवाब पक्का बोलें। सुधार के लिए जवाब बदलो के बाद सही जवाब बोलें, या हटाने के लिए जवाब रद्द बोलें। जवाब टाइप भी कर सकते हैं।',
-    hinglish: () => 'Agla question boliye. Jawab ke liye mera jawab hai ke baad jawab boliye, phir confirm answer boliye. Badalne ke liye jawab badlo ke baad sahi jawab boliye, ya discard ke liye jawab cancel boliye. Type bhi kar sakte hain.',
+    en: () => 'Say next question, my answer is followed by your answer, then confirm answer. To change a dictated answer, say correct answer is followed by the correction. To edit it yourself, say change answer; say cancel answer to discard it. You can also type.',
+    hi: () => 'अगले प्रश्न के लिए अगला प्रश्न बोलें। जवाब बोलने के लिए मेरा जवाब है के बाद जवाब बोलें, फिर जवाब पक्का बोलें। सुधार बोलने के लिए जवाब बदलो के बाद सही जवाब बोलें। खुद बदलने के लिए जवाब बदलना है बोलें, या हटाने के लिए जवाब रद्द बोलें। जवाब टाइप भी कर सकते हैं।',
+    hinglish: () => 'Agla question boliye. Jawab ke liye mera answer is ke baad jawab boliye, phir confirm answer boliye. Bolkar correction ke liye correct answer is aur correction boliye. Khud edit ke liye change answer boliye, ya cancel answer se discard karein. Type bhi kar sakte hain.',
   },
   lesson_help: {
     en: () => 'Say start lesson for the overview, next section or previous section to move, resume lesson to continue from the saved place, repeat to hear the current section, and stop, pause, or resume to control speech.',
@@ -160,6 +161,45 @@ const M: Record<Key, Record<VoiceLang, (x?: string) => string>> = {
   nothing_to_repeat: { en: () => 'There is nothing to repeat yet.', hi: () => 'दोहराने के लिए अभी कुछ नहीं है।', hinglish: () => 'Repeat karne ke liye abhi kuch nahi hai.' },
 }
 
-export const say = (key: Key, lang: VoiceLang, x?: string) => (M[key][lang] ?? M[key].en)(x)
+const MR: Partial<Record<Key, (x?: string) => string>> = {
+  opening: (x) => `${x} उघडत आहे.`,
+  not_understood: () => 'माफ करा, तुमची आज्ञा समजली नाही. मदतीसाठी मदत म्हणा.',
+  topic_not_found: (x) => `${x} शी जुळणारा उपलब्ध धडा सापडला नाही.`,
+  not_here: (x) => `${x} या पानावर उपलब्ध नाही.`,
+  help: () => 'तुम्ही विषय किंवा धडा उघडा, पुढचा किंवा मागचा प्रश्न, उत्तर सांगा, उत्तर निश्चित करा, उत्तर बदला, उत्तर रद्द करा, प्रगती सांगा, धडा सोप्या भाषेत समजावून सांगा, शिक्षकांना विचारा, मागे जा किंवा मदत असे म्हणू शकता.',
+  auth_help: () => 'नाव, ईमेल, पासवर्ड किंवा वर्गाच्या जागेवर जा, खाते तयार करा किंवा साइन इन असे म्हणा. सुरक्षिततेसाठी पासवर्ड स्क्रीन रीडर, कीबोर्ड किंवा पासवर्ड व्यवस्थापक वापरून भरा. पासवर्ड बोलू नका.',
+  permission_notice: () => 'आवाज ओळखण्यासाठी ब्राउझरला मायक्रोफोनची परवानगी आवश्यक आहे. ब्राउझर आवाज सेवा वापरू शकतो. पासवर्ड बोलू नका.',
+  question_captured: () => 'प्रश्न लिहिला आहे. AI शिक्षकांना विचारण्यासाठी प्रश्न पाठवा असे म्हणा.',
+  question_submitting: () => 'तुमचा प्रश्न AI शिक्षकांकडे पाठवत आहे.',
+  field_focused: (x) => `${x} जागेवर फोकस आहे.`,
+  listening: () => 'ऐकत आहे.',
+  no_mic: () => 'या ब्राउझरमध्ये आवाज ओळख उपलब्ध नाही. त्याऐवजी आदेश टाइप करा.',
+  mic_error: () => 'आवाजातील आदेश समजला नाही. पुन्हा प्रयत्न करा किंवा आदेश टाइप करा.',
+  mic_denied: () => 'मायक्रोफोनची परवानगी बंद आहे. ब्राउझर सेटिंगमध्ये या साइटसाठी परवानगी द्या किंवा आदेश टाइप करा.',
+  mic_missing: () => 'मायक्रोफोन सापडला नाही. मायक्रोफोन जोडा किंवा आदेश टाइप करा.',
+  mic_network: () => 'आवाज ओळख सेवा उपलब्ध नाही. इंटरनेट तपासा किंवा आदेश टाइप करा.',
+  confirm_submit: () => 'तुम्हाला ही चाचणी आत्ताच जमा करायची आहे का? होय म्हणा किंवा रद्द करण्यासाठी नाही म्हणा.',
+  confirm_signin: () => 'आत्ता साइन इन करायचे आहे का? पुढे जाण्यासाठी होय किंवा रद्द करण्यासाठी नाही म्हणा.',
+  confirm_register: () => 'हे खाते तयार करायचे आहे का? पुढे जाण्यासाठी होय किंवा रद्द करण्यासाठी नाही म्हणा.',
+  answer_heard: (x) => `प्रश्न ${x} साठीचे उत्तर ऐकले. नोंदवण्यासाठी उत्तर निश्चित करा, सुधारण्यासाठी योग्य उत्तर सांगा किंवा रद्द करण्यासाठी उत्तर रद्द करा असे म्हणा.`,
+  answer_entered: (x) => `${x} नोंदवले.`,
+  answer_discarded: (x) => `प्रश्न ${x} साठी सांगितलेले उत्तर काढून टाकले.`,
+  answer_no_active: () => 'उत्तर देण्यासाठी सक्रिय प्रश्न नाही.',
+  answer_nothing_pending: () => 'पुष्टीसाठी सांगितलेले उत्तर शिल्लक नाही.',
+  answer_question_missing: () => 'तो प्रश्न आता उपलब्ध नाही. उत्तर पुन्हा सांगा.',
+  answer_help: () => 'पुढच्या प्रश्नासाठी पुढचा प्रश्न म्हणा. उत्तर सांगून उत्तर निश्चित करा. उत्तर बदलण्यासाठी योग्य उत्तर सांगा आणि सुधारित उत्तर बोला. स्वतः संपादित करण्यासाठी उत्तर बदला, किंवा उत्तर टाकून देण्यासाठी उत्तर रद्द करा म्हणा.',
+  lesson_help: () => 'धड्याचा सारांश ऐकण्यासाठी धडा सुरू करा म्हणा. पुढे किंवा मागे जाण्यासाठी पुढचा विभाग किंवा मागचा विभाग म्हणा. जतन केलेल्या ठिकाणाहून सुरू करण्यासाठी धडा पुढे चालू ठेवा म्हणा. पुन्हा, थांबा, विराम किंवा सुरू करा असेही म्हणू शकता.',
+  teacher_help: () => 'तुमचा प्रश्न बोलून झाल्यावर प्रश्न पाठवा असे म्हणा. ब्राउझरचा आवाज उपलब्ध असल्यास AI शिक्षकांचे उत्तर ऐकू येईल. प्रश्न टाइप करून विचारा हेही वापरू शकता.',
+  cancelled: () => 'रद्द केले. काहीही जमा झाले नाही.',
+  nothing_to_confirm: () => 'पुष्टीसाठी काहीही शिल्लक नाही.',
+  ambiguous_topic: (x) => `एकापेक्षा जास्त धडे जुळतात: ${x}. कृपया पूर्ण नाव सांगा.`,
+  stopped: () => 'थांबवले.',
+  paused: () => 'विराम दिला. पुढे ऐकण्यासाठी सुरू करा म्हणा.',
+  resumed: () => '',
+  nothing_to_repeat: () => 'पुन्हा ऐकण्यासाठी काहीही नाही.',
+}
 
-export const SPEECH_LANG: Record<VoiceLang, string> = { en: 'en-IN', hi: 'hi-IN', hinglish: 'en-IN' }
+export const say = (key: Key, lang: VoiceLang, x?: string) =>
+  (lang === 'mr' ? MR[key] ?? M[key].en : M[key][lang])(x)
+
+export const SPEECH_LANG: Record<VoiceLang, string> = { en: 'en-IN', hi: 'hi-IN', hinglish: 'en-IN', mr: 'mr-IN' }

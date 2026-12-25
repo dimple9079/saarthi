@@ -6,8 +6,8 @@ export interface User {
   class_level: number | null
   content_language: 'en' | 'hi'
   explanation_language: 'en' | 'hi' | 'hinglish'
-  voice_command_language: 'en' | 'hi' | 'hinglish'
-  voice_response_language: 'en' | 'hi' | 'hinglish'
+  voice_command_language: 'en' | 'hi' | 'hinglish' | 'mr'
+  voice_response_language: 'en' | 'hi' | 'hinglish' | 'mr'
 }
 
 export type Availability = 'available' | 'under_development' | 'coming_soon'

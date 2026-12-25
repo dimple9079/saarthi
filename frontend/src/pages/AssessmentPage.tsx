@@ -82,6 +82,16 @@ export default function AssessmentPage() {
     confirm_answer: () => result ? 'The assessment is already submitted.' : voiceAnswers.confirm(),
     correct_answer: (answer) => result ? 'The assessment is already submitted.' : voiceAnswers.correct(answer ?? ''),
     cancel_answer: voiceAnswers.cancel,
+    edit_answer: () => {
+      if (result) return 'The assessment is already submitted.'
+      const index = cursor.currentIndex()
+      const question = data?.questions[index]
+      if (!question) return 'There is no active question to edit.'
+      if (voiceAnswers.pending) voiceAnswers.cancel()
+      if (question.qtype === 'mcq') document.getElementsByName(`assess-q${question.id}`)[0]?.focus()
+      else document.getElementById(`assess-q${question.id}-input`)?.focus()
+      return `Question ${index + 1}: answer field focused.`
+    },
     help: () => say('answer_help', voiceLanguage),
     ...(draftState === 'ready' && !result ? {
       submit: () => {

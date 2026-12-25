@@ -11,8 +11,8 @@ export default function VoiceAccessPanel({ registration = false }: { registratio
       <p id="voice-access-hint" className="hint mb-3">
         {supported
           ? registration
-            ? 'Say “help”, “focus name”, “focus email”, “focus password”, “focus class”, or “sign in”. Your browser will ask before using the microphone and may send audio to its speech service. Never speak your password; enter it with your screen reader, keyboard, or password manager.'
-            : 'Say “help”, “focus email”, “focus password”, or “create account”. Your browser will ask before using the microphone and may send audio to its speech service. Never speak your password; enter it with your screen reader, keyboard, or password manager.'
+            ? 'Say “help”, “focus name”, “focus email”, “focus password”, “focus class”, or “sign in”. Press Alt+Shift+V or use the button to start or stop listening. Your browser will ask before using the microphone and may send audio to its speech service. Never speak your password; enter it with your screen reader, keyboard, or password manager.'
+            : 'Say “help”, “focus email”, “focus password”, or “create account”. Press Alt+Shift+V or use the button to start or stop listening. Your browser will ask before using the microphone and may send audio to its speech service. Never speak your password; enter it with your screen reader, keyboard, or password manager.'
           : 'Speech recognition is unavailable in this browser. Use the labeled form fields with your screen reader, keyboard, or password manager. Never speak your password.'}
       </p>
       {supported && (
@@ -20,6 +20,7 @@ export default function VoiceAccessPanel({ registration = false }: { registratio
           type="button"
           className={`btn btn-outline btn-sm ${listening ? 'listening' : ''}`}
           aria-pressed={listening}
+          aria-keyshortcuts="Alt+Shift+V"
           aria-describedby="voice-access-hint"
           onClick={listening ? stopListening : startListening}
         >

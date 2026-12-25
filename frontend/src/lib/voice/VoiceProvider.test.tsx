@@ -1,4 +1,4 @@
-import { act, render } from '@testing-library/react'
+import { act, cleanup, render } from '@testing-library/react'
 import { useEffect } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
@@ -76,6 +76,7 @@ describe('VoiceProvider recognition lifecycle', () => {
 
   afterEach(() => {
     act(() => stop?.())
+    cleanup()
     vi.useRealTimers()
     delete (window as Window & { SpeechRecognition?: unknown }).SpeechRecognition
     if (speechDescriptor) Object.defineProperty(window, 'speechSynthesis', speechDescriptor)
@@ -125,6 +126,21 @@ describe('VoiceProvider recognition lifecycle', () => {
     act(() => stop?.())
     act(() => vi.advanceTimersByTime(10_000))
     expect(MockRecognition.instances).toHaveLength(1)
+  })
+
+  it('starts and stops listening with the keyboard shortcut', () => {
+    renderVoice()
+    const startEvent = new KeyboardEvent('keydown', {
+      key: 'v', altKey: true, shiftKey: true, bubbles: true, cancelable: true,
+    })
+    act(() => window.dispatchEvent(startEvent))
+    expect(startEvent.defaultPrevented).toBe(true)
+    expect(MockRecognition.instances).toHaveLength(1)
+
+    act(() => window.dispatchEvent(new KeyboardEvent('keydown', {
+      key: 'v', altKey: true, shiftKey: true, bubbles: true, cancelable: true,
+    })))
+    expect(MockRecognition.instances[0].abort).toHaveBeenCalled()
   })
 
   it('stops retrying after microphone permission is denied', () => {

@@ -356,7 +356,11 @@ def test_four_language_settings_are_independent(client):
     assert me["explanation_language"] == "hinglish" and me["voice_response_language"] == "hinglish" and me["voice_command_language"] == "hinglish"
     # Hinglish is not an academic content language.
     assert client.patch("/api/auth/me", json={"content_language": "hinglish"}, headers=HDR).status_code == 422
+    assert client.patch("/api/auth/me", json={"content_language": "mr"}, headers=HDR).status_code == 422
     assert client.patch("/api/auth/me", json={"voice_command_language": "fr"}, headers=HDR).status_code == 422
+    r = client.patch("/api/auth/me", json={"voice_command_language": "mr", "voice_response_language": "mr"}, headers=HDR)
+    assert r.status_code == 200
+    assert r.json()["voice_command_language"] == r.json()["voice_response_language"] == "mr"
 
 
 def test_available_topics_lists_only_approved(student):
