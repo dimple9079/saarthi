@@ -10,10 +10,23 @@ interface AuthState {
   login: (email: string, password: string) => Promise<User>
   register: (displayName: string, email: string, password: string, classLevel: 11 | 12) => Promise<User>
   logout: () => Promise<void>
+  logoutAll: () => Promise<void>
   setUser: (u: User) => void
 }
 
 const AuthContext = createContext<AuthState | null>(null)
+const AUTH_CHANNEL = 'saarthi-auth'
+
+function broadcastAuth(type: 'login' | 'logout') {
+  try {
+    if (typeof BroadcastChannel === 'undefined') return
+    const ch = new BroadcastChannel(AUTH_CHANNEL)
+    ch.postMessage({ type })
+    ch.close()
+  } catch {
+    /* BroadcastChannel may be unavailable in restricted contexts. */
+  }
+}
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
@@ -30,10 +43,37 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .finally(() => setLoading(false))
   }, [])
 
+  useEffect(() => {
+    if (typeof BroadcastChannel === 'undefined') return
+    let ch: BroadcastChannel | null = null
+    try {
+      ch = new BroadcastChannel(AUTH_CHANNEL)
+      ch.onmessage = (event: MessageEvent<{ type?: string }>) => {
+        if (event.data?.type === 'logout') {
+          clearMemoryToken()
+          setSignedOut(true)
+          setUser(null)
+        } else if (event.data?.type === 'login') {
+          api
+            .get<User>('/api/auth/me')
+            .then((u) => {
+              setUser(u)
+              setSignedOut(false)
+            })
+            .catch(() => { /* Ignore transient cross-tab refresh failures. */ })
+        }
+      }
+    } catch {
+      return
+    }
+    return () => { ch?.close() }
+  }, [])
+
   const login = useCallback(async (email: string, password: string) => {
     const u = await api.post<User>('/api/auth/login', { email, password })
     setUser(u)
     setSignedOut(false)
+    broadcastAuth('login')
     return u
   }, [])
 
@@ -46,6 +86,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     })
     setUser(u)
     setSignedOut(false)
+    broadcastAuth('login')
     return u
   }, [])
 
@@ -54,9 +95,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     clearMemoryToken()
     setSignedOut(true)
     setUser(null)
+    broadcastAuth('logout')
   }, [])
 
-  return <AuthContext.Provider value={{ user, loading, signedOut, login, register, logout, setUser }}>{children}</AuthContext.Provider>
+  const logoutAll = useCallback(async () => {
+    await api.post('/api/auth/logout-all')
+    clearMemoryToken()
+    setSignedOut(true)
+    setUser(null)
+    broadcastAuth('logout')
+  }, [])
+
+  return <AuthContext.Provider value={{ user, loading, signedOut, login, register, logout, logoutAll, setUser }}>{children}</AuthContext.Provider>
 }
 
 export function useAuth() {

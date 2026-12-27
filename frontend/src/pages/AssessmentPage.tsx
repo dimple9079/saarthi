@@ -7,7 +7,8 @@ import type { AssessmentSet, AttemptResult } from '../lib/types'
 import { Breadcrumbs, ErrorMessage, Loading } from '../components/Status'
 import { QuestionField } from '../components/QuestionField'
 import { QuestionAnswerReview } from '../components/QuestionAnswerReview'
-import { speak, usePageCommands } from '../lib/voice/VoiceProvider'
+import { usePageCommands, useVoice } from '../lib/voice/VoiceProvider'
+import { spokenOptionsText, spokenQuestionText } from '../lib/voice/questionAnswer'
 import { useQuestionCursor } from '../lib/voice/useQuestionCursor'
 import { useAnswerConfirmation } from '../lib/voice/useAnswerConfirmation'
 import { useAuth } from '../lib/auth'
@@ -56,10 +57,27 @@ export default function AssessmentPage() {
   // The unanswered warning is focused (tabIndex -1) as a named group rather than role="alert": with both, Orca read it three times;
   // as a plain div, Orca read nothing on focus. Verified in Orca 2026-12-23.
 
+  const { tell } = useVoice()
   const voiceLanguage = (user?.voice_response_language ?? 'en') as VoiceLang
   const cursor = useQuestionCursor(data?.questions.length ?? 0, 'assess')
   const voiceAnswers = useAnswerConfirmation(data?.questions ?? [], voiceLanguage)
   const formRef = useRef<HTMLFormElement>(null)
+
+  const currentAnswerSummary = (question: AssessmentSet['questions'][number]) => {
+    const raw = answers[question.id]?.trim()
+    if (!raw) return 'Not answered yet.'
+    if (question.qtype === 'mcq' && question.options?.length) {
+      const opt = question.options.find((o) => o.id?.toLowerCase() === raw.toLowerCase())
+      return opt ? `Your current answer is option ${opt.id.toUpperCase()}: ${opt.text}.` : `Your current answer is ${raw}.`
+    }
+    return `Your current answer is ${raw}.`
+  }
+
+  const readCurrentQuestion = (status: string) => {
+    const index = cursor.currentIndex()
+    const question = data?.questions[index]
+    return question ? `${status} ${spokenQuestionText(question, index + 1, voiceLanguage)} ${currentAnswerSummary(question)}`.trim() : status
+  }
 
   function proposeVoiceAnswer(value: string, optionOnly: boolean) {
     const index = cursor.currentIndex()
@@ -70,13 +88,23 @@ export default function AssessmentPage() {
   usePageCommands({
     next_question: () => result ? 'The assessment is already submitted.' : voiceAnswers.pending
       ? `Question ${voiceAnswers.pending.questionNumber} has an unconfirmed dictated answer. Confirm, correct, or cancel it first.`
-      : cursor.next(),
+      : readCurrentQuestion(cursor.next()),
     previous_question: () => result ? 'The assessment is already submitted.' : voiceAnswers.pending
       ? `Question ${voiceAnswers.pending.questionNumber} has an unconfirmed dictated answer. Confirm, correct, or cancel it first.`
-      : cursor.previous(),
-    repeat: () => result ? resultRef.current?.innerText ?? '' : voiceAnswers.pending
+      : readCurrentQuestion(cursor.previous()),
+    read_options: () => {
+      if (result) return 'The assessment is already submitted.'
+      const index = cursor.currentIndex()
+      const question = data?.questions[index]
+      return question ? spokenOptionsText(question, index + 1, voiceLanguage) : say('answer_no_active', voiceLanguage)
+    },
+    repeat: () => result ? resultRef.current?.parentElement?.innerText ?? resultRef.current?.innerText ?? '' : voiceAnswers.pending
       ? `I heard ${voiceAnswers.pending.spoken} for question ${voiceAnswers.pending.questionNumber}. Say confirm answer, correct answer is followed by your correction, or cancel answer.`
-      : cursor.itemText(),
+      : (() => {
+        const index = cursor.currentIndex()
+        const question = data?.questions[index]
+        return question ? `${spokenQuestionText(question, index + 1, voiceLanguage)} ${currentAnswerSummary(question)}` : cursor.itemText()
+      })(),
     select_option: (option) => (result ? 'The assessment is already submitted.' : proposeVoiceAnswer(option ?? '', true)),
     dictate_answer: (answer) => (result ? 'The assessment is already submitted.' : proposeVoiceAnswer(answer ?? '', false)),
     confirm_answer: () => result ? 'The assessment is already submitted.' : voiceAnswers.confirm(),
@@ -93,11 +121,18 @@ export default function AssessmentPage() {
       return `Question ${index + 1}: answer field focused.`
     },
     help: () => say('answer_help', voiceLanguage),
-    ...(draftState === 'ready' && !result ? {
+    ...(!result ? {
       submit: () => {
+        if (draftState === 'saving') {
+          return 'Saving your assessment answers. Please try submitting again in a moment.'
+        }
+        if (draftState !== 'ready') {
+          return draftError ?? 'Your saved answers are not ready yet. Restore or save the draft before submitting.'
+        }
+        // Single authoritative owner: submit() announces and speaks the exact outcome once.
         voiceSubmissionRef.current = true
         formRef.current?.requestSubmit()
-        return 'Submitting your assessment.'
+        return ''
       },
     } : {}),
   })
@@ -183,22 +218,21 @@ export default function AssessmentPage() {
     if (voiceAnswers.pending) {
       const message = 'Confirm, edit, or discard the dictated answer before submitting the assessment.'
       setErr(message)
-      announce(message, 'assertive')
-      if (voiceSubmissionRef.current) speak(message, voiceLanguage)
+      if (!tell(message, voiceSubmissionRef.current)) announce(message, 'assertive')
       voiceSubmissionRef.current = false
       return
     }
     if (draftState !== 'ready' || !submissionKey) {
       const message = draftError ?? 'Your saved answers are not ready yet. Restore or save the draft before submitting.'
       setErr(message)
-      announce(message, 'assertive')
+      if (!tell(message, voiceSubmissionRef.current)) announce(message, 'assertive')
+      voiceSubmissionRef.current = false
       return
     }
     if (unanswered.length && !confirmUnanswered) {
       setConfirmUnanswered(true)
       const message = `Questions ${unanswered.join(', ')} are unanswered. Answer them, or say submit again and confirm to submit anyway.`
-      announce(message, 'assertive')
-      if (voiceSubmissionRef.current) speak(message, voiceLanguage)
+      if (!tell(message, voiceSubmissionRef.current)) announce(message, 'assertive')
       voiceSubmissionRef.current = false
       return
     }
@@ -218,15 +252,19 @@ export default function AssessmentPage() {
         const message = e instanceof Error ? e.message : 'Could not clear the assessment retry key.'
         setErr(message)
       }
-      const message = `Assessment submitted. You scored ${r.score} out of ${r.total}.`
-      announce(message)
-      if (voiceSubmissionRef.current) speak(message, voiceLanguage)
+      const mistakes = r.review
+        .map((item, i) => ({ item, number: i + 1 }))
+        .filter(({ item }) => !item.is_correct)
+      const mistakeSummary = mistakes.length
+        ? ` Missed ${mistakes.length === 1 ? 'question' : 'questions'}: ${mistakes.map(({ item, number }) => `Question ${number}, correct answer ${item.correct_answer}`).join('; ')}. Say repeat to hear full explanations.`
+        : ' All answers were correct.'
+      const message = `Assessment submitted. You scored ${r.score} out of ${r.total}, ${r.percent} percent. ${r.passed ? 'Passed.' : 'Not passed yet.'}${mistakeSummary}`
+      if (!tell(message, voiceSubmissionRef.current)) announce(message)
       voiceSubmissionRef.current = false
     } catch (e) {
       const m = e instanceof ApiError ? e.message : 'Could not submit the assessment.'
       setErr(m)
-      announce(m, 'assertive')
-      if (voiceSubmissionRef.current) speak(m, voiceLanguage)
+      if (!tell(m, voiceSubmissionRef.current)) announce(m, 'assertive')
       voiceSubmissionRef.current = false
     } finally {
       setBusy(false)

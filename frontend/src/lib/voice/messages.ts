@@ -10,6 +10,7 @@ type Key =
   | 'confirm_signin' | 'confirm_register'
   | 'answer_heard' | 'answer_entered' | 'answer_discarded' | 'answer_no_active'
   | 'answer_nothing_pending' | 'answer_question_missing' | 'answer_help' | 'lesson_help' | 'teacher_help'
+  | 'session_ended' | 'session_silence' | 'confirm_logout' | 'logged_out' | 'confirm_logout_all' | 'logged_out_all' | 'no_headings'
 
 const M: Record<Key, Record<ExistingVoiceLang, (x?: string) => string>> = {
   opening: { en: (x) => `Opening ${x}.`, hi: (x) => `${x} खोल रहे हैं।`, hinglish: (x) => `${x} khol rahe hain.` },
@@ -159,6 +160,41 @@ const M: Record<Key, Record<ExistingVoiceLang, (x?: string) => string>> = {
   paused: { en: () => 'Paused. Say resume to continue.', hi: () => 'रोका गया। आगे सुनने के लिए जारी रखो बोलिए।', hinglish: () => 'Pause kiya. Continue ke liye resume boliye.' },
   resumed: { en: () => '', hi: () => '', hinglish: () => '' },
   nothing_to_repeat: { en: () => 'There is nothing to repeat yet.', hi: () => 'दोहराने के लिए अभी कुछ नहीं है।', hinglish: () => 'Repeat karne ke liye abhi kuch nahi hai.' },
+  session_ended: {
+    en: () => 'Voice session ended.',
+    hi: () => 'आवाज़ सत्र बंद हुआ।',
+    hinglish: () => 'Voice session band ho gaya.',
+  },
+  session_silence: {
+    en: () => 'Voice session ended after a long silence. Press Alt Shift V to start again.',
+    hi: () => 'देर तक आवाज़ न आने पर सत्र बंद हुआ। फिर शुरू करने के लिए Alt Shift V दबाएँ।',
+    hinglish: () => 'Kaafi der chup rehne par session band hua. Dobara Alt Shift V dabaiye.',
+  },
+  confirm_logout: {
+    en: () => 'Do you want to sign out? Say yes to sign out, or no to stay signed in.',
+    hi: () => 'क्या आप साइन आउट करना चाहते हैं? साइन आउट के लिए हाँ, या बने रहने के लिए नहीं बोलिए।',
+    hinglish: () => 'Kya aap sign out karna chahte hain? Sign out ke liye haan boliye, ya rehne ke liye nahi.',
+  },
+  logged_out: {
+    en: () => 'You have signed out.',
+    hi: () => 'आप साइन आउट हो गए हैं।',
+    hinglish: () => 'Aap sign out ho gaye hain.',
+  },
+  confirm_logout_all: {
+    en: () => 'Do you want to sign out of all devices? Say yes to sign out everywhere, or no to cancel.',
+    hi: () => 'क्या आप सभी डिवाइस से साइन आउट करना चाहते हैं? सभी जगह साइन आउट के लिए हाँ, या रद्द करने के लिए नहीं बोलिए।',
+    hinglish: () => 'Kya aap sabhi devices se sign out karna chahte hain? Haan boliye ya cancel ke liye nahi.',
+  },
+  logged_out_all: {
+    en: () => 'You have signed out of all devices.',
+    hi: () => 'आप सभी डिवाइस से साइन आउट हो गए हैं।',
+    hinglish: () => 'Aap sabhi devices se sign out ho gaye hain.',
+  },
+  no_headings: {
+    en: () => 'There are no more headings on this page.',
+    hi: () => 'इस पेज पर और कोई शीर्षक नहीं है।',
+    hinglish: () => 'Is page par aur koi heading nahi hai.',
+  },
 }
 
 const MR: Partial<Record<Key, (x?: string) => string>> = {
@@ -197,6 +233,13 @@ const MR: Partial<Record<Key, (x?: string) => string>> = {
   paused: () => 'विराम दिला. पुढे ऐकण्यासाठी सुरू करा म्हणा.',
   resumed: () => '',
   nothing_to_repeat: () => 'पुन्हा ऐकण्यासाठी काहीही नाही.',
+  session_ended: () => 'आवाज सत्र बंद झाले.',
+  session_silence: () => 'खूप वेळ शांत राहिल्याने आवाज सत्र बंद झाले. पुन्हा सुरू करण्यासाठी Alt Shift V दाबा.',
+  confirm_logout: () => 'तुम्हाला साइन आउट करायचे आहे का? साइन आउटसाठी होय किंवा राहण्यासाठी नाही म्हणा.',
+  logged_out: () => 'तुम्ही साइन आउट झाले आहात.',
+  confirm_logout_all: () => 'तुम्हाला सर्व उपकरणांवरून साइन आउट करायचे आहे का? होय किंवा रद्द करण्यासाठी नाही म्हणा.',
+  logged_out_all: () => 'तुम्ही सर्व उपकरणांवरून साइन आउट झाले आहात.',
+  no_headings: () => 'या पानावर आणखी शीर्षके नाहीत.',
 }
 
 export const say = (key: Key, lang: VoiceLang, x?: string) =>

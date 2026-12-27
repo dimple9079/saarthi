@@ -95,7 +95,10 @@ def topic_braille(
 
 def _graphics(db: Session, topic_id: int):
     topic, body = _topic_and_body(db, topic_id, "en")
-    return topic, topic_graphics(topic.slug, body)
+    try:
+        return topic, topic_graphics(topic.slug, body)
+    except louis.BrailleUnavailable:
+        raise HTTPException(503, "Braille/tactile generation is not available on this server (liblouis is missing).")
 
 
 @router.get("/topics/{topic_id}/tactile")
@@ -144,7 +147,10 @@ def topic_tactile_file(
     g = next((x for x in graphics if x.id == graphic_id), None)
     if g is None:
         raise HTTPException(404, "Tactile graphic not found for this topic.")
-    svg = g.svg()
+    try:
+        svg = g.svg()
+    except louis.BrailleUnavailable:
+        raise HTTPException(503, "Braille/tactile generation is not available on this server (liblouis is missing).")
     if format == "svg":
         return Response(svg, media_type="image/svg+xml", headers={"Content-Disposition": f'attachment; filename="{g.id}.svg"'})
     if not _pdf_available():

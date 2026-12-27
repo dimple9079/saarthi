@@ -56,7 +56,12 @@ def test_security_headers(client):
 
 
 def test_production_refuses_insecure_settings():
-    bad = Settings(environment="production", secret_key=INSECURE_SECRET, cookie_secure=False)
+    bad = Settings(
+        environment="production",
+        secret_key=INSECURE_SECRET,
+        cookie_secure=False,
+        database_url="postgresql+psycopg://saarthi:saarthi_dev@localhost:5432/saarthi",
+    )
     problems = production_problems(bad)
     assert len(problems) >= 3
     good = Settings(
@@ -177,16 +182,21 @@ def test_downloads_with_preview_session_header(monkeypatch):
     c = TestClient(app)  # no cookies, like the preview proxy
     h = {"X-Saarthi-Session": tok, **HDR}
     tid = _topic_by_slug("electrochemical-cells")
-    r = c.get(f"/api/topics/{tid}/braille?format=brf", headers=h)
-    assert r.status_code == 200
-    assert r.headers["content-type"] == "application/octet-stream"
-    assert r.headers["content-disposition"].startswith("attachment;") and r.headers["content-disposition"].endswith('.brf"')
-    assert r.content and all(32 <= b < 127 or b in (10, 12, 13) for b in r.content)  # North American ASCII braille
-    r = c.get(f"/api/topics/{tid}/tactile/daniell-cell?format=svg", headers=h)
-    assert r.status_code == 200 and r.headers["content-type"].startswith("image/svg+xml")
-    assert r.headers["content-disposition"] == 'attachment; filename="daniell-cell.svg"'
-    import xml.etree.ElementTree as ET
-    assert ET.fromstring(r.content).tag.endswith("svg")
+    import shutil
+    if shutil.which("lou_translate"):
+        r = c.get(f"/api/topics/{tid}/braille?format=brf", headers=h)
+        assert r.status_code == 200
+        assert r.headers["content-type"] == "application/octet-stream"
+        assert r.headers["content-disposition"].startswith("attachment;") and r.headers["content-disposition"].endswith('.brf"')
+        assert r.content and all(32 <= b < 127 or b in (10, 12, 13) for b in r.content)  # North American ASCII braille
+        r = c.get(f"/api/topics/{tid}/tactile/daniell-cell?format=svg", headers=h)
+        assert r.status_code == 200 and r.headers["content-type"].startswith("image/svg+xml")
+        assert r.headers["content-disposition"] == 'attachment; filename="daniell-cell.svg"'
+        import xml.etree.ElementTree as ET
+        assert ET.fromstring(r.content).tag.endswith("svg")
+    else:
+        assert c.get(f"/api/topics/{tid}/braille?format=brf", headers=h).status_code == 503
+        assert c.get(f"/api/topics/{tid}/tactile/daniell-cell?format=svg", headers=h).status_code == 503
 
 
 def test_preview_header_keeps_student_data_isolated(monkeypatch):

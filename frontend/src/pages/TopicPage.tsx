@@ -8,7 +8,7 @@ import type { Block, TopicDetail, User } from '../lib/types'
 import { Breadcrumbs, ErrorMessage, Loading } from '../components/Status'
 import { LessonBlock, blockHeading } from '../components/LessonBlocks'
 import { ArrowLeft, ArrowRight, Check } from '../components/Icons'
-import { speak, usePageCommands } from '../lib/voice/VoiceProvider'
+import { speak, usePageCommands, useVoice } from '../lib/voice/VoiceProvider'
 import { say, type VoiceLang } from '../lib/voice/messages'
 
 const LANG_NAME: Record<string, string> = { en: 'English', hi: 'Hindi' }
@@ -41,6 +41,7 @@ export default function TopicPage() {
   const { topicId } = useParams()
   const { user, setUser } = useAuth()
   const announce = useAnnounce()
+  const { tell } = useVoice()
   const [lang, setLang] = useState<string>(user?.content_language ?? 'en')
   const { data, error, loading } = useApi<TopicDetail>(`/api/topics/${topicId}?lang=${lang}`)
   const [status, setStatus] = useState<TopicDetail['lesson_status']>(null)
@@ -55,7 +56,7 @@ export default function TopicPage() {
     }).catch((e: unknown) => {
       const message = e instanceof ApiError ? e.message : 'Could not save your lesson position.'
       announce(message, 'assertive')
-      speak(message, (user?.voice_response_language ?? 'en') as VoiceLang)
+      if (!tell(message, false)) speak(message, (user?.voice_response_language ?? 'en') as VoiceLang)
     })
   }
 
@@ -85,6 +86,13 @@ export default function TopicPage() {
       return previous === sectionRef.current ? 'This is the beginning of the lesson.' : narrateSection(previous)
     },
     repeat: () => narrateSection(sectionRef.current),
+    mark_complete: () => {
+      if (!data) return 'The lesson is still loading.'
+      if (status === 'completed') return `${data.title} is already marked as completed.`
+      if (saving) return 'Saving your progress. Please wait.'
+      void markComplete()
+      return `Marking ${data.title} as completed.`
+    },
     help: () => say('lesson_help', (user?.voice_response_language ?? 'en') as VoiceLang),
   })
 
@@ -104,7 +112,7 @@ export default function TopicPage() {
     } catch (e) {
       const message = e instanceof ApiError ? e.message : 'Could not save your lesson language preference.'
       announce(message, 'assertive')
-      speak(message, (user?.voice_response_language ?? 'en') as VoiceLang)
+      if (!tell(message, false)) speak(message, (user?.voice_response_language ?? 'en') as VoiceLang)
     }
   }
 
@@ -115,7 +123,9 @@ export default function TopicPage() {
       await api.post(`/api/progress/topics/${data.id}/complete`)
       setStatus('completed')
       window.setTimeout(() => document.getElementById('progress-status')?.focus(), 0)
-      announce(`${data.title} marked as completed. Your progress is saved.`)
+      const msg = `${data.title} marked as completed. Your progress is saved.`
+      announce(msg)
+      tell(msg)
     } catch (e) {
       announce(e instanceof ApiError ? e.message : 'Could not save progress.', 'assertive')
     } finally {

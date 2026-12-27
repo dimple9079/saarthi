@@ -37,6 +37,14 @@ export type Intent =
   | { type: 'yes' }
   | { type: 'no' }
   | { type: 'stop_speaking' }
+  | { type: 'stop_listening' }
+  | { type: 'read_page' }
+  | { type: 'read_options' }
+  | { type: 'next_heading' }
+  | { type: 'previous_heading' }
+  | { type: 'logout_all' }
+  | { type: 'logout' }
+  | { type: 'mark_complete' }
   | { type: 'pause_speaking' }
   | { type: 'resume_speaking' }
   | { type: 'start_lesson' }
@@ -109,6 +117,14 @@ export function parseCommand(raw: string): Intent {
     if (has(t, ['yes', 'yeah', 'yep', 'confirm', 'haan', 'han', 'haa', 'haanji', 'haan ji', 'ji haan', 'theek hai', 'thik hai', 'होय', 'हो', 'हाँ', 'हां', 'हाँ जी', 'जी हाँ', 'ठीक है'])) return { type: 'yes' }
     if (has(t, ['no', 'nope', 'cancel', 'nahi', 'nahin', 'mat karo', 'नाही', 'नहीं', 'ना', 'रद्द'])) return { type: 'no' }
   }
+  if (has(t, ['stop listening', 'end voice session', 'end session', 'sunna band karo', 'सुनना बंद करो', 'ऐकणे बंद करा'])) return { type: 'stop_listening' }
+  if (has(t, ['sign out of all devices', 'log out of all devices', 'logout all devices', 'logout all', 'sign out all', 'sabhi device se log out', 'सभी डिवाइस से लॉग आउट', 'सर्व उपकरणांवरून साइन आउट'])) return { type: 'logout_all' }
+  if (has(t, ['log out', 'logout', 'sign out', 'signout', 'लॉग आउट', 'साइन आउट'])) return { type: 'logout' }
+  if (has(t, ['mark complete', 'mark lesson complete', 'mark as completed', 'complete lesson', 'lesson complete', 'mark this lesson complete', 'पाठ पूरा करो', 'धडा पूर्ण करा'])) return { type: 'mark_complete' }
+  if (has(t, ['read options', 'options padho', 'विकल्प पढ़ो', 'पर्याय वाचा'])) return { type: 'read_options' }
+  if (has(t, ['next heading', 'agla heading', 'अगला शीर्षक', 'पुढचे शीर्षक'])) return { type: 'next_heading' }
+  if (has(t, ['previous heading', 'pichla heading', 'पिछला शीर्षक', 'मागचे शीर्षक'])) return { type: 'previous_heading' }
+  if (has(t, ['read page', 'read this page', 'page overview', 'page padho', 'पेज पढ़ो', 'पान वाचा']) || t === 'padho' || t === 'पढ़ो') return { type: 'read_page' }
   if (has(t, ['stop', 'stop speaking', 'quiet', 'chup', 'bas', 'band karo', 'बंद करो', 'चुप', 'बस'])) return { type: 'stop_speaking' }
   if (has(t, ['pause', 'ruko', 'roko', 'रुको', 'रोको'])) return { type: 'pause_speaking' }
   if (has(t, ['resume lesson', 'continue lesson', 'lesson resume', 'पाठ फिर से शुरू', 'पाठ जारी रखो'])) return { type: 'resume_lesson' }

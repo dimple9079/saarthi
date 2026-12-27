@@ -1,0 +1,305 @@
+/** Keeps browser speech recognition alive while a voice session is active. Never starts without a user action. */
+export interface RecognitionResult {
+  transcript: string
+  isFinal?: boolean
+}
+
+export interface Recognition {
+  lang: string
+  continuous: boolean
+  interimResults: boolean
+  maxAlternatives: number
+  onresult: ((event: { resultIndex: number; results: ArrayLike<ArrayLike<RecognitionResult>> }) => void) | null
+  onerror: ((event: { error: string }) => void) | null
+  onend: (() => void) | null
+  start: () => void
+  stop: () => void
+  abort: () => void
+}
+
+export type StopReason = 'user' | 'mic_denied' | 'mic_missing' | 'mic_network' | 'mic_error' | 'silence'
+
+export type VoiceState =
+  | 'idle'
+  | 'starting'
+  | 'listening'
+  | 'processing'
+  | 'speaking'
+  | 'paused'
+  | 'recovering'
+  | 'stopped'
+  | 'permission_denied'
+  | 'mic_unavailable'
+  | 'unsupported'
+  | 'recoverable_error'
+  | 'fatal_error'
+
+const FATAL_ERRORS: Record<string, StopReason> = {
+  'not-allowed': 'mic_denied',
+  'service-not-allowed': 'mic_denied',
+  'audio-capture': 'mic_missing',
+  'language-not-supported': 'mic_error',
+  'bad-grammar': 'mic_error',
+}
+
+const STOP_TO_STATE: Record<StopReason, VoiceState> = {
+  user: 'stopped',
+  silence: 'stopped',
+  mic_denied: 'permission_denied',
+  mic_missing: 'mic_unavailable',
+  mic_network: 'recoverable_error',
+  mic_error: 'fatal_error',
+}
+
+export interface VoiceSessionOptions {
+  create: () => Recognition
+  lang: () => string
+  onText: (transcript: string) => void
+  onStop: (reason: StopReason) => void
+  onError?: (reason: StopReason) => void
+  onStateChange?: (state: VoiceState) => void
+  dedupeKey?: (transcript: string) => string
+  maxRetries?: number
+  maxSilentEnds?: number
+  watchdogMs?: number
+  silenceStopMs?: number
+  releaseDelayMs?: number
+  restartDelayMs?: number
+}
+
+export class VoiceSession {
+  active = false
+  state: VoiceState = 'idle'
+  private rec: Recognition | null = null
+  private held = false // true while the app is speaking or executing a command, so it does not hear itself
+  private silent = 0
+  private failures = 0
+  private generation = 0
+  private timer: ReturnType<typeof setTimeout> | undefined
+  private silenceTimer: ReturnType<typeof setTimeout> | undefined
+  private lastTranscript: { key: string; at: number } | null = null
+  private readonly o: VoiceSessionOptions
+
+  constructor(options: VoiceSessionOptions) {
+    this.o = options
+  }
+
+  get isHeld(): boolean {
+    return this.held
+  }
+
+  private setState(next: VoiceState) {
+    if (this.state === next) return
+    this.state = next
+    this.o.onStateChange?.(next)
+  }
+
+  setSpeaking() {
+    if (this.active) this.setState('speaking')
+  }
+
+  setProcessing() {
+    if (this.active) this.setState('processing')
+  }
+
+  start() {
+    if (this.active) return
+    this.active = true
+    this.held = false
+    this.silent = 0
+    this.failures = 0
+    this.lastTranscript = null
+    this.setState('starting')
+    this.listen()
+  }
+
+  stop(reason: StopReason = 'user') {
+    if (!this.active) return
+    this.active = false
+    this.held = false
+    this.generation += 1
+    this.drop()
+    this.setState(STOP_TO_STATE[reason])
+    this.o.onStop(reason)
+  }
+
+  /** Pause recognition (e.g. while SAARTHI is speaking or processing a command) to prevent mic echo. */
+  hold(nextState: VoiceState = 'paused') {
+    if (!this.active) return
+    this.held = true
+    this.generation += 1
+    this.drop()
+    this.setState(nextState)
+  }
+
+  /** Resume recognition after TTS or command handling completes, with a brief cooldown to avoid trailing echo. */
+  release() {
+    if (!this.active || !this.held) return
+    this.held = false
+    this.setState('recovering')
+    this.later(this.o.releaseDelayMs ?? 300)
+  }
+
+  private clearTimers() {
+    if (this.timer !== undefined) {
+      clearTimeout(this.timer)
+      this.timer = undefined
+    }
+    if (this.silenceTimer !== undefined) {
+      clearTimeout(this.silenceTimer)
+      this.silenceTimer = undefined
+    }
+  }
+
+  private drop() {
+    this.clearTimers()
+    const current = this.rec
+    this.rec = null
+    try {
+      current?.abort()
+    } catch {
+      /* Recognition may already have ended. */
+    }
+  }
+
+  private later(ms: number) {
+    if (this.timer !== undefined) clearTimeout(this.timer)
+    this.timer = setTimeout(() => {
+      this.timer = undefined
+      this.listen()
+    }, ms)
+  }
+
+  private listen() {
+    if (!this.active || this.held || this.rec) return
+    let r: Recognition
+    try {
+      r = this.o.create()
+    } catch {
+      this.stop('mic_error')
+      return
+    }
+    const gen = ++this.generation
+    this.rec = r
+    r.lang = this.o.lang()
+    r.continuous = true
+    r.interimResults = false
+    r.maxAlternatives = 1
+
+    const maxRetries = this.o.maxRetries ?? 5
+    const maxSilentEnds = this.o.maxSilentEnds ?? 10
+    const watchdogMs = this.o.watchdogMs ?? 20_000
+    const silenceStopMs = this.o.silenceStopMs ?? 10_000
+    let heard = false
+    let failed = false
+    let lastError: string | null = null
+
+    r.onresult = (event) => {
+      if (this.generation !== gen || this.rec !== r || !this.active || this.held) return
+      if (!event.results || event.results.length === 0) return
+      const index = Math.min(Math.max(event.resultIndex ?? 0, 0), event.results.length - 1)
+      const result = event.results[index]?.[0]
+      const transcript = result?.transcript?.trim()
+      // Empty or non-final results must NOT disarm the watchdog or reset failure/silence counters.
+      if (!transcript || result?.isFinal === false) return
+      const normalized = transcript.toLocaleLowerCase().replace(/\s+/g, ' ')
+      const key = this.o.dedupeKey ? this.o.dedupeKey(normalized) : normalized
+      const now = Date.now()
+      if (this.lastTranscript && this.lastTranscript.key === key && now - this.lastTranscript.at <= 1800) {
+        return
+      }
+      if (this.silenceTimer !== undefined) {
+        clearTimeout(this.silenceTimer)
+        this.silenceTimer = undefined
+      }
+      if (this.timer !== undefined) {
+        clearTimeout(this.timer)
+        this.timer = undefined
+      }
+      this.failures = 0
+      this.silent = 0
+      heard = true
+      this.lastTranscript = { key, at: now }
+      this.o.onText(transcript)
+      // If onText did not hold the session (e.g. fire-and-forget handler), cycle after silence.
+      if (this.generation === gen && this.active && !this.held && this.rec === r) {
+        this.silenceTimer = setTimeout(() => {
+          if (this.generation === gen && this.active && !this.held && this.rec === r) {
+            try {
+              r.stop()
+            } catch {
+              /* Already stopped. */
+            }
+          }
+        }, silenceStopMs)
+      }
+    }
+
+    r.onerror = (event) => {
+      if (this.generation !== gen || this.rec !== r || !this.active) return
+      const fatal = FATAL_ERRORS[event.error]
+      if (fatal) {
+        this.stop(fatal)
+        return
+      }
+      if (event.error === 'aborted' || event.error === 'no-speech') return
+      failed = true
+      lastError = event.error
+      if (this.failures === 0) {
+        this.setState('recoverable_error')
+        this.o.onError?.(event.error === 'network' ? 'mic_network' : 'mic_error')
+      }
+      this.failures += 1
+    }
+
+    r.onend = () => {
+      if (this.generation !== gen || this.rec !== r) return
+      this.rec = null
+      this.clearTimers()
+      if (!this.active || this.held) return
+      if (failed) {
+        if (this.failures >= maxRetries) {
+          this.stop(lastError === 'network' ? 'mic_network' : 'mic_error')
+          return
+        }
+        this.setState('recovering')
+        const delay = Math.min(500 * 2 ** this.failures, 8_000)
+        this.later(delay)
+        return
+      }
+      if (!heard && ++this.silent >= maxSilentEnds) {
+        this.stop('silence')
+        return
+      }
+      this.setState('recovering')
+      this.later(this.o.restartDelayMs ?? 500)
+    }
+
+    try {
+      r.start()
+      if (this.generation === gen && this.active && !this.held) {
+        this.setState('listening')
+      }
+    } catch (error) {
+      if (typeof DOMException !== 'undefined' && error instanceof DOMException && error.name === 'InvalidStateError') {
+        r.onend?.()
+        return
+      }
+      this.rec = null
+      this.stop('mic_error')
+      return
+    }
+
+    // Recover if the browser speech engine hangs without firing onend or onresult.
+    this.timer = setTimeout(() => {
+      if (this.generation !== gen || this.rec !== r || !this.active || this.held) return
+      this.drop()
+      this.failures += 1
+      if (this.failures >= maxRetries) this.stop('mic_error')
+      else {
+        this.setState('recovering')
+        this.listen()
+      }
+    }, watchdogMs)
+  }
+}

@@ -22,7 +22,11 @@ from app.config import get_settings
 from app.db import Base
 from app import models  # noqa: F401
 
-config.set_main_option('sqlalchemy.url', get_settings().database_url)
+config.set_section_option(
+    config.config_ini_section,
+    "sqlalchemy.url",
+    get_settings().database_url.replace("%", "%%"),
+)
 target_metadata = Base.metadata
 
 # other values from the config, defined by the needs of env.py,

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { PageHeading, useAnnounce } from '../lib/a11y'
 import { api, ApiError } from '../lib/api'
 import { useAuth } from '../lib/auth'
@@ -21,9 +22,25 @@ const SETTINGS: { field: Field; label: string; hint: string; options: { v: strin
 ]
 
 export default function SettingsPage() {
-  const { user, setUser } = useAuth()
+  const { user, setUser, logoutAll } = useAuth()
+  const navigate = useNavigate()
   const announce = useAnnounce()
   const [saving, setSaving] = useState<Field | null>(null)
+  const [signingOutAll, setSigningOutAll] = useState(false)
+
+  async function handleLogoutAll() {
+    if (signingOutAll) return
+    setSigningOutAll(true)
+    try {
+      await logoutAll()
+      announce('Signed out from all devices.')
+      navigate('/login', { replace: true, state: null })
+    } catch (e) {
+      announce(e instanceof ApiError ? e.message : 'Could not sign out of all devices.', 'assertive')
+    } finally {
+      setSigningOutAll(false)
+    }
+  }
 
   usePageCommands({
     set_language: (arg) => {
@@ -95,6 +112,13 @@ export default function SettingsPage() {
           <li>Typed commands never leave your browser. Spoken replies use the voices installed on your device.</li>
           <li>The microphone is used only while "Stop listening" is shown, after you press "Speak a command" or use Alt+Shift+V. A browser requires a user action to start microphone capture; allow the microphone for this site if permission was refused.</li>
         </ul>
+      </section>
+      <section aria-labelledby="sessions-heading" className="mt-6 card-soft p-5 sm:p-7">
+        <h2 id="sessions-heading" className="h2">Sessions and security</h2>
+        <p className="mb-4">You stay signed in across browser restarts while your session is active (up to 30 days, or 7 days idle). Sign out of all devices if you used a shared computer.</p>
+        <button type="button" onClick={handleLogoutAll} aria-disabled={signingOutAll} data-busy={signingOutAll} className="btn btn-dark">
+          {signingOutAll ? 'Signing out…' : 'Sign out of all devices'}
+        </button>
       </section>
       <section aria-labelledby="help-heading" className="mt-6 atlas-panel p-5 sm:p-7">
         <h2 id="help-heading" className="h2">Help and support</h2>

@@ -2,7 +2,7 @@ import { act, cleanup, render } from '@testing-library/react'
 import { useEffect } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
-import { VoiceProvider, usePageCommands, useVoice } from './VoiceProvider'
+import { VoiceProvider, speak, usePageCommands, useVoice } from './VoiceProvider'
 
 vi.mock('../auth', () => ({
   useAuth: () => ({
@@ -34,6 +34,7 @@ class MockRecognition {
 
 let start: (() => void) | null
 let stop: (() => void) | null
+let tellFn: ((text: string, forceSpeak?: boolean) => boolean) | null
 let runCommand: ((text: string) => Promise<string>) | null
 let commands: string[]
 let speechDescriptor: PropertyDescriptor | undefined
@@ -49,6 +50,7 @@ function Harness() {
   useEffect(() => {
     start = voice.startListening
     stop = voice.stopListening
+    tellFn = voice.tell
     runCommand = voice.run
   }, [voice])
   return null
@@ -151,13 +153,13 @@ describe('VoiceProvider recognition lifecycle', () => {
     expect(MockRecognition.instances).toHaveLength(1)
   })
 
-  it('backs off after repeated no-speech errors and stops after the retry limit', () => {
+  it('backs off after repeated network errors and stops after the retry limit', () => {
     renderVoice()
     act(() => start?.())
     const delays = [1_000, 2_000, 4_000, 8_000]
     delays.forEach((delay, index) => {
       act(() => {
-        MockRecognition.instances[index].onerror?.({ error: 'no-speech' })
+        MockRecognition.instances[index].onerror?.({ error: 'network' })
         MockRecognition.instances[index].onend?.()
         vi.advanceTimersByTime(delay - 1)
       })
@@ -166,7 +168,7 @@ describe('VoiceProvider recognition lifecycle', () => {
       expect(MockRecognition.instances).toHaveLength(index + 2)
     })
     act(() => {
-      MockRecognition.instances[4].onerror?.({ error: 'no-speech' })
+      MockRecognition.instances[4].onerror?.({ error: 'network' })
       MockRecognition.instances[4].onend?.()
       vi.advanceTimersByTime(30_000)
     })
@@ -198,5 +200,197 @@ describe('VoiceProvider recognition lifecycle', () => {
     await act(async () => { await runCommand?.('confirm answer') })
     await act(async () => { await runCommand?.('cancel answer') })
     expect(commands).toEqual(['correct:twenty five', 'confirm-answer', 'cancel-answer'])
+  })
+
+  it('holds the mic during tell() and releases on utterance completion', () => {
+    const utterances: { onend?: (() => void) | null; text: string }[] = []
+    class FakeUtterance {
+      lang = ''
+      text: string
+      onend: (() => void) | null = null
+      onerror: (() => void) | null = null
+      constructor(t: string) { this.text = t }
+    }
+    const prevUtterance = (globalThis as { SpeechSynthesisUtterance?: unknown }).SpeechSynthesisUtterance
+    Object.defineProperty(globalThis, 'SpeechSynthesisUtterance', { configurable: true, value: FakeUtterance })
+    const synth = {
+      speaking: false,
+      paused: false,
+      cancel: vi.fn(() => { synth.speaking = false }),
+      speak: vi.fn((u: FakeUtterance) => { synth.speaking = true; utterances.push(u) }),
+    }
+    Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: synth })
+    try {
+      renderVoice()
+      act(() => start?.())
+      expect(MockRecognition.instances).toHaveLength(1)
+      act(() => { expect(tellFn?.('Answer is correct.')).toBe(true) })
+      expect(MockRecognition.instances[0].abort).toHaveBeenCalledOnce()
+      act(() => { vi.advanceTimersByTime(5_000) })
+      expect(MockRecognition.instances).toHaveLength(1)
+      act(() => { synth.speaking = false; utterances.at(-1)?.onend?.(); vi.advanceTimersByTime(300) })
+      expect(MockRecognition.instances).toHaveLength(2)
+    } finally {
+      Object.defineProperty(globalThis, 'SpeechSynthesisUtterance', { configurable: true, value: prevUtterance })
+    }
+  })
+
+  it('interrupts speech on Escape and resumes listening', () => {
+    const cancel = vi.fn()
+    class FakeUtterance {
+      lang = ''
+      text: string
+      onend: (() => void) | null = null
+      onerror: (() => void) | null = null
+      constructor(t: string) { this.text = t }
+    }
+    const prevUtterance = (globalThis as { SpeechSynthesisUtterance?: unknown }).SpeechSynthesisUtterance
+    Object.defineProperty(globalThis, 'SpeechSynthesisUtterance', { configurable: true, value: FakeUtterance })
+    Object.defineProperty(window, 'speechSynthesis', {
+      configurable: true,
+      value: { speaking: true, paused: false, cancel, speak: vi.fn() },
+    })
+    try {
+      renderVoice()
+      act(() => start?.())
+      act(() => { tellFn?.('A very long lesson explanation.') })
+      expect(MockRecognition.instances).toHaveLength(1)
+      act(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+      expect(cancel).toHaveBeenCalled()
+      act(() => vi.advanceTimersByTime(300))
+      expect(MockRecognition.instances).toHaveLength(2)
+    } finally {
+      Object.defineProperty(globalThis, 'SpeechSynthesisUtterance', { configurable: true, value: prevUtterance })
+    }
+  })
+
+  it('chunks long speech synthesis text into smaller utterances', () => {
+    const spoken: string[] = []
+    class FakeUtterance {
+      lang = ''
+      text: string
+      onend: (() => void) | null = null
+      onerror: (() => void) | null = null
+      constructor(t: string) { this.text = t }
+    }
+    const prevUtterance = (globalThis as { SpeechSynthesisUtterance?: unknown }).SpeechSynthesisUtterance
+    Object.defineProperty(globalThis, 'SpeechSynthesisUtterance', { configurable: true, value: FakeUtterance })
+    Object.defineProperty(window, 'speechSynthesis', {
+      configurable: true,
+      value: { speaking: false, paused: false, cancel: vi.fn(), speak: vi.fn((u: FakeUtterance) => spoken.push(u.text)) },
+    })
+    try {
+      const done = vi.fn()
+      const longText = 'word '.repeat(90).trim()
+      expect(speak(longText, 'en', done)).toBe(true)
+      expect(spoken.length).toBeGreaterThan(1)
+      expect(spoken.every((chunk) => chunk.length <= 181)).toBe(true)
+    } finally {
+      Object.defineProperty(globalThis, 'SpeechSynthesisUtterance', { configurable: true, value: prevUtterance })
+    }
+  })
+
+  it('reads main content for read_page and stops session on stop_listening', async () => {
+    const main = document.createElement('main')
+    main.innerText = 'Physics Chapter 1\n/\nMotion in a Straight Line'
+    document.body.appendChild(main)
+    try {
+      renderVoice()
+      act(() => start?.())
+      let reply = ''
+      await act(async () => { reply = (await runCommand?.('read page')) ?? '' })
+      expect(reply).toContain('Physics Chapter 1')
+      expect(reply).not.toContain('\n/\n')
+      await act(async () => { await runCommand?.('stop listening') })
+      expect(MockRecognition.instances[0].abort).toHaveBeenCalled()
+    } finally {
+      main.remove()
+    }
+  })
+
+  it('prevents a cancelled older utterance from releasing the mic during a newer utterance', () => {
+    const utterances: { onend?: (() => void) | null; text: string }[] = []
+    class FakeUtterance {
+      lang = ''
+      text: string
+      onend: (() => void) | null = null
+      onerror: (() => void) | null = null
+      constructor(t: string) { this.text = t }
+    }
+    const prevUtterance = (globalThis as { SpeechSynthesisUtterance?: unknown }).SpeechSynthesisUtterance
+    Object.defineProperty(globalThis, 'SpeechSynthesisUtterance', { configurable: true, value: FakeUtterance })
+    const synth = {
+      speaking: false,
+      paused: false,
+      cancel: vi.fn(),
+      speak: vi.fn((u: FakeUtterance) => { synth.speaking = true; utterances.push(u) }),
+    }
+    Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: synth })
+    try {
+      renderVoice()
+      act(() => start?.())
+      act(() => { tellFn?.('First utterance.') })
+      const firstEnd = utterances[0].onend
+      act(() => { tellFn?.('Second utterance.') })
+      const secondEnd = utterances[1].onend
+      // Stale completion from cancelled first utterance must NOT release the microphone.
+      act(() => { firstEnd?.(); vi.advanceTimersByTime(1_000) })
+      expect(MockRecognition.instances).toHaveLength(1)
+      // Completion of the active second utterance MUST release the microphone.
+      act(() => { synth.speaking = false; secondEnd?.(); vi.advanceTimersByTime(300) })
+      expect(MockRecognition.instances).toHaveLength(2)
+    } finally {
+      Object.defineProperty(globalThis, 'SpeechSynthesisUtterance', { configurable: true, value: prevUtterance })
+    }
+  })
+
+  it('navigates visible headings and produces a structured page overview', async () => {
+    const main = document.createElement('main')
+    const h1 = document.createElement('h1')
+    h1.textContent = 'Motion in a Straight Line'
+    const h2 = document.createElement('h2')
+    h2.textContent = 'Acceleration'
+    const hidden = document.createElement('h2')
+    hidden.textContent = 'Decorative Heading'
+    hidden.setAttribute('aria-hidden', 'true')
+    main.append(h1, h2, hidden)
+    document.body.appendChild(main)
+    try {
+      renderVoice()
+      let overview = ''
+      await act(async () => { overview = (await runCommand?.('read page')) ?? '' })
+      expect(overview).toContain('Motion in a Straight Line')
+      expect(overview).toContain('Acceleration')
+      expect(overview).not.toContain('Decorative Heading')
+      let heading = ''
+      await act(async () => { heading = (await runCommand?.('next heading')) ?? '' })
+      expect(heading).toBe('Motion in a Straight Line')
+      await act(async () => { heading = (await runCommand?.('next heading')) ?? '' })
+      expect(heading).toBe('Acceleration')
+    } finally {
+      main.remove()
+    }
+  })
+
+  it('returns false from speak() when speechSynthesis throws so callers fall back to announce()', () => {
+    const prevUtterance = globalThis.SpeechSynthesisUtterance
+    class MockUtterance {
+      text: string
+      lang = ''
+      constructor(text: string) { this.text = text }
+    }
+    Object.defineProperty(globalThis, 'SpeechSynthesisUtterance', { configurable: true, value: MockUtterance })
+    Object.defineProperty(window, 'speechSynthesis', {
+      configurable: true,
+      value: { cancel: vi.fn(), speak: vi.fn(() => { throw new Error('TTS unavailable') }), speaking: false, paused: false },
+    })
+    try {
+      renderVoice()
+      let spoke = true
+      act(() => { spoke = tellFn?.('Feedback message', true) ?? true })
+      expect(spoke).toBe(false)
+    } finally {
+      Object.defineProperty(globalThis, 'SpeechSynthesisUtterance', { configurable: true, value: prevUtterance })
+    }
   })
 })

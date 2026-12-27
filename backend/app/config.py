@@ -9,9 +9,13 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://saarthi:saarthi_dev@localhost:5432/saarthi"
     # Must be overridden in any deployed environment.
     secret_key: str = "dev-only-insecure-secret-change-me"
-    access_token_minutes: int = 60 * 12
+    access_token_minutes: int = 15
+    refresh_token_days: int = 30  # absolute session lifetime
+    refresh_idle_days: int = 7  # idle expiry between refreshes
+    refresh_grace_seconds: int = 15  # lost-response retry window for just-rotated tokens
     cookie_secure: bool = False
     cookie_name: str = "saarthi_session"
+    refresh_cookie_name: str = "saarthi_refresh"
     frontend_dist: str = "../frontend/dist"
     environment: str = "development"  # development | test | production
     trust_proxy_headers: bool = False

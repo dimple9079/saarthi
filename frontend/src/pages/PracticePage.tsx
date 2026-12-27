@@ -5,9 +5,10 @@ import { api, ApiError } from '../lib/api'
 import { useApi } from '../lib/useApi'
 import type { CheckResult, PracticeSet } from '../lib/types'
 import type { VoiceAnswerCandidate } from '../lib/voice/questionAnswer'
+import { spokenOptionsText, spokenQuestionText } from '../lib/voice/questionAnswer'
 import { Breadcrumbs, ErrorMessage, Loading } from '../components/Status'
 import { QuestionField } from '../components/QuestionField'
-import { speak, usePageCommands } from '../lib/voice/VoiceProvider'
+import { usePageCommands, useVoice } from '../lib/voice/VoiceProvider'
 import { useQuestionCursor } from '../lib/voice/useQuestionCursor'
 import { useAuth } from '../lib/auth'
 import { say, type VoiceLang } from '../lib/voice/messages'
@@ -31,16 +32,31 @@ export default function PracticePage() {
     return voiceAnswers.propose(index, value, optionOnly)
   }
 
+  const readCurrentQuestion = (status: string) => {
+    const index = cursor.currentIndex()
+    const question = data?.questions[index]
+    return question ? `${status} ${spokenQuestionText(question, index + 1, voiceLanguage)}`.trim() : status
+  }
+
   usePageCommands({
     next_question: () => voiceAnswers.pending
       ? `Question ${voiceAnswers.pending.questionNumber} has an unconfirmed dictated answer. Confirm, correct, or cancel it first.`
-      : cursor.next(),
+      : readCurrentQuestion(cursor.next()),
     previous_question: () => voiceAnswers.pending
       ? `Question ${voiceAnswers.pending.questionNumber} has an unconfirmed dictated answer. Confirm, correct, or cancel it first.`
-      : cursor.previous(),
+      : readCurrentQuestion(cursor.previous()),
+    read_options: () => {
+      const index = cursor.currentIndex()
+      const question = data?.questions[index]
+      return question ? spokenOptionsText(question, index + 1, voiceLanguage) : say('answer_no_active', voiceLanguage)
+    },
     repeat: () => voiceAnswers.pending
       ? `I heard ${voiceAnswers.pending.spoken} for question ${voiceAnswers.pending.questionNumber}. Say confirm answer, correct answer is followed by your correction, or cancel answer.`
-      : cursor.itemText(),
+      : (() => {
+        const index = cursor.currentIndex()
+        const question = data?.questions[index]
+        return question ? spokenQuestionText(question, index + 1, voiceLanguage) : cursor.itemText()
+      })(),
     select_option: (option) => proposeVoiceAnswer(option ?? '', true),
     dictate_answer: (answer) => proposeVoiceAnswer(answer ?? '', false),
     confirm_answer: voiceAnswers.confirm,
@@ -92,7 +108,6 @@ export default function PracticePage() {
                 else document.getElementById(`practice-q${q.id}-input`)?.focus()
               }}
               onCancelVoiceAnswer={() => announce(voiceAnswers.cancel())}
-              voiceLanguage={voiceLanguage}
               voiceCheckRef={voiceChecks}
               formRef={(el) => { forms.current[i] = el }}
             />
@@ -109,7 +124,7 @@ export default function PracticePage() {
 
 function PracticeItem({
   q, number, index, voiceCandidate, onConfirmVoiceAnswer, onEditVoiceAnswer, onCancelVoiceAnswer,
-  voiceLanguage, voiceCheckRef, formRef,
+  voiceCheckRef, formRef,
 }: {
   q: PracticeSet['questions'][number]
   number: number
@@ -118,11 +133,11 @@ function PracticeItem({
   onConfirmVoiceAnswer: () => void
   onEditVoiceAnswer: () => void
   onCancelVoiceAnswer: () => void
-  voiceLanguage: VoiceLang
   voiceCheckRef: { current: boolean[] }
   formRef: (el: HTMLFormElement | null) => void
 }) {
   const announce = useAnnounce()
+  const { tell } = useVoice()
   const [value, setValue] = useState('')
   const [result, setResult] = useState<CheckResult | null>(null)
   const [err, setErr] = useState<string | null>(null)
@@ -140,8 +155,7 @@ function PracticeItem({
     if (!value.trim()) {
       const message = `Question ${number}: please give an answer before checking.`
       setErr(message)
-      announce(message, 'assertive')
-      if (fromVoice) speak(message, voiceLanguage)
+      if (!tell(message, fromVoice)) announce(message, 'assertive')
       return
     }
     setBusy(true)
@@ -150,13 +164,11 @@ function PracticeItem({
       const r = await api.post<CheckResult>(`/api/practice/questions/${q.id}/check`, { response: value })
       setResult(r)
       const message = `Question ${number}: ${r.is_correct ? 'Correct.' : `Not correct. The correct answer is ${r.correct_answer}.`} ${r.explanation}`
-      announce(message)
-      if (fromVoice) speak(message, voiceLanguage)
+      if (!tell(message, fromVoice)) announce(message)
     } catch (e) {
       const m = e instanceof ApiError ? e.message : 'Could not check the answer.'
       setErr(m)
-      announce(m, 'assertive')
-      if (fromVoice) speak(m, voiceLanguage)
+      if (!tell(m, fromVoice)) announce(m, 'assertive')
     } finally {
       setBusy(false)
     }

@@ -1,12 +1,28 @@
 import { useState } from 'react'
 import { speechRecognitionAvailable, useVoice } from '../lib/voice/VoiceProvider'
+import type { VoiceState } from '../lib/voice/session'
 import { Mic } from './Icons'
+
+const VOICE_STATUS_LABEL: Partial<Record<VoiceState, string>> = {
+  starting: 'Starting microphone…',
+  listening: 'Listening',
+  processing: 'Processing command…',
+  speaking: 'Speaking… (press Escape to interrupt)',
+  paused: 'Voice paused',
+  recovering: 'Reconnecting microphone…',
+  permission_denied: 'Microphone permission denied',
+  mic_unavailable: 'Microphone unavailable',
+  unsupported: 'Voice input not supported in this browser',
+  recoverable_error: 'Temporary microphone error — retrying',
+  fatal_error: 'Voice input stopped due to an error',
+}
 
 /** Typed or spoken commands. Both go through the same rule-based parser; no AI model is used. */
 export default function CommandBar() {
-  const { run, listening, startListening, stopListening } = useVoice()
+  const { run, listening, voiceState, startListening, stopListening } = useVoice()
   const [text, setText] = useState('')
   const recognitionSupported = speechRecognitionAvailable()
+  const statusLabel = VOICE_STATUS_LABEL[voiceState]
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
@@ -36,6 +52,11 @@ export default function CommandBar() {
           <Mic />
           {listening ? 'Stop listening' : 'Speak a command'}
         </button>
+      )}
+      {statusLabel && (
+        <span role="status" aria-live="polite" className="text-xs font-medium text-muted px-2 w-full sm:w-auto">
+          {statusLabel}
+        </span>
       )}
     </form>
   )

@@ -3,17 +3,18 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { useAnnounce } from '../a11y'
 import { api, ApiError } from '../api'
 import { useAuth } from '../auth'
-import type { ProgressSummary } from '../types'
+import type { ProgressSummary, User } from '../types'
 import { matchTopics, parseCommand, type Intent } from './intents'
 import { say, SPEECH_LANG, type VoiceLang } from './messages'
+import { VoiceSession, type Recognition, type StopReason, type VoiceState } from './session'
 
 export type PageAction =
-  | 'next_question' | 'previous_question' | 'repeat' | 'check_answer' | 'submit' | 'next_topic' | 'previous_topic'
+  | 'next_question' | 'previous_question' | 'repeat' | 'read_options' | 'check_answer' | 'submit' | 'next_topic' | 'previous_topic'
   | 'select_option' | 'dictate_answer' | 'confirm_answer' | 'correct_answer' | 'cancel_answer'
   | 'edit_answer'
   | 'dictate_question' | 'send_question' | 'start_lesson'
-  | 'next_section' | 'previous_section' | 'resume_lesson' | 'focus_email' | 'focus_password' | 'focus_name' | 'focus_class'
-  | 'set_language' | 'help' | 'confirmation_prompt'
+  | 'next_section' | 'previous_section' | 'resume_lesson' | 'mark_complete' | 'focus_email' | 'focus_password' | 'focus_name' | 'focus_class'
+  | 'set_language' | 'help' | 'confirmation_prompt' | 'logout' | 'logout_all'
 type Handlers = Partial<Record<PageAction, (arg?: string) => string | void>>
 
 interface AvailableTopic { id: number; title: string; title_hi: string | null; subject_slug: string; class_level: number }
@@ -22,10 +23,23 @@ interface VoiceCtx {
   run: (text: string, viaSpeech?: boolean) => Promise<string>
   register: (h: Handlers) => () => void
   listening: boolean
+  voiceState: VoiceState
   startListening: () => void
   stopListening: () => void
+  toggleSession: () => void
+  /** Speak an asynchronous result (feedback, score, AI answer) when a voice session is active (or when forced). */
+  tell: (text: string, forceSpeak?: boolean) => boolean
 }
-const Ctx = createContext<VoiceCtx>({ run: async () => '', register: () => () => {}, listening: false, startListening: () => {}, stopListening: () => {} })
+const Ctx = createContext<VoiceCtx>({
+  run: async () => '',
+  register: () => () => {},
+  listening: false,
+  voiceState: 'idle',
+  startListening: () => {},
+  stopListening: () => {},
+  toggleSession: () => {},
+  tell: () => false,
+})
 export const useVoice = () => useContext(Ctx)
 
 /** Pages call this to expose their own actions (next question, submit, repeat...) to commands. */
@@ -41,43 +55,140 @@ export function usePageCommands(handlers: Handlers) {
   }, [register, Object.keys(handlers).sort().join(',')])
 }
 
-/** Speak a response with the browser's speech synthesis, if present. */
-export function speak(text: string, lang: VoiceLang) {
+// Single authoritative speech-operation identity: prevents a cancelled utterance's stale
+// onend/onerror/timer callback from releasing the mic or mutating state for a newer utterance.
+let activeSpeechGen = 0
+let activeFallbackTimer: ReturnType<typeof setTimeout> | undefined
+let activeExtraTimer: ReturnType<typeof setTimeout> | undefined
+
+function clearSpeechTimers() {
+  if (activeFallbackTimer !== undefined) {
+    window.clearTimeout(activeFallbackTimer)
+    activeFallbackTimer = undefined
+  }
+  if (activeExtraTimer !== undefined) {
+    window.clearTimeout(activeExtraTimer)
+    activeExtraTimer = undefined
+  }
+}
+
+export function cancelSpeech() {
+  activeSpeechGen += 1
+  clearSpeechTimers()
+  const synth = typeof window !== 'undefined' ? window.speechSynthesis : undefined
+  synth?.cancel()
+}
+
+/** Speak a response with browser speech synthesis. Long text is chunked and guarded by a generation token. */
+export function speak(text: string, lang: VoiceLang, onDone?: () => void) {
   const synth = typeof window !== 'undefined' ? window.speechSynthesis : undefined
   if (!synth || typeof SpeechSynthesisUtterance === 'undefined') return false
+  const gen = ++activeSpeechGen
+  clearSpeechTimers()
   synth.cancel()
-  const u = new SpeechSynthesisUtterance(text)
-  u.lang = SPEECH_LANG[lang]
-  synth.speak(u)
+  let finished = false
+  const finish = () => {
+    if (finished || gen !== activeSpeechGen) return
+    finished = true
+    clearSpeechTimers()
+    onDone?.()
+  }
+  // Some browsers never fire onend, which would otherwise leave the microphone held indefinitely.
+  if (onDone) {
+    activeFallbackTimer = window.setTimeout(() => {
+      if (gen !== activeSpeechGen) return
+      if (!synth.speaking) finish()
+      else activeExtraTimer = window.setTimeout(finish, 60_000)
+    }, Math.max(3000, text.length * 90))
+  }
+  const parts = text.match(/.{1,180}(\s|$)|\S+/gs) ?? [text]
+  try {
+    parts.forEach((part, i) => {
+      const u = new SpeechSynthesisUtterance(part)
+      u.lang = SPEECH_LANG[lang]
+      if (i === parts.length - 1 && onDone) {
+        u.onend = finish
+        u.onerror = finish
+      }
+      synth.speak(u)
+    })
+  } catch {
+    activeSpeechGen += 1
+    clearSpeechTimers()
+    return false
+  }
   return true
 }
 
+function visibleHeadings(): HTMLElement[] {
+  const main = document.querySelector('main')
+  if (!main) return []
+  return [...main.querySelectorAll<HTMLElement>('h1, h2, h3')].filter((el) => {
+    if (el.closest('[aria-hidden="true"]')) return false
+    return Boolean(el.textContent?.trim())
+  })
+}
+
+function readPageOverview(): string {
+  const main = document.querySelector('main')
+  if (!main) return ''
+  const title = main.querySelector<HTMLElement>('h1')?.textContent?.trim()
+  const lead = [...main.querySelectorAll<HTMLElement>('p')]
+    .filter((p) => !p.closest('[aria-hidden="true"]'))
+    .map((p) => p.textContent?.trim() ?? '')
+    .find((t) => t.length >= 20)
+  const sections = visibleHeadings()
+    .filter((h) => h.tagName !== 'H1')
+    .map((h) => h.textContent!.trim())
+    .slice(0, 8)
+  const actions = [...new Set(
+    [...main.querySelectorAll<HTMLElement>('button, nav[aria-label] a[href]')]
+      .filter((el) => !el.closest('[aria-hidden="true"]') && !el.closest('nav[aria-label="Breadcrumb"]'))
+      .map((el) => el.textContent?.trim() ?? '')
+      .filter((t) => t.length > 0 && t.length <= 60),
+  )].slice(0, 6)
+  const parts: string[] = []
+  if (title) parts.push(title)
+  if (lead) parts.push(lead.length > 220 ? `${lead.slice(0, 217).trim()}...` : lead)
+  if (sections.length) parts.push(`Sections: ${sections.join(', ')}.`)
+  if (actions.length) parts.push(`Available actions: ${actions.join(', ')}.`)
+  if (!parts.length) return main.innerText.replace(/^\s*\/\s*$/gm, '').trim()
+  return parts.join(' ')
+}
+
+const STOP_KEY: Record<StopReason, Parameters<typeof say>[0]> = {
+  user: 'session_ended',
+  silence: 'session_silence',
+  mic_denied: 'mic_denied',
+  mic_missing: 'mic_missing',
+  mic_network: 'mic_network',
+  mic_error: 'mic_error',
+}
+
+const LANG_LABEL: Record<VoiceLang, string> = {
+  en: 'English',
+  hi: 'Hindi',
+  hinglish: 'Hinglish',
+  mr: 'Marathi',
+}
+
+const FIELD_LABEL: Record<'content_language' | 'explanation_language' | 'voice_command_language' | 'voice_response_language', string> = {
+  content_language: 'Lesson language',
+  explanation_language: 'AI Teacher explanation language',
+  voice_command_language: 'Voice command language',
+  voice_response_language: 'Voice response language',
+}
+
 const ACTION_LABEL: Record<PageAction, string> = {
-  next_question: 'Next question', previous_question: 'Previous question', repeat: 'Repeat', check_answer: 'Check answer',
+  next_question: 'Next question', previous_question: 'Previous question', repeat: 'Repeat', read_options: 'Read options', check_answer: 'Check answer',
   submit: 'Submit', next_topic: 'Next topic', previous_topic: 'Previous topic',
   select_option: 'Select an option', dictate_answer: 'Answer', confirm_answer: 'Confirm answer',
   correct_answer: 'Correct answer', cancel_answer: 'Cancel answer', start_lesson: 'Start lesson', resume_lesson: 'Resume lesson',
   dictate_question: 'Question', send_question: 'Send question', next_section: 'Next section', previous_section: 'Previous section',
   focus_email: 'Email', focus_password: 'Password', focus_name: 'Name', focus_class: 'Class', help: 'Help',
-  set_language: 'Change language setting', confirmation_prompt: 'Confirmation', edit_answer: 'Edit answer',
+  set_language: 'Change language setting', confirmation_prompt: 'Confirmation', edit_answer: 'Edit answer', mark_complete: 'Mark lesson completed', logout: 'Sign out', logout_all: 'Sign out of all devices',
 }
 
-interface RecognitionResult {
-  transcript: string
-  isFinal?: boolean
-}
-interface Recognition {
-  lang: string
-  continuous: boolean
-  interimResults: boolean
-  maxAlternatives: number
-  onresult: ((event: { resultIndex: number; results: ArrayLike<ArrayLike<RecognitionResult>> }) => void) | null
-  onerror: ((event: { error: string }) => void) | null
-  onend: (() => void) | null
-  start: () => void
-  stop: () => void
-  abort: () => void
-}
 type RecognitionCtor = new () => Recognition
 type SpeechWindow = Window & { SpeechRecognition?: RecognitionCtor; webkitSpeechRecognition?: RecognitionCtor }
 
@@ -91,9 +202,17 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const navigate = useNavigate()
   const location = useLocation()
   const announce = useAnnounce()
-  const { user } = useAuth()
+  const auth = useAuth()
+  const user = auth.user
+  const setUser = auth.setUser
+  const logout = auth.logout
+  const logoutAll = auth.logoutAll
   const voiceCommandLanguage = (user?.voice_command_language ?? 'en') as VoiceLang
   const voiceResponseLanguage = (user?.voice_response_language ?? 'en') as VoiceLang
+  const commandLangRef = useRef<VoiceLang>(voiceCommandLanguage)
+  commandLangRef.current = voiceCommandLanguage
+  const responseLangRef = useRef<VoiceLang>(voiceResponseLanguage)
+  responseLangRef.current = voiceResponseLanguage
   const handlers = useRef<Handlers>({})
   const topics = useRef<AvailableTopic[] | null>(null)
   const pathRef = useRef(location.pathname)
@@ -101,140 +220,130 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   // A consequential action (assessment submission) waiting for a spoken or typed "yes".
   const pending = useRef<{ action: PageAction; path: string; expires: number; prompt: string } | null>(null)
   const lastReply = useRef('')
-  const recognitionRef = useRef<Recognition | null>(null)
-  const intendedListening = useRef(false)
-  const generationRef = useRef(0)
-  const retryRef = useRef(0)
-  const silenceTimerRef = useRef<number | null>(null)
-  const restartTimerRef = useRef<number | null>(null)
-  const lastVoiceCommand = useRef<{ text: string; path: string; at: number } | null>(null)
+  const sessionRef = useRef<VoiceSession | null>(null)
   const previousUser = useRef(user)
+  const headingIdxRef = useRef(-1)
   const runRef = useRef<(text: string, viaSpeech?: boolean) => Promise<string>>(async () => '')
   const [listening, setListening] = useState(false)
+  const [voiceState, setVoiceState] = useState<VoiceState>('idle')
+
+  useEffect(() => { headingIdxRef.current = -1 }, [location.pathname])
 
   const register = useCallback((h: Handlers) => {
     handlers.current = h
     return () => { if (handlers.current === h) handlers.current = {} }
   }, [])
 
+  const tell = useCallback((text: string, forceSpeak = false) => {
+    if (!text.trim()) return false
+    const s = sessionRef.current
+    const active = Boolean(s?.active)
+    if (!active && !forceSpeak) return false
+    const lang = responseLangRef.current
+    if (s?.active) s.hold('speaking')
+    const spoke = speak(text, lang, () => {
+      if (s?.active) s.release()
+    })
+    if (!spoke) {
+      announce(text)
+      if (s?.active) s.release()
+    }
+    return spoke
+  }, [announce])
+
   const stopListening = useCallback(() => {
-    intendedListening.current = false
-    generationRef.current += 1
-    retryRef.current = 0
-    if (silenceTimerRef.current !== null) window.clearTimeout(silenceTimerRef.current)
-    if (restartTimerRef.current !== null) window.clearTimeout(restartTimerRef.current)
-    silenceTimerRef.current = null
-    restartTimerRef.current = null
-    const active = recognitionRef.current
-    recognitionRef.current = null
-    try { active?.abort() } catch { /* Recognition may already have stopped. */ }
-    window.speechSynthesis?.cancel()
+    cancelSpeech()
+    const s = sessionRef.current
+    sessionRef.current = null
+    if (s?.active) s.stop('user')
     setListening(false)
+    setVoiceState('stopped')
   }, [])
 
   const startListening = useCallback(() => {
-    if (intendedListening.current) return
+    if (sessionRef.current?.active) return
     const w = window as SpeechWindow
     const RecognitionCtor = w.SpeechRecognition ?? w.webkitSpeechRecognition
     if (!RecognitionCtor) {
-      announce(say('no_mic', voiceResponseLanguage), 'assertive')
+      const m = say('no_mic', responseLangRef.current)
+      setVoiceState('unsupported')
+      announce(m, 'assertive')
+      speak(m, responseLangRef.current)
       return
     }
-    intendedListening.current = true
-    const generation = ++generationRef.current
-    retryRef.current = 0
-    lastVoiceCommand.current = null
-    setListening(true)
-    announce(say('listening', voiceResponseLanguage))
-
-    const create = () => {
-      if (!intendedListening.current || generation !== generationRef.current) return
-      let r: Recognition
-      try {
-        r = new RecognitionCtor()
-      } catch {
-        stopListening()
-        announce(say('mic_error', voiceResponseLanguage), 'assertive')
-        return
-      }
-      r.lang = SPEECH_LANG[voiceCommandLanguage]
-      r.continuous = true
-      r.interimResults = false
-      r.maxAlternatives = 1
-      r.onresult = (event) => {
-        if (!intendedListening.current || generation !== generationRef.current) return
-        if (silenceTimerRef.current !== null) window.clearTimeout(silenceTimerRef.current)
-        retryRef.current = 0
-        const index = Math.min(event.resultIndex, event.results.length - 1)
-        const result = event.results[index]?.[0]
-        const transcript = result?.transcript.trim()
-        if (transcript && result?.isFinal !== false) {
-          const normalized = transcript.toLocaleLowerCase().replace(/\s+/g, ' ')
-          const previous = lastVoiceCommand.current
-          const now = Date.now()
-          if (!previous || previous.text !== normalized || previous.path !== pathRef.current || now - previous.at > 1800) {
-            lastVoiceCommand.current = { text: normalized, path: pathRef.current, at: now }
-            void runRef.current(transcript, true)
+    const session = new VoiceSession({
+      create: () => new RecognitionCtor(),
+      lang: () => SPEECH_LANG[commandLangRef.current],
+      dedupeKey: (normalized) => `${pathRef.current}:${normalized}`,
+      onStateChange: (next) => setVoiceState(next),
+      onText: (transcript) => {
+        session.hold('processing')
+        let settled = false
+        const timeoutId = window.setTimeout(() => {
+          if (settled) return
+          settled = true
+          const msg = 'That command took too long to finish. Please try again.'
+          if (!speak(msg, responseLangRef.current, () => { if (session.active) session.release() })) {
+            announce(msg, 'assertive')
+            if (session.active) session.release()
           }
-        }
-        silenceTimerRef.current = window.setTimeout(() => {
-          if (intendedListening.current && generation === generationRef.current && recognitionRef.current === r) r.stop()
-        }, 10_000)
-      }
-      r.onerror = (event) => {
-        if (!intendedListening.current || generation !== generationRef.current) return
-        const lang = voiceResponseLanguage
-        const fatal = ['not-allowed', 'service-not-allowed', 'audio-capture', 'language-not-supported', 'bad-grammar'].includes(event.error)
-        const key = event.error === 'not-allowed' || event.error === 'service-not-allowed' ? 'mic_denied'
-          : event.error === 'audio-capture' ? 'mic_missing'
-          : event.error === 'network' ? 'mic_network'
-          : event.error === 'aborted' || event.error === 'no-speech' ? null : 'mic_error'
-        if (key && (fatal || retryRef.current === 0)) announce(say(key, lang), 'assertive')
-        if (fatal) {
-          stopListening()
-          return
-        }
-        retryRef.current += 1
-      }
-      r.onend = () => {
-        if (generation !== generationRef.current) return
-        if (!intendedListening.current) { setListening(false); return }
-        if (retryRef.current >= 5) {
-          stopListening()
-          announce(say('mic_error', voiceResponseLanguage), 'assertive')
-          return
-        }
-        const delay = Math.min(500 * 2 ** retryRef.current, 8_000)
-        restartTimerRef.current = window.setTimeout(() => {
-          restartTimerRef.current = null
-          if (intendedListening.current && generation === generationRef.current) create()
-        }, delay)
-      }
-      recognitionRef.current = r
-      window.speechSynthesis?.cancel()
-      try {
-        r.start()
-      } catch (error) {
-        if (error instanceof DOMException && error.name === 'InvalidStateError') r.onend?.()
-        else {
-          stopListening()
-          announce(say('mic_error', voiceResponseLanguage), 'assertive')
-        }
-      }
-    }
-    create()
-  }, [announce, stopListening, voiceCommandLanguage, voiceResponseLanguage])
+        }, 15_000)
+        void runRef.current(transcript, true)
+          .then(() => {
+            if (settled) return
+            settled = true
+            window.clearTimeout(timeoutId)
+          })
+          .catch(() => {
+            if (settled) return
+            settled = true
+            window.clearTimeout(timeoutId)
+            const msg = 'Could not complete that command. Please try again.'
+            if (!speak(msg, responseLangRef.current, () => { if (session.active) session.release() })) {
+              announce(msg, 'assertive')
+              if (session.active) session.release()
+            }
+          })
+      },
+      onError: (reason) => {
+        announce(say(STOP_KEY[reason], responseLangRef.current), 'assertive')
+      },
+      onStop: (reason) => {
+        if (sessionRef.current === session) sessionRef.current = null
+        setListening(false)
+        if (reason === 'user') return
+        const msg = say(STOP_KEY[reason], responseLangRef.current)
+        if (!speak(msg, responseLangRef.current)) announce(msg, 'assertive')
+      },
+    })
+    sessionRef.current = session
+    setListening(true)
+    session.start()
+    cancelSpeech()
+    announce(say('listening', responseLangRef.current))
+  }, [announce])
+
+  const toggleSession = useCallback(() => {
+    if (sessionRef.current?.active) stopListening()
+    else startListening()
+  }, [startListening, stopListening])
 
   useEffect(() => {
-    function onVoiceShortcut(event: KeyboardEvent) {
-      if (!event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey || event.key.toLowerCase() !== 'v') return
-      event.preventDefault()
-      if (intendedListening.current) stopListening()
-      else startListening()
+    function onKey(event: KeyboardEvent) {
+      if (event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey && event.key.toLowerCase() === 'v') {
+        event.preventDefault()
+        toggleSession()
+        return
+      }
+      // Escape interrupts active TTS while keeping the voice session alive and returning to listening.
+      if (event.key === 'Escape' && sessionRef.current?.active) {
+        cancelSpeech()
+        sessionRef.current.release()
+      }
     }
-    window.addEventListener('keydown', onVoiceShortcut)
-    return () => window.removeEventListener('keydown', onVoiceShortcut)
-  }, [startListening, stopListening])
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [toggleSession])
 
   const run = useCallback(async (text: string, viaSpeech = false) => {
     const lang = (user?.voice_response_language ?? 'en') as VoiceLang
@@ -248,17 +357,86 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     if (intent.type !== 'yes' && intent.type !== 'no') pending.current = null
 
     switch (intent.type) {
+      case 'stop_listening': {
+        const msg = say('session_ended', lang)
+        stopListening()
+        announce(msg)
+        if (viaSpeech) speak(msg, lang)
+        return msg
+      }
+      case 'read_page': {
+        reply = readPageOverview() || say('nothing_to_repeat', lang)
+        break
+      }
+      case 'next_heading':
+      case 'previous_heading': {
+        const hs = visibleHeadings()
+        if (!hs.length) { reply = say('no_headings', lang); break }
+        const step = intent.type === 'next_heading' ? 1 : -1
+        const next = headingIdxRef.current < 0
+          ? (step > 0 ? 0 : hs.length - 1)
+          : Math.max(0, Math.min(headingIdxRef.current + step, hs.length - 1))
+        if (next === headingIdxRef.current && headingIdxRef.current >= 0) {
+          reply = say('no_headings', lang)
+          break
+        }
+        headingIdxRef.current = next
+        const el = hs[next]
+        if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1')
+        el.focus({ preventScroll: false })
+        reply = el.textContent?.trim() || say('no_headings', lang)
+        break
+      }
+      case 'read_options': {
+        const h = handlers.current.read_options
+        reply = h ? (h() || '') : say('not_here', lang, ACTION_LABEL.read_options)
+        break
+      }
+      case 'mark_complete': {
+        const h = handlers.current.mark_complete
+        reply = h ? (h() || '') : say('not_here', lang, ACTION_LABEL.mark_complete)
+        break
+      }
+      case 'logout_all': {
+        if (!user) { reply = say('not_here', lang, ACTION_LABEL.logout_all); break }
+        const prompt = say('confirm_logout_all', lang)
+        pending.current = { action: 'logout_all', path: pathRef.current, expires: Date.now() + 60_000, prompt }
+        reply = prompt
+        break
+      }
+      case 'logout': {
+        if (!user) { reply = say('not_here', lang, ACTION_LABEL.logout); break }
+        const prompt = say('confirm_logout', lang)
+        pending.current = { action: 'logout', path: pathRef.current, expires: Date.now() + 60_000, prompt }
+        reply = prompt
+        break
+      }
       case 'yes': {
         pending.current = null
         if (!waiting) { reply = say('nothing_to_confirm', lang); break }
+        if (waiting.action === 'logout' || waiting.action === 'logout_all') {
+          const fn = waiting.action === 'logout_all' ? logoutAll : logout
+          if (!fn) {
+            reply = 'Could not sign out right now. Please try again.'
+            break
+          }
+          try {
+            await fn()
+            reply = say(waiting.action === 'logout_all' ? 'logged_out_all' : 'logged_out', lang)
+            navigate('/login', { replace: true, state: null })
+          } catch (e) {
+            reply = e instanceof ApiError ? e.message : 'Could not sign out right now. Please try again.'
+          }
+          break
+        }
         const h = handlers.current[waiting.action]
         reply = h ? (h() || '') : say('not_here', lang, ACTION_LABEL[waiting.action])
         break
       }
       case 'no': pending.current = null; reply = waiting ? say('cancelled', lang) : say('nothing_to_confirm', lang); break
-      case 'stop_speaking': synth?.cancel(); announce(say('stopped', lang)); return say('stopped', lang)
-      case 'pause_speaking': if (synth?.speaking) { synth.pause(); announce(say('paused', lang)); return say('paused', lang) } reply = say('nothing_to_repeat', lang); break
-      case 'resume_speaking': if (synth?.paused) { synth.resume(); return '' } reply = say('nothing_to_repeat', lang); break
+      case 'stop_speaking': cancelSpeech(); sessionRef.current?.release(); announce(say('stopped', lang)); return say('stopped', lang)
+      case 'pause_speaking': if (synth?.speaking) { synth.pause(); sessionRef.current?.release(); announce(say('paused', lang)); return say('paused', lang) } reply = say('nothing_to_repeat', lang); break
+      case 'resume_speaking': if (synth?.paused) { sessionRef.current?.hold('speaking'); synth.resume(); return '' } reply = say('nothing_to_repeat', lang); break
       case 'dashboard': go('/', 'dashboard'); break
       case 'settings': go('/settings', 'settings'); break
       case 'progress': {
@@ -299,7 +477,29 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       }
       case 'set_language': {
         const h = handlers.current.set_language
-        reply = h ? (h(`${intent.field}:${intent.value}`) || '') : say('not_here', lang, ACTION_LABEL.set_language)
+        if (h) {
+          reply = h(`${intent.field}:${intent.value}`) || ''
+          break
+        }
+        if (!user) {
+          reply = say('not_here', lang, ACTION_LABEL.set_language)
+          break
+        }
+        try {
+          cancelSpeech()
+          const updated = await api.patch<User>('/api/auth/me', { [intent.field]: intent.value })
+          setUser?.(updated)
+          const replyLang = intent.field === 'voice_response_language' ? intent.value : lang
+          reply = replyLang === 'hi'
+            ? `${FIELD_LABEL[intent.field]} ${LANG_LABEL[intent.value]} कर दी गई है।`
+            : replyLang === 'mr'
+              ? `${FIELD_LABEL[intent.field]} ${LANG_LABEL[intent.value]} केली आहे.`
+              : replyLang === 'hinglish'
+                ? `${FIELD_LABEL[intent.field]} ${LANG_LABEL[intent.value]} set kar di hai.`
+                : `${FIELD_LABEL[intent.field]} set to ${LANG_LABEL[intent.value]}.`
+        } catch (e) {
+          reply = e instanceof ApiError ? e.message : 'Could not save the language setting.'
+        }
         break
       }
       case 'go_back': navigate(-1); reply = lang === 'en' ? 'Going back.' : lang === 'hi' ? 'वापस जा रहे हैं।' : 'Wapas ja rahe hain.'; break
@@ -342,7 +542,18 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
         const found = matchTopics(intent.query, topics.current)
         if (found.length === 1) go(`/topics/${found[0].id}`, found[0].title)
         else if (found.length > 1) reply = say('ambiguous_topic', lang, found.map((f) => f.title).join(', '))
-        else reply = say('topic_not_found', lang, intent.query)
+        else {
+          // Fall back to a unique matching link on the current page (e.g. chapter or resource links).
+          const links = [...document.querySelectorAll<HTMLAnchorElement>('main a[href]')].filter((l) =>
+            l.textContent?.toLowerCase().includes(intent.query.toLowerCase()),
+          )
+          if (links.length === 1) {
+            links[0].click()
+            reply = say('opening', lang, links[0].textContent!.trim())
+          } else {
+            reply = say('topic_not_found', lang, intent.query)
+          }
+        }
         break
       }
       case 'practice': case 'assessment': case 'ask_teacher': {
@@ -406,13 +617,25 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
           : say('not_understood', lang)
       }
     }
+    const s = sessionRef.current
     if (reply) {
       lastReply.current = reply
       // Spoken commands get a spoken reply; typed commands rely on the live region (and the user's screen reader).
-      if (!(viaSpeech && speak(reply, lang))) announce(reply)
+      if (viaSpeech) {
+        if (s?.active) s.hold()
+        if (!speak(reply, lang, () => { if (s?.active) s.release() })) {
+          announce(reply)
+          if (s?.active) s.release()
+        }
+      } else {
+        announce(reply)
+        if (s?.active) s.release()
+      }
+    } else if (s?.active) {
+      s.release()
     }
     return reply
-  }, [navigate, announce, user])
+  }, [navigate, announce, user, setUser, logout, logoutAll, stopListening])
   useEffect(() => { runRef.current = run }, [run])
 
   useEffect(() => stopListening, [stopListening])
@@ -421,5 +644,5 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     previousUser.current = user
   }, [stopListening, user])
 
-  return <Ctx.Provider value={{ run, register, listening, startListening, stopListening }}>{children}</Ctx.Provider>
+  return <Ctx.Provider value={{ run, register, listening, voiceState, startListening, stopListening, toggleSession, tell }}>{children}</Ctx.Provider>
 }

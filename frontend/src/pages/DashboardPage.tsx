@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
 import { PageHeading } from '../lib/a11y'
 import { useApi } from '../lib/useApi'
@@ -6,11 +6,23 @@ import { CLASS_LABEL } from '../lib/api'
 import type { ClassSummary, ProgressSummary } from '../lib/types'
 import { ErrorMessage, Loading } from '../components/Status'
 import { ArrowUpRight, Sparkle } from '../components/Icons'
+import { usePageCommands } from '../lib/voice/VoiceProvider'
 
 export default function DashboardPage() {
   const { user } = useAuth()
+  const navigate = useNavigate()
   const curriculum = useApi<ClassSummary[]>('/api/curriculum')
   const progress = useApi<ProgressSummary>('/api/progress')
+
+  usePageCommands({
+    resume_lesson: () => {
+      const recent = progress.data?.recent ?? []
+      if (!recent.length) return 'You have not started any lessons yet. Say open physics to begin.'
+      const target = recent.find((r) => r.lesson_status !== 'completed') ?? recent[0]
+      navigate(`/topics/${target.topic_id}`)
+      return `Opening ${target.topic_title}.`
+    },
+  })
 
   // Show the student's own class first.
   const classes = [...(curriculum.data ?? [])].sort((a, b) =>

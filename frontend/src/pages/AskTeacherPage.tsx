@@ -6,7 +6,7 @@ import { useAuth } from '../lib/auth'
 import { useApi } from '../lib/useApi'
 import type { AskResult, PracticeSet, User } from '../lib/types'
 import { Breadcrumbs } from '../components/Status'
-import { speak, usePageCommands } from '../lib/voice/VoiceProvider'
+import { speak, usePageCommands, useVoice } from '../lib/voice/VoiceProvider'
 import { say, type VoiceLang } from '../lib/voice/messages'
 
 const LANGS = [
@@ -19,6 +19,7 @@ export default function AskTeacherPage() {
   const { topicId } = useParams()
   const [searchParams] = useSearchParams()
   const { user, setUser } = useAuth()
+  const { tell } = useVoice()
   const announce = useAnnounce()
   // Topic title for context; the practice endpoint is light and never reveals answers.
   const topic = useApi<PracticeSet>(topicId ? `/api/topics/${topicId}/practice` : null)
@@ -67,13 +68,21 @@ export default function AskTeacherPage() {
   })
 
   useEffect(() => {
-    if (!result || !answerByVoice.current) return
+    if (!result) return
+    const fromVoice = answerByVoice.current
     answerByVoice.current = false
-    const response = result.outcome === 'answered'
+    const response = (result.outcome === 'answered'
       ? result.answer ?? result.message
-      : `${result.message} ${result.lesson_passages.map((p) => p.text).join(' ')}`
-    if (!speak(response, (user?.voice_response_language ?? 'en') as VoiceLang)) announce(response)
-  }, [announce, result, user?.voice_response_language])
+      : `${result.message} ${result.lesson_passages.map((p) => p.text).join(' ')}`).trim()
+    if (!response) {
+      announce(result.message || 'The AI Teacher returned an empty response.', 'assertive')
+      return
+    }
+    if (!tell(response, fromVoice)) {
+      if (fromVoice && speak(response, (user?.voice_response_language ?? 'en') as VoiceLang)) return
+      announce(response)
+    }
+  }, [announce, result, tell, user?.voice_response_language])
 
   const title = topic.data?.topic_title
 
@@ -91,8 +100,11 @@ export default function AskTeacherPage() {
     if (busy) return
     const q = question.trim()
     if (q.length < 2) {
-      setErr('Please type a question first.')
-      announce('Please type a question first.', 'assertive')
+      const m = 'Please say or type a question first.'
+      const fromVoice = answerByVoice.current
+      answerByVoice.current = false
+      setErr(m)
+      if (!tell(m, fromVoice)) announce(m, 'assertive')
       return
     }
     setBusy(true)
@@ -108,10 +120,10 @@ export default function AskTeacherPage() {
     } catch (e) {
       const m = e instanceof ApiError ? e.message : 'Could not reach the AI Teacher.'
       setErr(m)
-      if (answerByVoice.current) {
-        answerByVoice.current = false
-        if (!speak(m, (user?.voice_response_language ?? 'en') as VoiceLang)) announce(m, 'assertive')
-      } else {
+      const fromVoice = answerByVoice.current
+      answerByVoice.current = false
+      if (!tell(m, fromVoice)) {
+        if (fromVoice && speak(m, (user?.voice_response_language ?? 'en') as VoiceLang)) return
         announce(m, 'assertive')
       }
     } finally {
