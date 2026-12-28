@@ -249,6 +249,7 @@ def topic_detail(
             review_notes=content.review_notes,
         ),
         lesson_status=prog.lesson_status,
+        lesson_section=prog.lesson_section,
         previous_topic=TopicNav(id=prev_t.id, title=prev_t.title) if prev_t else None,
         next_topic=TopicNav(id=next_t.id, title=next_t.title) if next_t else None,
         practice_count=len(approved_questions(db, topic.id, QuestionKind.practice)),

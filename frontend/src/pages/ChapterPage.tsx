@@ -33,7 +33,7 @@ export default function ChapterPage() {
       <p className="mb-5 text-muted">
         {data.completed_topic_count} of {data.available_topic_count} topics completed.
       </p>
-      <ol aria-labelledby="topics-heading" className="grid gap-4">
+      <ol aria-labelledby="topics-heading" className={`atlas-section subject-${data.subject_slug} grid gap-4`}>
         {data.topics.map((t, i) => {
           const status = t.availability !== 'available'
             ? AVAILABILITY_LABEL[t.availability]

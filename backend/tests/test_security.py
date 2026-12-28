@@ -56,7 +56,12 @@ def test_security_headers(client):
 
 
 def test_production_refuses_insecure_settings():
-    bad = Settings(environment="production", secret_key=INSECURE_SECRET, cookie_secure=False)
+    bad = Settings(
+        environment="production",
+        secret_key=INSECURE_SECRET,
+        cookie_secure=False,
+        database_url="postgresql+psycopg://saarthi:saarthi_dev@localhost:5432/saarthi",
+    )
     problems = production_problems(bad)
     assert len(problems) >= 3
     good = Settings(
@@ -106,7 +111,10 @@ def test_review_rejects_question_from_other_topic(reviewer):
 def test_reviewer_sees_answer_keys_students_do_not(reviewer):
     tid = reviewer.get("/api/review/topics").json()[0]["topic_id"]
     qs = reviewer.get(f"/api/review/topics/{tid}/questions").json()
-    assert qs and all(q["correct_option"] or q["numeric_answer"] is not None for q in qs)
+    assert qs and all(
+        q["correct_option"] or q["numeric_answer"] is not None or q["accepted_answers"]
+        for q in qs
+    )
 
 
 def test_student_cannot_read_review_questions(student):
@@ -174,16 +182,21 @@ def test_downloads_with_preview_session_header(monkeypatch):
     c = TestClient(app)  # no cookies, like the preview proxy
     h = {"X-Saarthi-Session": tok, **HDR}
     tid = _topic_by_slug("electrochemical-cells")
-    r = c.get(f"/api/topics/{tid}/braille?format=brf", headers=h)
-    assert r.status_code == 200
-    assert r.headers["content-type"] == "application/octet-stream"
-    assert r.headers["content-disposition"].startswith("attachment;") and r.headers["content-disposition"].endswith('.brf"')
-    assert r.content and all(32 <= b < 127 or b in (10, 12, 13) for b in r.content)  # North American ASCII braille
-    r = c.get(f"/api/topics/{tid}/tactile/daniell-cell?format=svg", headers=h)
-    assert r.status_code == 200 and r.headers["content-type"].startswith("image/svg+xml")
-    assert r.headers["content-disposition"] == 'attachment; filename="daniell-cell.svg"'
-    import xml.etree.ElementTree as ET
-    assert ET.fromstring(r.content).tag.endswith("svg")
+    import shutil
+    if shutil.which("lou_translate"):
+        r = c.get(f"/api/topics/{tid}/braille?format=brf", headers=h)
+        assert r.status_code == 200
+        assert r.headers["content-type"] == "application/octet-stream"
+        assert r.headers["content-disposition"].startswith("attachment;") and r.headers["content-disposition"].endswith('.brf"')
+        assert r.content and all(32 <= b < 127 or b in (10, 12, 13) for b in r.content)  # North American ASCII braille
+        r = c.get(f"/api/topics/{tid}/tactile/daniell-cell?format=svg", headers=h)
+        assert r.status_code == 200 and r.headers["content-type"].startswith("image/svg+xml")
+        assert r.headers["content-disposition"] == 'attachment; filename="daniell-cell.svg"'
+        import xml.etree.ElementTree as ET
+        assert ET.fromstring(r.content).tag.endswith("svg")
+    else:
+        assert c.get(f"/api/topics/{tid}/braille?format=brf", headers=h).status_code == 503
+        assert c.get(f"/api/topics/{tid}/tactile/daniell-cell?format=svg", headers=h).status_code == 503
 
 
 def test_preview_header_keeps_student_data_isolated(monkeypatch):
@@ -202,3 +215,49 @@ def test_preview_header_keeps_student_data_isolated(monkeypatch):
     assert p["topics_started"] == 0 and p["topics_completed"] == 0
     # Student tokens never reach reviewer-only data.
     assert c.get("/api/review/topics", headers={"X-Saarthi-Session": other}).status_code == 403
+
+
+def test_concurrent_registration_with_same_email_never_returns_500():
+    import threading
+
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    body = {"email": "Race.Student@example.com", "password": "race-password-1", "display_name": "Race", "class_level": 11}
+    codes: list[int] = []
+
+    def go(email: str):
+        r = TestClient(app).post("/api/auth/register", json={**body, "email": email}, headers={"X-Requested-With": "saarthi"})
+        codes.append(r.status_code)
+
+    threads = [threading.Thread(target=go, args=(e,)) for e in ["Race.Student@example.com", "race.student@example.com"] * 3]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert sorted(codes) == [201, 409, 409, 409, 409, 409]
+
+
+def test_registration_is_rate_limited_per_client_address(client, monkeypatch):
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "register_max_per_ip_per_hour", 2)
+    hdr = {"X-Requested-With": "saarthi"}
+    for i in range(2):
+        r = client.post("/api/auth/register", json={"email": f"limit{i}@example.com", "password": "limit-password-1", "display_name": "L", "class_level": 12}, headers=hdr)
+        assert r.status_code == 201, r.text
+    r = client.post("/api/auth/register", json={"email": "limit9@example.com", "password": "limit-password-1", "display_name": "L", "class_level": 12}, headers=hdr)
+    assert r.status_code == 429
+    assert r.headers["Retry-After"] == "3600"
+    assert "wait an hour" in r.json()["detail"]
+
+
+def test_test_suite_refuses_non_test_databases():
+    import pytest
+
+    from tests.conftest import _assert_test_database
+
+    with pytest.raises(RuntimeError, match="must end with '_test'"):
+        _assert_test_database("postgresql+psycopg://saarthi:pw@db.example.com:5432/saarthi")
+    _assert_test_database("postgresql+psycopg://saarthi:pw@localhost:5432/saarthi_test")

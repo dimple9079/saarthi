@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
 import { PageHeading } from '../lib/a11y'
 import { useApi } from '../lib/useApi'
@@ -6,11 +6,26 @@ import { CLASS_LABEL } from '../lib/api'
 import type { ClassSummary, ProgressSummary } from '../lib/types'
 import { ErrorMessage, Loading } from '../components/Status'
 import { ArrowUpRight, Sparkle } from '../components/Icons'
+import { usePageCommands } from '../lib/voice/VoiceProvider'
+import type { VoiceLang } from '../lib/voice/messages'
+import { reply } from '../lib/voice/replies'
 
 export default function DashboardPage() {
   const { user } = useAuth()
+  const navigate = useNavigate()
+  const voiceLanguage = (user?.voice_response_language ?? 'en') as VoiceLang
   const curriculum = useApi<ClassSummary[]>('/api/curriculum')
   const progress = useApi<ProgressSummary>('/api/progress')
+
+  usePageCommands({
+    resume_lesson: () => {
+      const recent = progress.data?.recent ?? []
+      if (!recent.length) return reply('no_lessons_started', voiceLanguage)
+      const target = recent.find((r) => r.lesson_status !== 'completed') ?? recent[0]
+      navigate(`/topics/${target.topic_id}`)
+      return reply('continue_opening', voiceLanguage, target.topic_title)
+    },
+  })
 
   // Show the student's own class first.
   const classes = [...(curriculum.data ?? [])].sort((a, b) =>
@@ -21,7 +36,7 @@ export default function DashboardPage() {
 
   return (
     <>
-      <div className="relative grid gap-8 lg:grid-cols-[1.4fr_1fr] lg:items-end mb-12">
+      <div className="atlas-hero p-6 sm:p-8 grid gap-8 lg:grid-cols-[1.4fr_1fr] lg:items-end mb-12">
         <div className="relative">
           <Sparkle className="twinkle absolute -top-2 right-4 hidden sm:block" />
           <PageHeading title="Dashboard" size="xl" eyebrow={<>{user?.class_level ? CLASS_LABEL[user.class_level] : 'Student'} · CBSE Science · Pilot</>}>
@@ -32,7 +47,7 @@ export default function DashboardPage() {
           </p>
         </div>
 
-        <section aria-labelledby="progress-heading" className="card p-5 sm:p-6 lift" data-reveal>
+        <section aria-labelledby="progress-heading" className="atlas-panel p-5 sm:p-6" data-reveal>
           <h2 id="progress-heading" className="eyebrow mb-3">Your progress</h2>
           {progress.loading && <Loading what="your progress" />}
           {progress.error && <ErrorMessage error={progress.error} />}
@@ -41,8 +56,8 @@ export default function DashboardPage() {
               <p aria-hidden="true" className="display text-5xl sm:text-6xl">
                 {p.topics_completed}<span className="text-muted text-3xl sm:text-4xl"> / {p.available_topics}</span>
               </p>
-              <div aria-hidden="true" className="mt-3 h-3 rounded-full border-[1.5px] border-[var(--line)] bg-[var(--bg-2)] overflow-hidden">
-                <div className="h-full bg-[var(--accent)] transition-[width] duration-700" style={{ width: `${pct}%` }} />
+              <div aria-hidden="true" className="atlas-progress mt-3">
+                <span style={{ width: `${pct}%` }} />
               </div>
               <p className="mt-3">
                 You have completed {p.topics_completed} of {p.available_topics} available topics, and opened{' '}
@@ -117,7 +132,7 @@ export default function DashboardPage() {
             <ul className="grid gap-5 sm:grid-cols-2">
               {c.subjects.map((s, i) => (
                 <li key={s.slug} data-reveal style={{ ['--d' as string]: `${i * 70}ms` }}>
-                  <Link to={`/class/${c.class_level}/${s.slug}`} className="ticket h-full">
+                  <Link to={`/class/${c.class_level}/${s.slug}`} className={`ticket subject-card subject-${s.slug} h-full`}>
                     <span className="ticket-body">
                       <span className="block font-display font-extrabold text-xl" style={{ fontVariationSettings: "'wdth' 112" }}>
                         {CLASS_LABEL[c.class_level]} {s.name}

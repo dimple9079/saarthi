@@ -34,7 +34,7 @@ export function PageHeading({ children, title, eyebrow, size = 'md' }: { childre
   }, [title])
   const cls = size === 'xl' ? 'text-[clamp(2.4rem,7vw,5.25rem)]' : 'text-[clamp(1.9rem,4.6vw,3.1rem)]'
   return (
-    <div className="mb-5">
+    <div className="atlas-page-heading mb-5">
       {eyebrow && <p className="eyebrow mb-3">{eyebrow}</p>}
       <h1 ref={ref} tabIndex={-1} className={`display ${cls} text-ink break-words`}>
         {children}

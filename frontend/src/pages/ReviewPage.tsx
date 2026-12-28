@@ -31,6 +31,7 @@ interface RQ {
   prompt: string
   qtype: string
   options: { id: string; text: string }[] | null
+  accepted_answers: string[] | null
   correct_option: string | null
   numeric_answer: number | null
   tolerance: number | null
@@ -76,7 +77,7 @@ export function ReviewListPage() {
       {loading && <Loading what="topics" />}
       {error && <ErrorMessage error={error} />}
       {data && (
-        <div className="table-wrap" tabIndex={0} role="region" aria-label="Topics awaiting review"><table className="w-full border-collapse">
+        <div className="table-wrap atlas-review-table" tabIndex={0} role="region" aria-label="Topics awaiting review"><table className="w-full border-collapse">
           <caption className="text-left font-semibold p-3">{data.length} topics, {data.reduce((a, t) => a + t.questions, 0)} questions</caption>
           <thead>
             <tr>
@@ -177,7 +178,7 @@ export function ReviewTopicPage() {
         {questions.error && <ErrorMessage error={questions.error} />}
         <ol className="space-y-4">
           {questions.data?.map((q) => (
-            <li key={q.id} className="card-soft p-4">
+            <li key={q.id} className="card-soft atlas-review-question p-4">
               <h3 className="font-semibold">{qLabel(q.id)}</h3>
               <p>{q.prompt}</p>
               {q.options && (
@@ -190,6 +191,9 @@ export function ReviewTopicPage() {
               {q.qtype === 'numeric' && (
                 <p>Answer key: {q.numeric_answer} {q.unit ?? ''}, accepted within plus or minus {q.tolerance ?? 0}.</p>
               )}
+              {q.qtype === 'short_answer' && (
+                <p>Accepted short answers: {q.accepted_answers?.join('; ') || 'No accepted answer configured.'}</p>
+              )}
               <p className="text-muted">Explanation: {q.explanation}</p>
             </li>
           ))}
@@ -198,7 +202,7 @@ export function ReviewTopicPage() {
 
       <section aria-labelledby="form-h" className="mb-8">
         <h2 id="form-h" className="h2">Record a review</h2>
-        <form onSubmit={submit} className="card p-5 sm:p-7 space-y-5 max-w-3xl" noValidate>
+        <form onSubmit={submit} className="card atlas-review-form p-5 sm:p-7 space-y-5 max-w-3xl" noValidate>
           <div>
             <label htmlFor="rv-target" className="label">What are you reviewing?</label>
             <select id="rv-target" value={target} onChange={(e) => setTarget(e.target.value)} className="field">

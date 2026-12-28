@@ -1,8 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Navigate, useLocation, useNavigate } from 'react-router-dom'
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
 import { PageHeading, useAnnounce } from '../lib/a11y'
 import { ApiError } from '../lib/api'
+import { usePageCommands } from '../lib/voice/VoiceProvider'
+import { say } from '../lib/voice/messages'
+import VoiceAccessPanel from '../components/VoiceAccessPanel'
+import { rememberedVoiceLanguages } from '../lib/voice/rememberedLanguage'
+import { reply } from '../lib/voice/replies'
 
 export default function LoginPage() {
   const { user, login } = useAuth()
@@ -14,23 +19,38 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
+  const formRef = useRef<HTMLFormElement>(null)
   const errorRef = useRef<HTMLDivElement>(null)
+  const submitInFlight = useRef(false)
   const [errorCount, setErrorCount] = useState(0)
   // Move focus to the error so screen-reader and keyboard users learn about it immediately.
   useEffect(() => {
     if (errorCount) errorRef.current?.focus()
   }, [errorCount])
+  usePageCommands({
+    focus_email: () => focusField('email', 'Email'),
+    focus_password: () => focusField('password', 'Password'),
+    help: () => say('auth_help', rememberedVoiceLanguages().response),
+    submit: () => {
+      if (submitInFlight.current) return reply('signin_in_progress', rememberedVoiceLanguages().response)
+      formRef.current?.requestSubmit()
+      return reply('signin_submitting', rememberedVoiceLanguages().response)
+    },
+    confirmation_prompt: () => say('confirm_signin', rememberedVoiceLanguages().response),
+  })
 
   const from = (location.state as { from?: string } | null)?.from ?? '/'
   if (user) return <Navigate to={from} replace />
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault()
+    if (submitInFlight.current) return
     if (!email.trim() || !password) {
       setError('Enter both your email and your password.')
       setErrorCount((c) => c + 1)
       return
     }
+    submitInFlight.current = true
     setSubmitting(true)
     setError(null)
     try {
@@ -41,6 +61,7 @@ export default function LoginPage() {
       setError(err instanceof ApiError ? err.message : 'Sign in failed. Please try again.')
       setErrorCount((c) => c + 1)
     } finally {
+      submitInFlight.current = false
       setSubmitting(false)
     }
   }
@@ -65,14 +86,14 @@ export default function LoginPage() {
       </div>
 
       <div className="relative space-y-5">
-        <div className="card p-6 sm:p-7 shadow-[6px_6px_0_var(--shadow)]">
+        <div className="login-atlas p-6 sm:p-7">
           {error && (
             <div ref={errorRef} tabIndex={-1} role="alert" id="login-error" className="notice notice-bad mb-4 pop-in">
               <strong>Sign in problem: </strong>
               {error}
             </div>
           )}
-          <form onSubmit={onSubmit} noValidate aria-describedby={error ? 'login-error' : undefined}>
+          <form ref={formRef} onSubmit={onSubmit} noValidate aria-describedby={error ? 'login-error' : undefined}>
             <div className="mb-4">
               <label htmlFor="email" className="label">
                 Email
@@ -114,35 +135,38 @@ export default function LoginPage() {
             </button>
           </form>
         </div>
-        <section aria-labelledby="demo-heading" className="ticket !shadow-none !grid-cols-[1fr_auto] rotate-[-1deg]">
-          <div className="ticket-body">
-            <h2 id="demo-heading" className="eyebrow mb-2">Demo account</h2>
-            <p>
-              Email: <span className="font-mono">demo.student@saarthi.app</span>
-            </p>
-            <p>
-              Password: <span className="font-mono">saarthi-demo-2026</span>
-            </p>
-          </div>
-          <div className="ticket-tab">
-            <button type="button" className="btn btn-dark btn-sm !px-3" onClick={() => { setEmail('demo.student@saarthi.app'); setPassword('saarthi-demo-2026'); announce('Demo account details filled in. Press Sign in.'); document.getElementById('email')?.focus() }}>
-              Use demo
-            </button>
-          </div>
-        </section>
+        <VoiceAccessPanel />
+        {import.meta.env.DEV && (
+          <section aria-labelledby="demo-heading" className="ticket !shadow-none !grid-cols-[1fr_auto] rotate-[-1deg]">
+            <div className="ticket-body">
+              <h2 id="demo-heading" className="eyebrow mb-2">Local development demo</h2>
+              <p>Demo account credentials are available only in the local development build.</p>
+            </div>
+            <div className="ticket-tab">
+              <button type="button" className="btn btn-dark btn-sm !px-3" onClick={() => { setEmail('demo.student@saarthi.app'); setPassword('saarthi-demo-2026'); announce('Local demo account details filled in. Press Sign in.'); document.getElementById('email')?.focus() }}>
+                Use demo
+              </button>
+            </div>
+          </section>
+        )}
+        <p className="text-sm text-muted">
+          New to SAARTHI? <Link to="/register">Create an account</Link>.
+        </p>
       </div>
     </div>
   )
 }
 
-/** Floating decorative shapes from the reference hero. Hidden from assistive technology; static with reduced motion. */
+function focusField(id: string, label: string) {
+  document.getElementById(id)?.focus()
+  return say('field_focused', 'en', label)
+}
+
+/** A quiet orbital diagram, decorative only. */
 function Decor() {
   return (
-    <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 hidden md:block">
-      <span className="float absolute top-[2%] left-[46%] w-7 h-7 rounded-full bg-[var(--accent)]" />
-      <span className="float absolute -top-[6%] right-[-1%] w-14 h-14 rounded-full border-[10px] border-[#C9E265]" style={{ animationDelay: '-2s', ['--r' as string]: '20deg' }} />
-      <span className="float absolute -bottom-[10%] right-[30%] w-6 h-14 rounded-full bg-[#5B5BD6]" style={{ animationDelay: '-4s', ['--r' as string]: '-30deg' }} />
-      <span className="float absolute -bottom-[8%] left-[2%] w-4 h-4 rounded-full border-2 border-[var(--accent)]" style={{ animationDelay: '-1s' }} />
+    <div aria-hidden="true" className="atlas-login-art pointer-events-none -z-10 hidden md:block">
+      <span />
     </div>
   )
 }

@@ -60,10 +60,10 @@ export default function Layout() {
       </a>
 
       <header className="wrap pt-3 sm:pt-4">
-        <div className="card flex items-center gap-3 px-3 py-2 sm:px-4 !rounded-full">
+        <div className="atlas-header flex items-center gap-3 px-3 py-2 sm:px-4 !rounded-full">
           <Link to="/" className="flex items-center gap-2 no-underline font-display font-extrabold text-lg tracking-tight shrink-0 rounded-full">
             <Logo />
-            <span style={{ fontVariationSettings: "'wdth' 112" }}>SAART<span className="text-[var(--accent-text)]">HI</span></span>
+            <span className="atlas-wordmark">SAART<span className="text-[var(--accent-text)]">HI</span><span className="atlas-kicker">Learning Atlas</span></span>
             <span className="sr-only">, home</span>
           </Link>
 
@@ -130,16 +130,16 @@ export default function Layout() {
         </dialog>
       )}
 
-      <main id="main" tabIndex={-1} className="wrap py-8 sm:py-10 outline-none">
+      <main id="main" tabIndex={-1} className="wrap atlas-main py-8 sm:py-10 outline-none">
         <div key={location.pathname} className="page-enter">
           <Outlet />
         </div>
       </main>
 
       <footer className="wrap pb-8">
-        <div className="border-t-[1.5px] border-[var(--line)] pt-5 flex flex-wrap items-center justify-between gap-3 text-sm text-muted">
-          <p>SAARTHI prototype. Lessons are aligned to NCERT textbooks and the CBSE syllabus; explanations are original.</p>
-          <p className="eyebrow !text-[0.68rem]">Pilot · 4 chapters · 11 topics</p>
+        <div className="atlas-footer pt-5 flex flex-wrap items-center justify-between gap-3 text-sm">
+          <p>SAARTHI Learning Atlas · approved CBSE science lessons</p>
+          <p className="eyebrow !text-[0.68rem]">Class XI–XII · 4 chapters · 11 topics</p>
         </div>
       </footer>
     </VoiceProvider>

@@ -2,7 +2,7 @@
 
 Accessible STEM learning prototype for fully blind CBSE Class XI–XII Science students (GHCI Hackathon).
 
-Status: **Phase 1 (foundation and curriculum) complete.** See [PROGRESS.md](PROGRESS.md) for what is implemented and tested.
+Status: **Phases 1–3 complete locally; Phase 4 (deployment and demo readiness) is in progress.** See [PROGRESS.md](PROGRESS.md) for verified functionality and remaining limits.
 
 ## Stack
 
@@ -19,6 +19,7 @@ Requires PostgreSQL, Python 3.12 and Node 20+.
 
 ```bash
 # Database (example)
+# Only for a brand-new local database. Do not run these setup commands against an existing database.
 createuser -P saarthi            # password: saarthi_dev (dev only)
 createdb -O saarthi saarthi
 createdb -O saarthi saarthi_test
@@ -45,8 +46,14 @@ Demo account: `demo.student@saarthi.app` / `saarthi-demo-2026`.
 ```bash
 cd backend && .venv/bin/python -m pytest -q        # uses the saarthi_test database
 cd frontend && npm test                            # Vitest
-cd frontend && npm run e2e                         # Playwright + axe; needs the app running on :8000
+cd frontend && npm run build && npm run e2e         # Playwright + axe; needs the app running on :8000
 ```
+
+The browser tests create many accounts, so start the API for them with a higher sign-up limit:
+`SAARTHI_REGISTER_MAX_PER_IP_PER_HOUR=1000 .venv/bin/uvicorn app.main:app --port 8000`.
+The backend fixture refuses to run unless the database name ends in `_test`.
+
+Before running backend tests, inspect the test fixture and confirm its effective database target is a disposable, isolated test database. The backend fixture resets the schema; never point it at a development database with user data or at production. If the target cannot be confirmed, do not run the backend suite.
 
 ## Content approval rule
 
@@ -64,3 +71,25 @@ Hindi and Hinglish AI explanations are off by default; set `SAARTHI_LLM_NON_ENGL
 
 ## Commands and voice
 Every page has a Command box. Typed commands and speech-recognition transcripts go through the same rule-based parser (`frontend/src/lib/voice/intents.ts`, no AI), in English, Hindi or Hinglish, for example "open physics", "agla sawal", "जमा करो". "Speak a command" uses the browser's Web Speech API where available. Language settings for lessons, AI explanations, voice commands and voice replies are independent (Settings page).
+
+## Using SAARTHI by voice alone
+Press **Alt+Shift+V** (or the "Start voice control" button) once. SAARTHI then keeps listening between
+replies, so a blind student can do the whole journey without the keyboard: open a subject and topic,
+"start lesson" (continuous narration, "pause", "resume lesson", "next section", "stop"), "mark complete",
+practice ("option B", "check answer", "next question"; a summary is spoken at the end), the assessment
+(dictated answers are confirmed with yes/no, "submit" asks for confirmation and names unanswered
+questions), results, progress, "continue lesson", "ask teacher" with a dictated question, and "sign out"
+(confirmed). Say "help" on any page for the commands available there.
+
+- SAARTHI does not listen while it is speaking, so it never hears its own voice as a command.
+  With **headphone mode** on (Settings, or say "headphone mode on") it does listen while speaking,
+  for short interrupt commands only ("stop", "pause", "next section", "repeat").
+- Commands are predefined intents (English, Hindi, Hinglish); this is not free natural-language understanding.
+- Limits: after about 10 silent listening rounds (1–2 minutes) voice control turns itself off and
+  says so; press Alt+Shift+V again. Sign-in email and password are typed (screen reader or keyboard);
+  passwords are never spoken or dictated, by design. Spoken replies follow the voice response language (English, Hindi, Hinglish, Marathi); lesson and question content stays in the lesson language. The Marathi and Hindi wording has not been reviewed by native-speaker teachers yet.
+  Without headphone mode, "pause" during narration works only between sections; Escape always stops speech.
+- If speech recognition is unavailable or the microphone is denied, SAARTHI says so and the Command box
+  accepts the same commands typed.
+- Tested with a simulated recogniser and speech synthesiser in Chromium. Real microphones, recognition
+  accuracy, NVDA/JAWS and testing with blind students have not been done yet.

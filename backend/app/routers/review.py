@@ -111,8 +111,9 @@ class ReviewQuestionOut(BaseModel):
     kind: str
     order: int
     prompt: str
-    qtype: str
+    qtype: Literal["mcq", "numeric", "short_answer"]
     options: list[dict] | None
+    accepted_answers: list[str] | None
     correct_option: str | None
     numeric_answer: float | None
     tolerance: float | None

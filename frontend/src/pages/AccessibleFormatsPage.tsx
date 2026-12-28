@@ -99,7 +99,7 @@ export default function AccessibleFormatsPage() {
         {braille.loading && !braille.data && <p role="status" className="flex items-center gap-2"><span aria-hidden="true" className="spinner" />Preparing braille…</p>}
         {braille.error && <p role="alert" className="notice notice-bad">{braille.error.message}</p>}
         {braille.data && (
-          <div aria-live="polite" aria-busy={braille.loading} className="card p-5 sm:p-6">
+          <div aria-live="polite" aria-busy={braille.loading} className="atlas-panel p-5 sm:p-6">
             <ul className="list-disc pl-6 mb-3">
               <li>English text: {braille.data.standards.prose}.</li>
               <li>Mathematics: {braille.data.standards.mathematics}.</li>

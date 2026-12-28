@@ -8,7 +8,7 @@ from app.content_access import approved_content, count_approved_topics
 from app.db import get_db
 from app.deps import require_student
 from app.models import AssessmentAttempt, Chapter, Topic, TopicProgress, User
-from app.schemas import AssessmentProgress, ProgressSummary, RecentTopic
+from app.schemas import AssessmentProgress, LessonPositionIn, LessonPositionOut, ProgressSummary, RecentTopic
 
 router = APIRouter(prefix="/api/progress", tags=["progress"])
 
@@ -96,3 +96,36 @@ def mark_complete(topic_id: int, db: Session = Depends(get_db), user: User = Dep
     prog.last_opened_at = now
     db.commit()
     return {"topic_id": topic_id, "lesson_status": "completed"}
+
+
+@router.put("/topics/{topic_id}/lesson-position", response_model=LessonPositionOut)
+def save_lesson_position(
+    topic_id: int,
+    data: LessonPositionIn,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_student),
+):
+    topic = db.get(Topic, topic_id)
+    if topic is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Topic not found.")
+    content = approved_content(db, topic_id, user.content_language)
+    if content is None and user.content_language != "en":
+        content = approved_content(db, topic_id, "en")
+    if content is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Topic not found.")
+    sections = content.body.get("sections", [])
+    if data.section_index >= len(sections):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "That lesson section does not exist.")
+
+    progress = db.scalars(
+        select(TopicProgress).where(TopicProgress.user_id == user.id, TopicProgress.topic_id == topic_id)
+    ).first()
+    now = datetime.now(UTC)
+    if progress is None:
+        progress = TopicProgress(user_id=user.id, topic_id=topic_id, lesson_section=data.section_index)
+        db.add(progress)
+    else:
+        progress.lesson_section = data.section_index
+        progress.last_opened_at = now
+    db.commit()
+    return LessonPositionOut(topic_id=topic_id, section_index=progress.lesson_section)

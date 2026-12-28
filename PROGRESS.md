@@ -83,3 +83,83 @@ Phase 3 complete (local): all 4 showcase chapters have lessons, practice, assess
 
 ## Next tasks
 - Phase 4: deployment with a hosted OpenAI-compatible free-tier key held as a server secret, plus login rate limiting.
+
+## Latest implementation and verification (24 Dec 2026)
+
+- Added public registration at `/register`, wired to the existing registration API, with labeled fields, password guidance, focused validation errors, and explicit voice-access disclosures. Login and registration voice submissions require the existing spoken confirmation flow and guard against duplicate in-flight submissions.
+- Improved Web Speech recognition processing: use the current final result, suppress quick duplicate transcripts, restart after normal end with bounded backoff, stop on fatal permission/device errors, and cancel timers/recognition when explicitly stopped or signed out. Unit tests use a mocked recognizer; real microphone permissions, recognition accuracy, and speech synthesis remain unverified.
+- Added voice question entry and explicit “send question” handling on AI Teacher; typed/voice responses retain accessible announcements, and voice-submitted answers are spoken when browser speech synthesis exists.
+- Assessment drafts now use server-side version checks to prevent stale saves, retain the student's local answers on conflict, show recovery choices, and delete drafts within successful submission. Assessment submissions include a user/topic-scoped idempotency key so retrying the same request returns the existing attempt. Two additive migrations are present; they were not applied to any configured database.
+- Latest frontend tests: `npm run test` — 108 passed across 5 files. TypeScript/production build: `npm run build` — passed. `npm run lint` — exit 0 with warnings listed in the terminal output; no lint errors.
+- Backend: a direct route smoke test against an explicitly created `sqlite+pysqlite:///:memory:` database passed draft restore/version conflict, idempotent submission, and draft cleanup checks. `alembic heads` reports `b1784a2d6c9e (head)`. No project backend test suite, configured PostgreSQL database, migration application, or user data was touched.
+- Browser verification: local Vite rendered login and registration at desktop and mobile viewport sizes in light and dark themes; the registration empty-form error was visible, focused, and announced. The Vite `/api` proxy returned HTTP 502 because the local backend/database connection is unavailable, so no account was created and no authenticated route or academic workflow was verified with real server data.
+- Production build demo-credential scan, actual browser microphone, independent screen-reader, and blind-student testing still need to be completed.
+
+## Voice learning continuation and verification (24 Dec 2026)
+
+- Lesson narration now has type-safe narration logic for every structured lesson block, and `resume lesson` continues from the saved overview/section. Position writes are serialized to keep fast section changes from persisting out of order. The new user-scoped `PUT /api/progress/topics/{topic_id}/lesson-position` validates overview/section bounds. The additive migration `c83f2b41d7a9` is the sole Alembic head; offline SQL generation succeeded. No migration was applied to a configured database.
+- Practice and assessment now share targeted voice-answer dispatch for MCQs, numeric answers, and short answers. Numeric parsing covers digit strings, English number words, and common Hindi/Hinglish number words, including negative decimals. Voice-triggered practice checks speak the server feedback; assessment submission still requires explicit confirmation, warns about unanswered items, and speaks the result/error.
+- Added focused frontend tests for initial/previous/next question cursor behavior, targeted question answers, decimal speech parsing, and lesson-resume intent parsing.
+- Latest verification: `npm test` — 126 passed across 8 files (Vitest prints a non-failing jsdom “Not implemented: navigation to another Document” diagnostic); `npm run build` — TypeScript and Vite production build passed; `npm run lint` — exit 0 with 12 warnings and no errors; `git diff --check` — passed.
+- Safety-bounded backend verification: Alembic reports `c83f2b41d7a9 (head)` and `python -m alembic upgrade head --sql` emitted the complete chain and the `topic_progress.lesson_section` DDL without connecting to a database. A direct TestClient smoke test used only an explicitly created in-memory SQLite database and verified persistence, per-user separation, and 422 rejection for invalid section bounds.
+- The project backend test suite remains deliberately unrun: `backend/tests/conftest.py` unconditionally downgrades its selected database to base before upgrading. Isolation of the configured test target has not been established. The last known local PostgreSQL connection attempt failed password authentication, and the local API was unavailable; no authenticated end-to-end learner journey was verified against real server data.
+- Still unverified: actual browser microphone/recognition, audible speech on a supported device, real screen-reader behavior, blind-student completion, and authenticated page rendering with the configured backend. Do not claim independent voice-only completion until those are demonstrated.
+
+## Confirmed short answers and voice help
+
+- Added the `short_answer` question type, reviewer-maintained `accepted_answers`, and a new additive migration (`d9d12c4e6a8b`). Grading uses Unicode normalization, case folding, punctuation/whitespace normalization, and exact matching against approved variants; it does not use fuzzy or AI grading. Student practice/assessment payloads do not expose accepted-answer variants. Assessment input over 100 characters is rejected rather than silently truncated.
+- Practice and assessment provide a labeled short-answer textarea plus a text alternative to speech recognition. Spoken answer candidates are tied to the active question ID and must be explicitly confirmed; they can be corrected or discarded before being accepted. MCQ and numeric answers retain their existing handling. AI Teacher and lesson pages now provide contextual voice-help commands.
+- Confirmation/correction/cancellation and contextual lesson, practice, assessment, and AI Teacher help now use the selected English, Hindi, or Hinglish voice-response language. Hindi answer dictation, confirmation, correction, and cancellation phrases are parsed explicitly; these are deterministic supported phrases, not general natural-language understanding.
+- Added isolated backend `unittest` coverage for MCQ, numeric, and short-answer practice/assessment, accepted-answer privacy, retry idempotency, invalid authoring data, and overlong submissions. Tests use an explicitly in-memory SQLite database and dependency overrides; no configured database was touched.
+- Validation: full frontend tests — 146 passed across 8 files (Vitest printed a non-failing jsdom navigation diagnostic); `npm run build` — TypeScript and Vite production build passed; `npm run lint` — exit 0 with 12 warnings and no errors; isolated backend unittest — 4 passed; `alembic heads` — `d9d12c4e6a8b (head)`; offline SQL generation emitted the short-answer enum/column changes; `git diff --check` — passed.
+- No migration was applied. No project pytest suite was run because its fixture can downgrade the configured database. The live PostgreSQL login mismatch and stopped local API remain unresolved; registration, authenticated persistence, actual browser speech/microphone behavior, and screen-reader use remain unverified. No new curated short-answer course items were added; real items need educator approval, and no dedicated reviewer authoring UI was added.
+
+## Local backend connection diagnosis (25 Dec 2026)
+
+- Exact PostgreSQL failure: the running local PostgreSQL 18 server log reports `Role "saarthi" does not exist` for connections to `127.0.0.1:5432` and `::1:5432`; both matched the existing `pg_hba.conf` SCRAM password-authentication rules. The application has no root/backend `.env` or process `SAARTHI_DATABASE_URL` override and therefore defaults to user `saarthi`, database `saarthi`, localhost port 5432. No valid existing application database role/DSN was verified.
+- Exact local HTTP failure: port 8000 was not listening. A temporary Uvicorn process started successfully, but read-only `GET /api/health` returned 500 because its `SELECT 1` hit the missing-role authentication failure. The Vite `/api` proxy points to port 8000; with no backend listener it produces the browser's proxy 502. The temporary API process was stopped and port 8000 confirmed closed afterward.
+- No PostgreSQL role, password, `pg_hba.conf`, existing record, or database schema was changed. No migration was applied. The safe correction requires the owner/operator to configure a verified authorized existing app DSN locally; do not create/reset a role or redirect to another project's database without explicit authorization.
+- Added `backend/tests/test_auth_isolated.py`, which runs the real FastAPI registration, login, cookie session, `/api/auth/me`, `/api/progress`, `/api/curriculum`, duplicate registration, and logout paths against an explicitly in-memory SQLite database. It passed along with `test_short_answer_grading.py` (1 auth flow and 4 short-answer tests). This is isolated route verification, not live PostgreSQL or seeded-dashboard integration.
+- Current frontend verification: 146 Vitest tests passed and `npm run build` passed. Live registration/login and authenticated browser requests remain blocked on the authorized DSN; no backend destructive fixture was run.
+
+## Prototype handoff snapshot (25 Dec 2026)
+
+- Repository: existing worktree `saarthi-git`; branch `feat/voice-first-core`; HEAD `47ac7ba07fc86369fb21f0e157d53d2a9bc84536`. No commit/push was made. All current changes remain saved and uncommitted.
+- Final worktree check: `git diff --check` passed. `git status --short` reports 40 modified tracked files, 19 untracked files, zero deletions.
+- Exact validation evidence:
+  - `frontend`: `npm test -- --run` — exit 0, 8 test files and 146 tests passed; Vitest emitted a non-failing jsdom navigation diagnostic.
+  - `frontend`: `npm run build` — exit 0; `tsc -b` passed and Vite production build transformed 61 modules and completed successfully.
+  - `frontend`: last `npm run lint` — exit 0, 12 warnings, no errors.
+  - `backend`: `python -m unittest discover -s tests -p test_auth_isolated.py -v` — 1 test passed. It exercised real FastAPI registration, cookie auth, `/api/auth/me`, `/api/progress`, `/api/curriculum`, duplicate registration, logout, and login on explicitly in-memory SQLite; curriculum contains empty XI/XII subject lists because this test does not seed course data.
+  - `backend`: `python -m unittest discover -s tests -p test_short_answer_grading.py -v` — 4 tests passed on explicitly in-memory SQLite.
+  - Alembic offline inspection: `d9d12c4e6a8b (head)`; generated SQL includes the additive short-answer enum/column. No migration was applied. Project pytest/backend suite remains deliberately unrun because `backend/tests/conftest.py` downgrades its selected database to base.
+- Work is incomplete for live prototype use: no authorized existing application DSN is configured. PostgreSQL's log says `Role "saarthi" does not exist`; app port 8000 is not running. The safe next action is for an authorized operator to configure the correct existing app DSN locally, then verify `/api/health` read-only before testing real registration/login and seeded curriculum. Do not create/reset a role or use another application's DB without explicit approval.
+- Other outstanding verification: apply migrations only after the correct database is identified and approved; verify seeded dashboard and persistence against that DB; test refresh/network recovery, real browser microphone and speech synthesis, screen readers, and a blind student's end-to-end independent use. No live registration, authenticated browser journey, or blind-user completion is claimed.
+
+### Modified tracked files
+
+`PROGRESS.md`, `README.md`, `backend/app/grading.py`, `backend/app/models.py`, `backend/app/routers/assessment.py`, `backend/app/routers/curriculum.py`, `backend/app/routers/progress.py`, `backend/app/routers/review.py`, `backend/app/schemas.py`, `backend/app/seed/questions.py`, `backend/app/seed/run.py`, `backend/tests/test_api.py`, `backend/tests/test_phase2.py`, `backend/tests/test_security.py`, `docs/DEPLOYMENT.md`, `frontend/src/App.tsx`, `frontend/src/components/CommandBar.tsx`, `frontend/src/components/Layout.tsx`, `frontend/src/components/QuestionField.tsx`, `frontend/src/index.css`, `frontend/src/lib/a11y.tsx`, `frontend/src/lib/api.ts`, `frontend/src/lib/auth.tsx`, `frontend/src/lib/types.ts`, `frontend/src/lib/voice/VoiceProvider.tsx`, `frontend/src/lib/voice/intents.test.ts`, `frontend/src/lib/voice/intents.ts`, `frontend/src/lib/voice/messages.ts`, `frontend/src/lib/voice/useQuestionCursor.ts`, `frontend/src/pages/AccessibleFormatsPage.tsx`, `frontend/src/pages/AskTeacherPage.tsx`, `frontend/src/pages/AssessmentPage.tsx`, `frontend/src/pages/ChapterPage.tsx`, `frontend/src/pages/DashboardPage.tsx`, `frontend/src/pages/LoginPage.tsx`, `frontend/src/pages/PracticePage.tsx`, `frontend/src/pages/ReviewPage.tsx`, `frontend/src/pages/SettingsPage.tsx`, `frontend/src/pages/SubjectPage.tsx`, `frontend/src/pages/TopicPage.tsx`.
+
+### Untracked files
+
+`backend/alembic/versions/58dc3d9e1a4_assessment_drafts.py`, `backend/alembic/versions/b1784a2d6c9e_assessment_submission_idempotency.py`, `backend/alembic/versions/c83f2b41d7a9_lesson_position.py`, `backend/alembic/versions/d9d12c4e6a8b_short_answer_questions.py`, `backend/alembic/versions/e2b9f4d11c36_assessment_draft_version.py`, `backend/tests/test_auth_isolated.py`, `backend/tests/test_short_answer_grading.py`, `frontend/src/components/QuestionAnswerReview.tsx`, `frontend/src/components/QuestionField.test.tsx`, `frontend/src/components/VoiceAccessPanel.tsx`, `frontend/src/lib/assessmentSubmission.test.ts`, `frontend/src/lib/assessmentSubmission.ts`, `frontend/src/lib/voice/VoiceProvider.test.tsx`, `frontend/src/lib/voice/questionAnswer.ts`, `frontend/src/lib/voice/spokenNumber.test.ts`, `frontend/src/lib/voice/spokenNumber.ts`, `frontend/src/lib/voice/useAnswerConfirmation.ts`, `frontend/src/lib/voice/useQuestionCursor.test.tsx`, `frontend/src/pages/RegisterPage.tsx`.
+
+## Full product repair (28 Dec 2026, branch `repair/full-product-2026-12-28`)
+Baseline `a0d6998` (preserve branch): pytest 104 passed, Vitest 205 passed, Playwright 16 passed / 10 failed.
+
+Fixed (each with a regression test):
+- Voice journey regressions behind the 10 Playwright failures.
+- Continuous "Listen to this lesson" player, controllable by voice (start, pause, resume, next/previous section, stop); resume after reload.
+- Assessment answers survive network failures: device backup copy, persistent "not saved yet" notice, automatic retry; backups cleared on sign-out.
+- Full journey by voice alone (end-to-end test): navigation, lesson, mark complete, practice with spoken summary, assessment with yes/no confirmation of dictated answers and of submit, results, progress, continue lesson, AI Teacher question by dictation, confirmed sign-out.
+- Headphone mode: short interrupt commands while SAARTHI speaks.
+- Backend: per-IP registration limit, 409 instead of 500 on duplicate sign-up race, `/api/health` 503 when DB down or schema behind, test-database guard.
+
+Follow-up (same day):
+- Parser: "second option" selected D; "lesson shuru karo" searched for a topic "shuru"; "lesson jari rakho" did not resume the lesson. Fixed, with ordinal, numbered and Hindi option forms.
+- About 60 spoken page replies were English-only for Hindi/Hinglish users; they now follow the voice response language (`lib/voice/replies.ts`). Sign-in pages use the language last used on the device.
+- A test checks that every command named in spoken help is understood by the parser.
+
+Verified by execution (sandbox, Chromium headless, PostgreSQL): pytest 108 passed, Vitest 365 passed, Playwright 31 passed, `tsc -b` clean, lint 0 errors, Alembic single head, `alembic check` clean.
+
+Not verified: real microphone input and recognition accuracy, audible speech output, NVDA/JAWS, testing with blind or low-vision students, Hindi/Hinglish recognition accuracy, AI Teacher with a configured model (`llm_provider=none` in this environment). No production deployment.

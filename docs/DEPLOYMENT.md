@@ -17,10 +17,21 @@ No Redis, no vector database, and no paid service is required.
 5. Seed curriculum only on a new, empty database: `PYTHONPATH=. .venv/bin/python -m app.seed.run`.
    Set `SAARTHI_DEMO_PASSWORD`; do not keep the public demo password in production.
 6. Run: `.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2` behind HTTPS.
-7. Check: `curl https://<host>/api/health` returns `{"status":"ok","database":"ok"}`.
+7. Check readiness: `curl -i https://<host>/api/health` must return 200 with
+   `{"status":"ok","database":"ok","schema":"ok"}`. It returns **503** with `"database":"error"` when
+   PostgreSQL is unreachable, or `"schema":"outdated"` when the database is behind the Alembic head
+   (run step 4). Point the load balancer's health check at this URL.
+8. `SAARTHI_ENVIRONMENT=production` is required on the real server. Without it the safety checks in
+   step 3 are skipped; the app logs a startup warning if a non-production environment points at a
+   remote database or uses secure cookies.
 
 ## Security controls in the code
-- Session: HttpOnly, SameSite=Lax JWT cookie; `Secure` required in production. Custom-header CSRF guard on all writes.
+- Session: HttpOnly, SameSite=Lax JWT cookie (path `/`) plus a rotating refresh-token cookie
+  (`saarthi_refresh`, path `/api/auth`, 30-day absolute / 7-day idle lifetime). `Secure` required in
+  production, so HTTPS is mandatory. Custom-header CSRF guard on all writes.
+- Registration: 20 new accounts per client address per hour (`SAARTHI_REGISTER_MAX_PER_IP_PER_HOUR`),
+  429 with `Retry-After` when exceeded. Two simultaneous sign-ups with the same email get 409, not 500.
+  Behind a proxy, make sure the client address the app sees is the real one, otherwise all users share one limit.
 - Failed sign-ins: 5 per account and 30 per client address per 15 minutes, stored in PostgreSQL
   (`rate_limit_events`), so limits survive restarts and apply across workers.
 - AI Teacher: 15 questions per student per minute, also in PostgreSQL.
@@ -36,6 +47,10 @@ No Redis, no vector database, and no paid service is required.
 verifies it with `pg_restore --list`, and deletes dumps older than `KEEP_DAYS` (default 14).
 Restoring with `--clean` overwrites the target database; do it only with approval.
 Tested locally on 23 Dec 2026: backup created and restored into a scratch database (88 questions, 34 users), then the scratch database was dropped.
+
+## Recovering an existing local database connection
+
+If PostgreSQL is running but authentication fails, do not recreate or reset the database. First confirm the intended host, port, and database name without displaying or copying the password. Check the authorized local secret store or environment configuration for the current credential; if it is unavailable, ask the database owner or administrator to restore access using the approved credential-management process. After access is restored, verify the target with a read-only query such as `SELECT current_database(), current_user` before running application commands. Do not run migrations, seeding, tests, role changes, or data-directory repair until the target is confirmed and a current backup exists. Never use destructive reset/reinitialization procedures to solve an authentication failure.
 
 ## Not done
 - No production deployment has been made from this guide yet. Hosting and a managed PostgreSQL need the owner's account and approval.

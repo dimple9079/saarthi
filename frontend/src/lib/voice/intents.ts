@@ -8,11 +8,23 @@ export type SubjectSlug = 'physics' | 'chemistry' | 'biology' | 'mathematics'
 export type Intent =
   | { type: 'dashboard' }
   | { type: 'settings' }
+  | { type: 'set_language'; field: 'content_language' | 'explanation_language' | 'voice_command_language' | 'voice_response_language'; value: 'en' | 'hi' | 'hinglish' | 'mr' }
+  | { type: 'register' }
+  | { type: 'sign_in' }
+  | { type: 'focus_email' }
+  | { type: 'focus_password' }
+  | { type: 'focus_name' }
+  | { type: 'focus_class' }
   | { type: 'open_subject'; subject: SubjectSlug; classLevel: 11 | 12 | null }
   | { type: 'open_topic'; query: string }
   | { type: 'practice' }
   | { type: 'assessment' }
   | { type: 'ask_teacher' }
+  | { type: 'progress' }
+  | { type: 'explain_simple'; language: 'en' | 'hi' }
+  | { type: 'edit_answer' }
+  | { type: 'send_question' }
+  | { type: 'dictate_question'; question: string }
   | { type: 'next_question' }
   | { type: 'previous_question' }
   | { type: 'next_topic' }
@@ -25,8 +37,26 @@ export type Intent =
   | { type: 'yes' }
   | { type: 'no' }
   | { type: 'stop_speaking' }
+  | { type: 'stop_listening' }
+  | { type: 'headphone_mode'; on: boolean }
+  | { type: 'read_page' }
+  | { type: 'read_options' }
+  | { type: 'next_heading' }
+  | { type: 'previous_heading' }
+  | { type: 'logout_all' }
+  | { type: 'logout' }
+  | { type: 'mark_complete' }
   | { type: 'pause_speaking' }
   | { type: 'resume_speaking' }
+  | { type: 'start_lesson' }
+  | { type: 'resume_lesson' }
+  | { type: 'next_section' }
+  | { type: 'previous_section' }
+  | { type: 'select_option'; option: string }
+  | { type: 'dictate_answer'; answer: string }
+  | { type: 'confirm_answer' }
+  | { type: 'correct_answer'; answer: string }
+  | { type: 'cancel_answer' }
   | { type: 'unknown'; text: string }
 
 /** Lower-case, strip punctuation (keeping Devanagari), collapse spaces. */
@@ -41,20 +71,22 @@ export function normalise(text: string): string {
 const has = (t: string, words: string[]) => words.some((w) => new RegExp(`(^|\\s)${w}(\\s|$)`, 'u').test(t))
 
 const SUBJECTS: Record<SubjectSlug, string[]> = {
-  physics: ['physics', 'fizics', 'phisics', 'भौतिकी', 'भौतिक विज्ञान', 'फिजिक्स'],
-  chemistry: ['chemistry', 'केमिस्ट्री', 'रसायन', 'रसायन विज्ञान', 'rasayan'],
-  biology: ['biology', 'bio', 'जीव विज्ञान', 'बायोलॉजी', 'jeev vigyan'],
+  physics: ['physics', 'fizics', 'phisics', 'भौतिकी', 'भौतिक विज्ञान', 'भौतिकशास्त्र', 'फिजिक्स'],
+  chemistry: ['chemistry', 'केमिस्ट्री', 'रसायन', 'रसायन विज्ञान', 'रसायनशास्त्र', 'rasayan'],
+  biology: ['biology', 'bio', 'जीव विज्ञान', 'जीवशास्त्र', 'बायोलॉजी', 'jeev vigyan'],
   mathematics: ['mathematics', 'maths', 'math', 'गणित', 'मैथ्स', 'ganit'],
 }
 
-const NEXT = ['next', 'agla', 'agle', 'agli', 'aage', 'अगला', 'अगले', 'अगली', 'आगे']
-const PREV = ['previous', 'pichla', 'pichle', 'pichli', 'peeche', 'piche', 'पिछला', 'पिछले', 'पिछली', 'पीछे']
-const QUESTION = ['question', 'sawal', 'sawaal', 'savaal', 'prashn', 'prashna', 'सवाल', 'प्रश्न']
-const TOPIC = ['topic', 'lesson', 'paath', 'टॉपिक', 'पाठ', 'विषय']
-const OPEN = ['open', 'go to', 'show', 'kholo', 'khol do', 'dikhao', 'chalo', 'le chalo', 'jao', 'खोलो', 'दिखाओ', 'चलो', 'जाओ', 'पर जाओ']
+const NEXT = ['next', 'agla', 'agle', 'agli', 'aage', 'pudhcha', 'pudhil', 'अगला', 'अगले', 'अगली', 'आगे', 'पुढचा', 'पुढील']
+const PREV = ['previous', 'pichla', 'pichhla', 'pichle', 'pichli', 'peeche', 'piche', 'magil', 'मागील', 'मागचा', 'पिछला', 'पिछले', 'पिछली', 'पीछे']
+const QUESTION = ['question', 'sawal', 'sawaal', 'savaal', 'prashn', 'prashna', 'sawaal', 'सवाल', 'प्रश्न']
+const TOPIC = ['topic', 'lesson', 'paath', 'टॉपिक', 'पाठ', 'विषय', 'धडा']
+const OPEN = ['open', 'go to', 'show', 'kholo', 'khol do', 'dikhao', 'chalo', 'le chalo', 'jao', 'उघडा', 'उघड', 'दाखवा', 'खोलो', 'दिखाओ', 'चलो', 'जाओ', 'पर जाओ']
 const FILLER = [
   'please', 'the', 'a', 'an', 'to', 'me', 'open', 'go', 'show', 'start', 'topic', 'lesson', 'kholo', 'khol', 'do', 'dikhao', 'chalo',
   'now', 'yes', 'haan', 'abhi', 'wala', 'wali', 'vala', 'ka', 'ki', 'ke', 'par', 'pe', 'jao', 'karo', 'please', 'mujhe', 'about', 'on',
+  'study', 'learn', 'read', 'padhna', 'padhni', 'padho', 'padhai', 'hai', 'i', 'want', 'to',
+  'mala', 'shikayche', 'shikaycha', 'shika', 'shiku', 'pahije', 'aahe', 'मला', 'शिकायचे', 'शिकायचं', 'शिकायचा', 'शिका', 'पाहिजे', 'आहे',
   'खोलो', 'दिखाओ', 'वाला', 'वाली', 'का', 'की', 'के', 'पर', 'जाओ', 'टॉपिक', 'पाठ', 'मुझे',
 ]
 
@@ -62,24 +94,80 @@ export function parseCommand(raw: string): Intent {
   const t = normalise(raw)
   if (!t) return { type: 'unknown', text: raw }
 
+  const option = optionFrom(t)
+  if (option) return { type: 'select_option', option }
+
+  if (has(t, ['confirm answer', 'use answer', 'उत्तर स्वीकार', 'उत्तर पक्का', 'जवाब पक्का', 'जवाब स्वीकार', 'उत्तर निश्चित', 'जवाब निश्चित'])) return { type: 'confirm_answer' }
+  if (has(t, ['cancel answer', 'discard answer', 'उत्तर रद्द', 'जवाब रद्द', 'जवाब हटाओ', 'उत्तर हटाओ', 'उत्तर रद्द करा'])) return { type: 'cancel_answer' }
+  if (
+    /(?:answer|जवाब|उत्तर).*(?:wrong|incorrect|गलत).*(?:change|edit|बदल|सुधार)/u.test(t)
+    || /(?:mera|मेरे|मेरा).*(?:answer|जवाब|उत्तर).*(?:galat|गलत).*(?:change|badal|बदल|sudhar|सुधार)/u.test(t)
+    || has(t, ['change answer', 'edit answer', 'बदलना है', 'जवाब बदलना है', 'उत्तर बदलना है', 'उत्तर बदला पाहिजे'])
+  ) return { type: 'edit_answer' }
+  const correctionMatch = t.match(/(?:correct|change|replace) (?:my )?answer (?:to|as|is)\s*(.+)$/u)
+    ?? t.match(/(?:मेरा उत्तर बदलो|मेरा जवाब बदलो|उत्तर बदलो|जवाब बदलो|उत्तर सुधारो|जवाब सुधारो)\s*(.+)$/u)
+  if (correctionMatch) return { type: 'correct_answer', answer: correctionMatch[1].trim() }
+  const answerMatch = t.match(/(?:my answer is|answer is|mera answer|mera jawaab|मेरा जवाब है|मेरा उत्तर है|जवाब है|जवाब|माझे उत्तर आहे|माझं उत्तर आहे)\s*(.+)$/u)
+  if (answerMatch) return { type: 'dictate_answer', answer: answerMatch[1].trim() }
+  const questionMatch = t.match(/(?:my question is|question is|mera sawal|mera prashn|मेरा सवाल|मेरा प्रश्न)\s*(.+)$/u)
+  if (questionMatch) return { type: 'dictate_question', question: questionMatch[1].trim() }
+
   // Confirmation answers and speech controls are checked first; they are short and unambiguous.
   if (t.split(' ').length <= 3) {
-    if (has(t, ['yes', 'yeah', 'yep', 'confirm', 'haan', 'han', 'haa', 'haanji', 'haan ji', 'ji haan', 'theek hai', 'thik hai', 'हाँ', 'हां', 'हाँ जी', 'जी हाँ', 'ठीक है'])) return { type: 'yes' }
-    if (has(t, ['no', 'nope', 'cancel', 'nahi', 'nahin', 'mat karo', 'नहीं', 'ना', 'रद्द'])) return { type: 'no' }
+    if (has(t, ['yes', 'yeah', 'yep', 'confirm', 'haan', 'han', 'haa', 'haanji', 'haan ji', 'ji haan', 'theek hai', 'thik hai', 'होय', 'हो', 'हाँ', 'हां', 'हाँ जी', 'जी हाँ', 'ठीक है'])) return { type: 'yes' }
+    if (has(t, ['no', 'nope', 'cancel', 'nahi', 'nahin', 'mat karo', 'नाही', 'नहीं', 'ना', 'रद्द'])) return { type: 'no' }
   }
+  if (has(t, ['headphone', 'headphones', 'हेडफोन', 'हेडफ़ोन'])) {
+    if (has(t, ['off', 'band', 'disable', 'बंद'])) return { type: 'headphone_mode', on: false }
+    if (has(t, ['on', 'chalu', 'shuru', 'enable', 'चालू', 'शुरू'])) return { type: 'headphone_mode', on: true }
+  }
+  if (has(t, ['stop listening', 'end voice session', 'end session', 'sunna band karo', 'सुनना बंद करो', 'ऐकणे बंद करा'])) return { type: 'stop_listening' }
+  if (has(t, ['sign out of all devices', 'log out of all devices', 'logout all devices', 'logout all', 'sign out all', 'sabhi device se log out', 'सभी डिवाइस से लॉग आउट', 'सर्व उपकरणांवरून साइन आउट'])) return { type: 'logout_all' }
+  if (has(t, ['log out', 'logout', 'sign out', 'signout', 'लॉग आउट', 'साइन आउट'])) return { type: 'logout' }
+  if (has(t, ['mark complete', 'mark lesson complete', 'mark as completed', 'complete lesson', 'lesson complete', 'mark this lesson complete', 'पाठ पूरा करो', 'धडा पूर्ण करा'])) return { type: 'mark_complete' }
+  if (has(t, ['read options', 'options padho', 'विकल्प पढ़ो', 'पर्याय वाचा'])) return { type: 'read_options' }
+  if (has(t, ['next heading', 'agla heading', 'अगला शीर्षक', 'पुढचे शीर्षक'])) return { type: 'next_heading' }
+  if (has(t, ['previous heading', 'pichla heading', 'पिछला शीर्षक', 'मागचे शीर्षक'])) return { type: 'previous_heading' }
+  if (has(t, ['read page', 'read this page', 'page overview', 'page padho', 'पेज पढ़ो', 'पान वाचा']) || t === 'padho' || t === 'पढ़ो') return { type: 'read_page' }
   if (has(t, ['stop', 'stop speaking', 'quiet', 'chup', 'bas', 'band karo', 'बंद करो', 'चुप', 'बस'])) return { type: 'stop_speaking' }
   if (has(t, ['pause', 'ruko', 'roko', 'रुको', 'रोको'])) return { type: 'pause_speaking' }
+  if (has(t, [
+    'resume lesson', 'continue lesson', 'lesson resume', 'lesson continue', 'lesson jari rakho', 'lesson jaari rakho',
+    'paath jari rakho', 'paath jaari rakho', 'lesson wahi se', 'पाठ फिर से शुरू', 'पाठ जारी रखो', 'पाठ आगे सुनाओ', 'धडा पुढे सुरू करा',
+  ])) return { type: 'resume_lesson' }
   if (has(t, ['resume', 'continue', 'jari rakho', 'jaari rakho', 'जारी रखो'])) return { type: 'resume_speaking' }
+  if (has(t, [
+    'start teaching', 'read lesson', 'start lesson', 'start the lesson', 'lesson padhao', 'lesson shuru', 'lesson start', 'lesson sunao',
+    'paath shuru', 'paath padhao', 'paath sunao', 'padhana shuru', 'पाठ पढ़ो', 'पाठ शुरू', 'पाठ सुनाओ', 'पाठ पढ़ाओ', 'धडा सुरू करा',
+  ])) return { type: 'start_lesson' }
+  if (has(t, ['next section', 'agla section', 'अगला अनुभाग'])) return { type: 'next_section' }
+  if (has(t, ['previous section', 'pichla section', 'पिछला अनुभाग'])) return { type: 'previous_section' }
 
-  if (has(t, ['help', 'madad', 'sahayata', 'commands', 'मदद', 'सहायता']) || t.includes('what can i say') || t.includes('kya bol sakta'))
+  if (has(t, ['help', 'madad', 'sahayata', 'commands', 'मदद', 'सहायता', 'मदत']) || t.includes('what can i say') || t.includes('kya bol sakta'))
     return { type: 'help' }
-  if (has(t, ['repeat', 'again', 'dobara', 'dubara', 'phir se', 'fir se', 'firse', 'दोबारा', 'फिर से', 'दुबारा']) || t.includes('say that again'))
+  if (has(t, ['focus email', 'email field', 'ईमेल पर'])) return { type: 'focus_email' }
+  if (has(t, ['focus password', 'password field', 'पासवर्ड पर'])) return { type: 'focus_password' }
+  if (has(t, ['focus name', 'name field', 'नाम पर'])) return { type: 'focus_name' }
+  if (has(t, ['focus class', 'class field', 'कक्षा पर'])) return { type: 'focus_class' }
+  if (has(t, ['register', 'registration', 'signup', 'sign up', 'create account', 'खाता बनाएं', 'खाता बनाएँ']))
+    return { type: 'register' }
+  if (has(t, ['sign in', 'signin', 'log in', 'login'])) return { type: 'sign_in' }
+  if (has(t, PREV) && has(t, QUESTION)) return { type: 'previous_question' }
+  if (has(t, NEXT) && has(t, QUESTION)) return { type: 'next_question' }
+  if (has(t, ['repeat', 'again', 'dobara', 'dubara', 'phir se', 'fir se', 'firse', 'पुन्हा', 'दोबारा', 'फिर से', 'दुबारा']) || t.includes('say that again'))
     return { type: 'repeat' }
   if (has(t, ['submit', 'jama', 'जमा', 'सबमिट']) || t.includes('finish test') || t.includes('finish assessment')) return { type: 'submit' }
-  if (has(t, ['check', 'jaancho', 'jancho', 'जाँचो', 'जांचो', 'चेक']) && !has(t, SUBJECTS.chemistry)) return { type: 'check_answer' }
+  if (
+    has(t, ['progress', 'प्रगति', 'प्रगती'])
+    && has(t, ['my', 'meri', 'mera', 'tell', 'show', 'batao', 'bataye', 'सांगा', 'सांग', 'बताओ', 'बताइए', 'मेरी', 'मेरा', 'माझी'])
+  ) return { type: 'progress' }
+  if (
+    (has(t, ['explain', 'samjhao', 'samjhaao', 'समझाओ', 'समझाइए', 'समझा दो']) || t.includes('simple hindi'))
+    && has(t, ['simple', 'simply', 'aasaan', 'asan', 'सरल', 'आसान', 'hindi', 'हिंदी'])
+  ) return { type: 'explain_simple', language: has(t, ['hindi', 'हिंदी']) ? 'hi' : 'en' }
+  if (has(t, ['check', 'jaancho', 'jancho', 'तपासा', 'जाँचो', 'जांचो', 'चेक']) && !has(t, SUBJECTS.chemistry)) return { type: 'check_answer' }
+  if (has(t, ['ask now', 'send question', 'send it', 'sawal bhejo', 'प्रश्न भेजो', 'सवाल भेजो'])) return { type: 'send_question' }
 
-  if (has(t, NEXT) && has(t, QUESTION)) return { type: 'next_question' }
-  if (has(t, PREV) && has(t, QUESTION)) return { type: 'previous_question' }
   if (has(t, NEXT) && has(t, TOPIC)) return { type: 'next_topic' }
   if (has(t, PREV) && has(t, TOPIC)) return { type: 'previous_topic' }
 
@@ -87,10 +175,22 @@ export function parseCommand(raw: string): Intent {
   if (t.split(' ').length <= 2 && has(t, NEXT)) return { type: 'next_question' }
   if (t.split(' ').length <= 2 && has(t, PREV)) return { type: 'previous_question' }
 
-  if (has(t, ['practice', 'practise', 'abhyas', 'abhyaas', 'अभ्यास', 'प्रैक्टिस'])) return { type: 'practice' }
-  if (has(t, ['assessment', 'test', 'quiz', 'exam', 'pariksha', 'parikshan', 'टेस्ट', 'परीक्षा', 'मूल्यांकन'])) return { type: 'assessment' }
+  if (has(t, ['practice', 'practise', 'abhyas', 'abhyaas', 'सराव', 'अभ्यास', 'प्रैक्टिस'])) return { type: 'practice' }
+  if (has(t, ['assessment', 'test', 'quiz', 'exam', 'pariksha', 'parikshan', 'चाचणी', 'टेस्ट', 'परीक्षा', 'मूल्यांकन'])) return { type: 'assessment' }
   if (has(t, ['ai teacher', 'teacher', 'ask', 'poochna', 'puchna', 'poocho', 'pucho', 'शिक्षक', 'टीचर', 'पूछो', 'पूछना'])) return { type: 'ask_teacher' }
   if (has(t, ['dashboard', 'home', 'ghar', 'डैशबोर्ड', 'होम'])) return { type: 'dashboard' }
+  const languageMatch = t.match(/(?:set|change) (lesson|content|(?:ai )?explanation|(?:voice )?command|(?:voice )?response) language (?:to )?(english|en|hinglish|hindi|hi|marathi|mr)/u)
+  if (languageMatch) {
+    const field = /^(?:lesson|content)$/.test(languageMatch[1]) ? 'content_language'
+      : /explanation/.test(languageMatch[1]) ? 'explanation_language'
+        : /command/.test(languageMatch[1]) ? 'voice_command_language' : 'voice_response_language'
+    const value = /^(?:english|en)$/.test(languageMatch[2]) ? 'en'
+      : /^(?:hindi|hi)$/.test(languageMatch[2]) ? 'hi'
+        : /^(?:marathi|mr)$/.test(languageMatch[2]) ? 'mr' : 'hinglish'
+    if ((field === 'voice_command_language' || field === 'voice_response_language') || (value === 'en' || value === 'hi' || (field === 'explanation_language' && value === 'hinglish'))) {
+      return { type: 'set_language', field, value }
+    }
+  }
   if (has(t, ['settings', 'setting', 'preferences', 'सेटिंग', 'सेटिंग्स'])) return { type: 'settings' }
   if (has(t, ['back', 'go back', 'wapas', 'vapas', 'वापस'])) return { type: 'go_back' }
 
@@ -105,6 +205,40 @@ export function parseCommand(raw: string): Intent {
   const query = stripWords(t, [...FILLER, ...OPEN])
   if (query && (has(t, OPEN) || has(t, TOPIC))) return { type: 'open_topic', query }
   return { type: 'unknown', text: raw }
+}
+
+const LETTER: Record<string, string> = {
+  a: 'A', b: 'B', c: 'C', d: 'D', ए: 'A', बी: 'B', सी: 'C', डी: 'D', bee: 'B', dee: 'D',
+}
+const ORDINAL: Record<string, string> = {
+  first: 'A', second: 'B', third: 'C', fourth: 'D', pehla: 'A', pahla: 'A', doosra: 'B', dusra: 'B', teesra: 'C', tisra: 'C',
+  chautha: 'D', chotha: 'D', पहला: 'A', दूसरा: 'B', तीसरा: 'C', चौथा: 'D', पहिला: 'A', दुसरा: 'B', तिसरा: 'C',
+}
+/** Numbers count as options only right after the word "option" ("option 2", "option number two", "vikalp do"). */
+const OPTION_NUMBER: Record<string, string> = {
+  '1': 'A', '2': 'B', '3': 'C', '4': 'D', one: 'A', two: 'B', three: 'C', four: 'D', ek: 'A', do: 'B', teen: 'C', char: 'D', chaar: 'D',
+  '१': 'A', '२': 'B', '३': 'C', '४': 'D', एक: 'A', दो: 'B', तीन: 'C', चार: 'D',
+}
+const OPTION_WORD = '(?:option|opshan|vikalp|विकल्प|ऑप्शन|पर्याय)'
+
+/**
+ * The option letter in "option B", "B option", "choose c", "vikalp बी", "second option", or a transcript that is only a
+ * letter ("B"). Letters must be whole words, so "second option" is never read as "d option".
+ */
+function optionFrom(t: string): string | null {
+  const letters = Object.keys(LETTER).join('|')
+  const ordinals = Object.keys(ORDINAL).join('|')
+  // "choose a" only at the end, so "choose a topic" is not read as option A.
+  const before = t.match(new RegExp(`(?:^|\\s)${OPTION_WORD}\\s+(${letters})(?=\\s|$)`, 'u'))
+    ?? t.match(new RegExp(`(?:^|\\s)(?:choose|select|chuno)\\s+(?:option\\s+)?(${letters})$`, 'u'))
+  const after = t.match(new RegExp(`(?:^|\\s)(${letters})\\s+(?:${OPTION_WORD}|select|chuno|choose)(?=\\s|$)`, 'u'))
+  const letter = before?.[1] ?? after?.[1] ?? (LETTER[t] && t.length <= 3 ? t : null)
+  if (letter) return LETTER[letter]
+  const ord = t.match(new RegExp(`(?:^|\\s)(${ordinals})\\s+${OPTION_WORD}(?=\\s|$)`, 'u'))
+    ?? t.match(new RegExp(`(?:^|\\s)${OPTION_WORD}\\s+(?:number\\s+)?(${ordinals})(?=\\s|$)`, 'u'))
+  if (ord) return ORDINAL[ord[1]]
+  const num = t.match(new RegExp(`(?:^|\\s)${OPTION_WORD}\\s+(?:number\\s+|नंबर\\s+)?(${Object.keys(OPTION_NUMBER).join('|')})(?=\\s|$)`, 'u'))
+  return num ? OPTION_NUMBER[num[1]] : null
 }
 
 function classFrom(t: string): 11 | 12 | null {

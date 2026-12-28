@@ -25,7 +25,7 @@ export default function SubjectPage() {
         {available.length} of {data.chapters.length} chapters have approved lessons. Other chapters are listed so you can see the full syllabus.
       </p>
 
-      <section aria-labelledby="available-heading" className="mb-12">
+      <section aria-labelledby="available-heading" className={`mb-12 subject-shelf subject-${subject}`}>
         <h2 id="available-heading" className="h2">
           Available chapters
         </h2>
@@ -34,7 +34,7 @@ export default function SubjectPage() {
         ) : (
           <ul className="grid gap-5 md:grid-cols-2">
             {available.map((c, i) => (
-              <li key={c.id} className="ticket" data-reveal style={{ ['--d' as string]: `${i * 70}ms` }}>
+              <li key={c.id} className={`ticket subject-card subject-${subject}`} data-reveal style={{ ['--d' as string]: `${i * 70}ms` }}>
                 <div className="ticket-body">
                   <Link to={`/chapters/${c.id}`} className="stretched no-underline font-display font-extrabold text-xl leading-tight" style={{ fontVariationSettings: "'wdth' 112" }}>
                     Chapter {c.number}: {c.title}

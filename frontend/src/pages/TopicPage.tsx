@@ -1,34 +1,181 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { PageHeading, useAnnounce } from '../lib/a11y'
 import { api, ApiError, CLASS_LABEL } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { useApi } from '../lib/useApi'
-import type { TopicDetail, User } from '../lib/types'
+import type { Block, TopicDetail, User } from '../lib/types'
 import { Breadcrumbs, ErrorMessage, Loading } from '../components/Status'
 import { LessonBlock, blockHeading } from '../components/LessonBlocks'
 import { ArrowLeft, ArrowRight, Check } from '../components/Icons'
-import { usePageCommands } from '../lib/voice/VoiceProvider'
+import { cancelSpeech, pauseSpeech, resumeSpeech, speak, SPEECH_EVENT, usePageCommands, useVoice } from '../lib/voice/VoiceProvider'
+import { say, type VoiceLang } from '../lib/voice/messages'
+import { reply } from '../lib/voice/replies'
 
 const LANG_NAME: Record<string, string> = { en: 'English', hi: 'Hindi' }
+
+function textForBlock(block: Block): string {
+  switch (block.type) {
+    case 'text': return [block.heading, ...block.paragraphs].join('. ')
+    case 'definition': return `${block.term}. ${block.definition}`
+    case 'equation': return [
+      block.label, block.spoken, ...block.variables.map((v) => `${v.spoken}: ${v.meaning}${v.unit ? `, measured in ${v.unit}` : ''}`),
+      block.explanation, block.conditions,
+    ].filter(Boolean).join('. ')
+    case 'graph': return [
+      block.title, block.shape, `Horizontal axis: ${block.x_axis.label}, ${block.x_axis.unit}.`,
+      `Vertical axis: ${block.y_axis.label}, ${block.y_axis.unit}.`, ...block.key_points, ...block.interpretation,
+      block.data_table && `${block.data_table.columns.join(', ')}. ${block.data_table.rows.map((row) => row.join(', ')).join('. ')}`,
+    ].filter(Boolean).join('. ')
+    case 'worked_example': return [block.title, block.problem, ...block.steps, block.answer].join('. ')
+    case 'table': return [
+      block.caption, block.spoken_summary, block.columns.join(', '),
+      ...block.rows.map((row) => row.join(', ')),
+    ].join('. ')
+    case 'matrix': return [block.name, block.spoken, ...block.rows.map((row) => row.join(', ')), block.note].filter(Boolean).join('. ')
+    case 'key_points': return block.items.join('. ')
+    case 'note': return `${block.kind.replace('_', ' ')}. ${block.body}`
+  }
+}
 
 export default function TopicPage() {
   const { topicId } = useParams()
   const { user, setUser } = useAuth()
+  const voiceLanguage = (user?.voice_response_language ?? 'en') as VoiceLang
   const announce = useAnnounce()
+  const { tell, sessionActive } = useVoice()
   const [lang, setLang] = useState<string>(user?.content_language ?? 'en')
   const { data, error, loading } = useApi<TopicDetail>(`/api/topics/${topicId}?lang=${lang}`)
   const [status, setStatus] = useState<TopicDetail['lesson_status']>(null)
   const [saving, setSaving] = useState(false)
+  const sectionRef = useRef(-1)
+  const positionSaveRef = useRef<Promise<void>>(Promise.resolve())
 
   const navigate = useNavigate()
+  function saveLessonPosition(topicId: number, sectionIndex: number) {
+    positionSaveRef.current = positionSaveRef.current.then(async () => {
+      await api.put<{ topic_id: number; section_index: number }>(`/api/progress/topics/${topicId}/lesson-position`, { section_index: sectionIndex })
+    }).catch((e: unknown) => {
+      const message = e instanceof ApiError ? e.message : 'Could not save your lesson position.'
+      announce(message, 'assertive')
+      if (!tell(message, false)) speak(message, (user?.voice_response_language ?? 'en') as VoiceLang)
+    })
+  }
+
+  function narrateSection(index: number) {
+    if (!data) return reply('lesson_loading', voiceLanguage)
+    const sectionIndex = Math.max(-1, Math.min(index, data.lesson.body.sections.length - 1))
+    sectionRef.current = sectionIndex
+    setSectionIndex(sectionIndex)
+    const text = sectionIndex < 0
+      ? `${reply('lesson_overview', voiceLanguage, data.title)} ${data.lesson.body.summary}. ${data.lesson.body.learning_objectives.map((o: string) => o).join('. ')}`
+      : `${reply('lesson_section', voiceLanguage, sectionIndex + 1, data.lesson.body.sections.length, blockHeading(data.lesson.body.sections[sectionIndex]))} ${textForBlock(data.lesson.body.sections[sectionIndex])}`
+    saveLessonPosition(data.id, sectionIndex)
+    return text
+  }
+
+  // Continuous lesson narration: speaks one section at a time and moves on automatically. Between sections
+  // the microphone (if a voice session is on) gets a short listening gap so "pause" or "stop" can be heard;
+  // while SAARTHI is speaking the microphone is held so it never hears its own voice.
+  const [player, setPlayer] = useState<'idle' | 'playing' | 'paused'>('idle')
+  const [sectionIndex, setSectionIndex] = useState(-1)
+  const playerRef = useRef<'idle' | 'playing' | 'paused'>('idle')
+  const gapTimer = useRef<number | undefined>(undefined)
+  // True once the current section has been spoken to the end (so "resume" moves on instead of repeating it).
+  const sectionDoneRef = useRef(false)
+  const setPlayerState = (next: 'idle' | 'playing' | 'paused') => { playerRef.current = next; setPlayer(next) }
+
+  function play(index: number) {
+    if (!data) return
+    window.clearTimeout(gapTimer.current)
+    const last = data.lesson.body.sections.length - 1
+    const text = narrateSection(index)
+    setPlayerState('playing')
+    sectionDoneRef.current = false
+    const spoke = tell(text, true, () => {
+      sectionDoneRef.current = true
+      if (playerRef.current !== 'playing') return
+      if (sectionRef.current >= last) {
+        setPlayerState('idle')
+        const end = reply('lesson_end', voiceLanguage, data.title)
+        announce(end)
+        tell(end, true)
+        return
+      }
+      gapTimer.current = window.setTimeout(() => {
+        if (playerRef.current === 'playing') play(sectionRef.current + 1)
+      }, sessionActive() ? 2500 : 400)
+    })
+    if (!spoke) {
+      // No speech synthesis: the section text went to the live region; do not auto-advance and flood it.
+      setPlayerState('idle')
+    }
+  }
+  function pausePlayer() {
+    window.clearTimeout(gapTimer.current)
+    if (!pauseSpeech()) setPlayerState('paused')
+  }
+  function continuePlayer() {
+    if (resumeSpeech()) { setPlayerState('playing'); return }
+    const last = data ? data.lesson.body.sections.length - 1 : -1
+    play(sectionDoneRef.current && sectionRef.current < last ? sectionRef.current + 1 : sectionRef.current)
+  }
+  function stopPlayer() {
+    window.clearTimeout(gapTimer.current)
+    setPlayerState('idle')
+    cancelSpeech()
+  }
+  useEffect(() => {
+    function onSpeech(e: Event) {
+      const state = (e as CustomEvent<{ state: string }>).detail?.state
+      if (playerRef.current === 'idle') return
+      if (state === 'paused') { window.clearTimeout(gapTimer.current); setPlayerState('paused') }
+      else if (state === 'resumed') setPlayerState('playing')
+      else if (state === 'stopped' || state === 'superseded') { window.clearTimeout(gapTimer.current); setPlayerState('idle') }
+    }
+    window.addEventListener(SPEECH_EVENT, onSpeech)
+    return () => {
+      window.removeEventListener(SPEECH_EVENT, onSpeech)
+      window.clearTimeout(gapTimer.current)
+      if (playerRef.current !== 'idle') { playerRef.current = 'idle'; cancelSpeech() }
+    }
+  }, [])
+  const later = (fn: () => void) => { window.setTimeout(fn, 0); return '' }
   usePageCommands({
-    next_topic: () => { if (!data?.next_topic) return 'This is the last topic in the chapter.'; navigate(`/topics/${data.next_topic.id}`); return `Opening ${data.next_topic.title}.` },
-    previous_topic: () => { if (!data?.previous_topic) return 'This is the first topic in the chapter.'; navigate(`/topics/${data.previous_topic.id}`); return `Opening ${data.previous_topic.title}.` },
-    repeat: () => (data ? `${data.title}. ${data.lesson.body.summary}` : ''),
+    next_topic: () => { if (!data?.next_topic) return reply('last_topic', voiceLanguage); navigate(`/topics/${data.next_topic.id}`); return say('opening', voiceLanguage, data.next_topic.title) },
+    previous_topic: () => { if (!data?.previous_topic) return reply('first_topic', voiceLanguage); navigate(`/topics/${data.previous_topic.id}`); return say('opening', voiceLanguage, data.previous_topic.title) },
+    // Started after the command reply is handled, so the player (not the command) owns the microphone hold.
+    start_lesson: () => (data ? later(() => play(-1)) : reply('lesson_loading', voiceLanguage)),
+    resume_lesson: () => (data ? later(() => (playerRef.current === 'paused' ? continuePlayer() : play(sectionRef.current))) : reply('lesson_loading', voiceLanguage)),
+    next_section: () => {
+      if (!data) return reply('lesson_loading', voiceLanguage)
+      const next = Math.min(sectionRef.current + 1, data.lesson.body.sections.length - 1)
+      if (next === sectionRef.current) return reply('last_section', voiceLanguage)
+      return playerRef.current === 'idle' ? narrateSection(next) : later(() => play(next))
+    },
+    previous_section: () => {
+      if (!data) return reply('lesson_loading', voiceLanguage)
+      const previous = Math.max(sectionRef.current - 1, -1)
+      if (previous === sectionRef.current) return reply('lesson_beginning', voiceLanguage)
+      return playerRef.current === 'idle' ? narrateSection(previous) : later(() => play(previous))
+    },
+    repeat: () => (playerRef.current === 'idle' ? narrateSection(sectionRef.current) : later(() => play(sectionRef.current))),
+    mark_complete: () => {
+      if (!data) return reply('lesson_loading', voiceLanguage)
+      if (status === 'completed') return reply('already_completed', voiceLanguage, data.title)
+      if (saving) return reply('saving_progress', voiceLanguage)
+      void markComplete()
+      return reply('marking_complete', voiceLanguage, data.title)
+    },
+    help: () => say('lesson_help', (user?.voice_response_language ?? 'en') as VoiceLang),
   })
 
-  useEffect(() => setStatus(data?.lesson_status ?? null), [data])
+  useEffect(() => {
+    setStatus(data?.lesson_status ?? null)
+    if (!data) return
+    sectionRef.current = Math.max(-1, Math.min(data.lesson_section ?? -1, data.lesson.body.sections.length - 1))
+    setSectionIndex(sectionRef.current)
+  }, [data])
   useEffect(() => {
     if (data?.language_fallback) announce(`A reviewed ${LANG_NAME[data.requested_language]} version of this lesson is not available yet. Showing English.`)
   }, [data, announce])
@@ -37,8 +184,10 @@ export default function TopicPage() {
     setLang(next)
     try {
       setUser(await api.patch<User>('/api/auth/me', { content_language: next }))
-    } catch {
-      /* preference save is non-critical */
+    } catch (e) {
+      const message = e instanceof ApiError ? e.message : 'Could not save your lesson language preference.'
+      announce(message, 'assertive')
+      if (!tell(message, false)) speak(message, (user?.voice_response_language ?? 'en') as VoiceLang)
     }
   }
 
@@ -49,7 +198,9 @@ export default function TopicPage() {
       await api.post(`/api/progress/topics/${data.id}/complete`)
       setStatus('completed')
       window.setTimeout(() => document.getElementById('progress-status')?.focus(), 0)
-      announce(`${data.title} marked as completed. Your progress is saved.`)
+      const msg = reply('marked_complete', voiceLanguage, data.title)
+      announce(msg)
+      tell(msg)
     } catch (e) {
       announce(e instanceof ApiError ? e.message : 'Could not save progress.', 'assertive')
     } finally {
@@ -93,7 +244,34 @@ export default function TopicPage() {
         </ul>
       </nav>
 
-      <div className="grid gap-10 lg:grid-cols-[15rem_minmax(0,1fr)]">
+      <section aria-labelledby="listen-heading" className="mb-8 card-soft p-4 sm:p-5">
+        <h2 id="listen-heading" className="h3 !mb-2">Listen to this lesson</h2>
+        <p id="listen-position" className="hint mb-3">
+          {player === 'playing' ? 'Playing' : player === 'paused' ? 'Paused at' : sectionIndex >= 0 ? 'Saved position:' : 'Starts at'}{' '}
+          {sectionIndex < 0 ? 'Overview' : `section ${sectionIndex + 1} of ${body.sections.length}, ${blockHeading(body.sections[sectionIndex])}`}.
+          {' '}Voice: say start lesson, pause, resume, repeat, next section, previous section or stop. Escape also stops speech.
+        </p>
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Lesson narration controls" aria-describedby="listen-position">
+          {/* Buttons stay mounted and change label, so keyboard and screen-reader focus is never lost. */}
+          <button type="button" className="btn btn-primary btn-sm"
+            onClick={() => (player === 'idle' ? play(-1) : player === 'playing' ? pausePlayer() : continuePlayer())}>
+            {player === 'idle' ? 'Play from the start' : player === 'playing' ? 'Pause' : 'Continue'}
+          </button>
+          <button type="button" className="btn btn-outline btn-sm" aria-disabled={player === 'playing'}
+            onClick={() => { if (player !== 'playing') play(sectionIndex) }}>
+            {sectionIndex >= 0 ? `Resume from section ${sectionIndex + 1}` : 'Resume from the overview'}
+          </button>
+          <button type="button" className="btn btn-outline btn-sm" aria-disabled={sectionIndex < 0}
+            onClick={() => { if (sectionIndex >= 0) play(sectionIndex - 1) }}>Previous section</button>
+          <button type="button" className="btn btn-outline btn-sm" onClick={() => play(sectionIndex)}>Repeat section</button>
+          <button type="button" className="btn btn-outline btn-sm" aria-disabled={sectionIndex >= body.sections.length - 1}
+            onClick={() => { if (sectionIndex < body.sections.length - 1) play(sectionIndex + 1) }}>Next section</button>
+          <button type="button" className="btn btn-outline btn-sm" aria-disabled={player === 'idle'}
+            onClick={() => { if (player !== 'idle') stopPlayer() }}>Stop</button>
+        </div>
+      </section>
+
+      <div className={`subject-${data.subject_slug} grid gap-10 lg:grid-cols-[15rem_minmax(0,1fr)]`}>
         <aside className="lg:sticky lg:top-6 lg:self-start space-y-5">
           <fieldset className="card-soft p-4">
             <legend className="eyebrow px-1">Lesson language</legend>
@@ -132,7 +310,7 @@ export default function TopicPage() {
           )}
 
           <article lang={data.lesson.language} aria-label={`Lesson: ${data.title}`}>
-            <section aria-labelledby="overview-heading" className="mb-8 card p-5 sm:p-7" data-reveal>
+            <section aria-labelledby="overview-heading" className="mb-8 atlas-panel p-5 sm:p-7" data-reveal>
               <h2 id="overview-heading" tabIndex={-1} className="h2 scroll-mt-6">Overview</h2>
               <p className="mb-4 text-lg">{body.summary}</p>
               <h3 className="h3">What you will learn</h3>

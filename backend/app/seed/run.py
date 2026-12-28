@@ -82,6 +82,17 @@ def upsert_questions(db: Session, topic: Topic, by_kind: dict, source_module: st
             row.qtype = QuestionType(q["qtype"])
             row.prompt = q["prompt"]
             row.options = q.get("options")
+            accepted_answers = q.get("accepted_answers")
+            if row.qtype == QuestionType.short_answer and (
+                not isinstance(accepted_answers, list)
+                or not accepted_answers
+                or any(
+                    not isinstance(answer, str) or not answer.strip() or len(answer) > 100
+                    for answer in accepted_answers
+                )
+            ):
+                raise ValueError(f"Short-answer question {q['slug']} needs accepted answers up to 100 characters.")
+            row.accepted_answers = accepted_answers if row.qtype == QuestionType.short_answer else None
             row.correct_option = q.get("correct_option")
             row.numeric_answer = q.get("numeric_answer")
             row.tolerance = q.get("tolerance")

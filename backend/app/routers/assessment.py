@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.content_access import approved_questions, topic_has_approved_content
@@ -8,6 +9,7 @@ from app.deps import require_student
 from app.grading import correct_answer_text, grade, response_text
 from app.models import (
     AssessmentAttempt,
+    AssessmentDraft,
     ContentStatus,
     PracticeAnswer,
     Question,
@@ -19,7 +21,9 @@ from app.models import (
 from app.schemas import (
     AnswerIn,
     AnswerReview,
-    AssessmentIn,
+    AssessmentDraftIn,
+    AssessmentDraftOut,
+    AssessmentSubmissionIn,
     AssessmentSet,
     AttemptBrief,
     AttemptResult,
@@ -110,6 +114,53 @@ def assessment_set(topic_id: int, db: Session = Depends(get_db), user: User = De
     )
 
 
+@router.get("/topics/{topic_id}/assessment/draft", response_model=AssessmentDraftOut)
+def get_assessment_draft(topic_id: int, db: Session = Depends(get_db), user: User = Depends(require_student)):
+    _topic_or_404(db, topic_id)
+    draft = db.scalars(
+        select(AssessmentDraft).where(
+            AssessmentDraft.user_id == user.id,
+            AssessmentDraft.topic_id == topic_id,
+        )
+    ).first()
+    return AssessmentDraftOut(
+        topic_id=topic_id,
+        answers=draft.answers if draft else {},
+        version=draft.version if draft else None,
+    )
+
+
+@router.put("/topics/{topic_id}/assessment/draft", response_model=AssessmentDraftOut)
+def save_assessment_draft(topic_id: int, data: AssessmentDraftIn, db: Session = Depends(get_db), user: User = Depends(require_student)):
+    _topic_or_404(db, topic_id)
+    qs = approved_questions(db, topic_id, QuestionKind.assessment)
+    valid_ids = {q.id for q in qs}
+    answers = {str(k): str(v).strip()[:100] for k, v in data.answers.items() if k in valid_ids}
+    draft = db.scalars(
+        select(AssessmentDraft)
+        .where(AssessmentDraft.user_id == user.id, AssessmentDraft.topic_id == topic_id)
+        .with_for_update()
+    ).first()
+    if draft is None:
+        if data.expected_version is not None:
+            raise HTTPException(status.HTTP_409_CONFLICT, "The saved draft changed. Reload it before saving.")
+        draft = AssessmentDraft(user_id=user.id, topic_id=topic_id, version=1)
+        db.add(draft)
+    else:
+        if data.expected_version is None or draft.version != data.expected_version:
+            db.rollback()
+            raise HTTPException(status.HTTP_409_CONFLICT, "The saved draft changed. Reload it before saving.")
+        draft.version += 1
+    draft.answers = answers
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, "The saved draft changed. Reload it before saving.") from exc
+    db.refresh(draft)
+    return AssessmentDraftOut(topic_id=topic_id, answers={int(k): v for k, v in answers.items()}, version=draft.version)
+
+
 def _result(db: Session, topic: Topic, attempt: AssessmentAttempt) -> AttemptResult:
     qs = {q.id: q for q in db.scalars(select(Question).where(Question.id.in_([a["question_id"] for a in attempt.answers])))}
     review = []
@@ -139,8 +190,19 @@ def _result(db: Session, topic: Topic, attempt: AssessmentAttempt) -> AttemptRes
 
 
 @router.post("/topics/{topic_id}/assessment", response_model=AttemptResult, status_code=201)
-def submit_assessment(topic_id: int, data: AssessmentIn, db: Session = Depends(get_db), user: User = Depends(require_student)):
+def submit_assessment(topic_id: int, data: AssessmentSubmissionIn, db: Session = Depends(get_db), user: User = Depends(require_student)):
     topic = _topic_or_404(db, topic_id)
+    submission_key = str(data.submission_key) if data.submission_key else None
+    if submission_key:
+        existing = db.scalars(
+            select(AssessmentAttempt).where(
+                AssessmentAttempt.user_id == user.id,
+                AssessmentAttempt.topic_id == topic_id,
+                AssessmentAttempt.submission_key == submission_key,
+            )
+        ).first()
+        if existing:
+            return _result(db, topic, existing)
     qs = approved_questions(db, topic_id, QuestionKind.assessment)
     if not qs:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "This topic has no assessment yet.")
@@ -155,7 +217,15 @@ def submit_assessment(topic_id: int, data: AssessmentIn, db: Session = Depends(g
         graded.append({"question_id": q.id, "response": resp, "is_correct": grade(q, resp)})
     score = sum(1 for g in graded if g["is_correct"])
     passed = score * 100 >= PASS_MARK_PERCENT * len(qs)
-    attempt = AssessmentAttempt(user_id=user.id, topic_id=topic_id, score=score, total=len(qs), passed=passed, answers=graded)
+    attempt = AssessmentAttempt(
+        user_id=user.id,
+        topic_id=topic_id,
+        score=score,
+        total=len(qs),
+        passed=passed,
+        answers=graded,
+        submission_key=submission_key,
+    )
     db.add(attempt)
     if passed:
         prog = db.scalars(select(TopicProgress).where(TopicProgress.user_id == user.id, TopicProgress.topic_id == topic_id)).first()
@@ -167,7 +237,22 @@ def submit_assessment(topic_id: int, data: AssessmentIn, db: Session = Depends(g
 
             prog.lesson_status = "completed"
             prog.completed_at = datetime.now(UTC)
-    db.commit()
+    db.execute(delete(AssessmentDraft).where(AssessmentDraft.user_id == user.id, AssessmentDraft.topic_id == topic_id))
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        if submission_key:
+            existing = db.scalars(
+                select(AssessmentAttempt).where(
+                    AssessmentAttempt.user_id == user.id,
+                    AssessmentAttempt.topic_id == topic_id,
+                    AssessmentAttempt.submission_key == submission_key,
+                )
+            ).first()
+            if existing:
+                return _result(db, topic, existing)
+        raise
     db.refresh(attempt)
     return _result(db, topic, attempt)
 

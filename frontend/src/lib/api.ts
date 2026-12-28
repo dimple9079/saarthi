@@ -17,6 +17,28 @@ let memoryToken: string | null = null
 export const clearMemoryToken = () => { memoryToken = null }
 export const hasMemoryToken = () => memoryToken !== null
 
+// Single-flight refresh hook so concurrent 401s rotate the refresh cookie exactly once.
+let refreshInFlight: Promise<boolean> | null = null
+const AUTH_NO_REFRESH = new Set(['/api/auth/login', '/api/auth/register', '/api/auth/refresh', '/api/auth/logout'])
+
+async function tryRefreshSession(): Promise<boolean> {
+  if (!refreshInFlight) {
+    refreshInFlight = fetch(apiUrl('/api/auth/refresh'), {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'X-Requested-With': 'saarthi', ...sessionHeaders() },
+    })
+      .then((res) => {
+        const issued = res.headers.get('X-Session-Token')
+        if (issued) memoryToken = issued
+        return res.ok
+      })
+      .catch(() => false)
+      .finally(() => { refreshInFlight = null })
+  }
+  return refreshInFlight
+}
+
 const sessionHeaders = (): Record<string, string> =>
   memoryToken ? { Authorization: `Bearer ${memoryToken}`, 'X-Saarthi-Session': memoryToken } : {}
 
@@ -55,7 +77,7 @@ export async function downloadWithSession(path: string, fallbackName: string): P
   return name
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function request<T>(method: string, path: string, body?: unknown, retried = false): Promise<T> {
   let res: Response
   try {
     res = await fetch(apiUrl(path), {
@@ -70,6 +92,10 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     })
   } catch {
     throw new ApiError(0, 'Cannot reach the SAARTHI server. Check your internet connection and try again.')
+  }
+  if (res.status === 401 && !retried && !AUTH_NO_REFRESH.has(path)) {
+    const refreshed = await tryRefreshSession()
+    if (refreshed) return request<T>(method, path, body, true)
   }
   const issued = res.headers.get('X-Session-Token')
   if (issued) memoryToken = issued
@@ -89,6 +115,7 @@ export const api = {
   get: <T,>(path: string) => request<T>('GET', path),
   post: <T,>(path: string, body?: unknown) => request<T>('POST', path, body ?? {}),
   patch: <T,>(path: string, body: unknown) => request<T>('PATCH', path, body),
+  put: <T,>(path: string, body: unknown) => request<T>('PUT', path, body),
 }
 
 export const CLASS_LABEL: Record<number, string> = { 11: 'Class XI', 12: 'Class XII' }

@@ -6,8 +6,8 @@ export interface User {
   class_level: number | null
   content_language: 'en' | 'hi'
   explanation_language: 'en' | 'hi' | 'hinglish'
-  voice_command_language: 'en' | 'hi' | 'hinglish'
-  voice_response_language: 'en' | 'hi' | 'hinglish'
+  voice_command_language: 'en' | 'hi' | 'hinglish' | 'mr'
+  voice_response_language: 'en' | 'hi' | 'hinglish' | 'mr'
 }
 
 export type Availability = 'available' | 'under_development' | 'coming_soon'
@@ -118,6 +118,7 @@ export interface TopicDetail {
     review_notes: string | null
   }
   lesson_status: 'started' | 'completed' | null
+  lesson_section: number
   previous_topic: { id: number; title: string } | null
   next_topic: { id: number; title: string } | null
   practice_count: number
@@ -146,7 +147,7 @@ export interface QuestionOption { id: string; text: string }
 export interface Question {
   id: number
   order: number
-  qtype: 'mcq' | 'numeric'
+  qtype: 'mcq' | 'numeric' | 'short_answer'
   prompt: string
   options: QuestionOption[] | null
   unit: string | null

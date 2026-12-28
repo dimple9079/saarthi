@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { PageHeading, useAnnounce } from '../lib/a11y'
 import { api, ApiError } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { useApi } from '../lib/useApi'
 import type { AskResult, PracticeSet, User } from '../lib/types'
 import { Breadcrumbs } from '../components/Status'
-import { usePageCommands } from '../lib/voice/VoiceProvider'
+import { speak, usePageCommands, useVoice } from '../lib/voice/VoiceProvider'
+import { say, type VoiceLang } from '../lib/voice/messages'
+import { spokenTeacherResult } from '../lib/teacherSpeech'
+import { reply } from '../lib/voice/replies'
 
 const LANGS = [
   { v: 'en', label: 'English' },
@@ -16,29 +19,81 @@ const LANGS = [
 
 export default function AskTeacherPage() {
   const { topicId } = useParams()
+  const [searchParams] = useSearchParams()
   const { user, setUser } = useAuth()
+  const { tell } = useVoice()
   const announce = useAnnounce()
   // Topic title for context; the practice endpoint is light and never reveals answers.
   const topic = useApi<PracticeSet>(topicId ? `/api/topics/${topicId}/practice` : null)
   const status = useApi<{ configured: boolean }>('/api/ai-teacher/status')
-  const [question, setQuestion] = useState('')
-  const [lang, setLang] = useState<string>(user?.explanation_language ?? 'en')
+  const voiceExplainRequest = searchParams.get('voice_explain') === '1' ? searchParams.get('request') : null
+  const voiceExplainLanguage = searchParams.get('language') === 'hi' ? 'hi' : 'en'
+  const [question, setQuestion] = useState(voiceExplainRequest ? 'Explain this topic simply.' : '')
+  const [lang, setLang] = useState<string>(voiceExplainRequest ? voiceExplainLanguage : user?.explanation_language ?? 'en')
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<AskResult | null>(null)
   const [asked, setAsked] = useState('')
   const [err, setErr] = useState<string | null>(null)
   const resultRef = useRef<HTMLHeadingElement>(null)
+  const formRef = useRef<HTMLFormElement>(null)
+  const answerByVoice = useRef(false)
+  const autoAskedVoiceRequest = useRef<string | null>(null)
 
   useEffect(() => { if (result) resultRef.current?.focus() }, [result])
+  useEffect(() => {
+    if (!voiceExplainRequest || autoAskedVoiceRequest.current === voiceExplainRequest) return
+    autoAskedVoiceRequest.current = voiceExplainRequest
+    answerByVoice.current = true
+    setLang(voiceExplainLanguage)
+    setQuestion('Explain this topic simply.')
+    window.setTimeout(() => {
+      if (autoAskedVoiceRequest.current === voiceExplainRequest) formRef.current?.requestSubmit()
+    }, 0)
+  }, [voiceExplainLanguage, voiceExplainRequest])
+  const voiceLanguage = (user?.voice_response_language ?? 'en') as VoiceLang
   usePageCommands({
-    repeat: () => (!result ? 'There is no answer yet.' : result.outcome === 'answered' ? result.answer ?? '' : `${result.message} ${result.lesson_passages.map((p) => p.text).join(' ')}`),
+    repeat: () => (!result ? reply('no_teacher_answer', voiceLanguage) : spokenTeacherResult(result)),
+    dictate_question: (spoken) => {
+      if (!spoken?.trim()) return reply('no_question_heard', voiceLanguage)
+      answerByVoice.current = true
+      setQuestion(spoken.trim().slice(0, 500))
+      setErr(null)
+      document.getElementById('ai-question')?.focus()
+      return say('question_captured', (user?.voice_response_language ?? 'en') as VoiceLang)
+    },
+    send_question: () => {
+      if (busy) return reply('teacher_busy', voiceLanguage)
+      answerByVoice.current = true
+      formRef.current?.requestSubmit()
+      return say('question_submitting', (user?.voice_response_language ?? 'en') as VoiceLang)
+    },
+    help: () => say('teacher_help', (user?.voice_response_language ?? 'en') as VoiceLang),
   })
+
+  useEffect(() => {
+    if (!result) return
+    const fromVoice = answerByVoice.current
+    answerByVoice.current = false
+    const response = spokenTeacherResult(result)
+    if (!response) {
+      announce(result.message || 'The AI Teacher returned an empty response.', 'assertive')
+      return
+    }
+    if (!tell(response, fromVoice)) {
+      if (fromVoice && speak(response, (user?.voice_response_language ?? 'en') as VoiceLang)) return
+      announce(response)
+    }
+  }, [announce, result, tell, user?.voice_response_language])
 
   const title = topic.data?.topic_title
 
   async function changeLang(v: string) {
     setLang(v)
-    try { setUser(await api.patch<User>('/api/auth/me', { explanation_language: v })) } catch { /* non-critical */ }
+    try {
+      setUser(await api.patch<User>('/api/auth/me', { explanation_language: v }))
+    } catch (e) {
+      announce(e instanceof ApiError ? e.message : 'Could not save your explanation language preference.', 'assertive')
+    }
   }
 
   async function submit(e: React.FormEvent) {
@@ -46,14 +101,17 @@ export default function AskTeacherPage() {
     if (busy) return
     const q = question.trim()
     if (q.length < 2) {
-      setErr('Please type a question first.')
-      announce('Please type a question first.', 'assertive')
+      const m = 'Please say or type a question first.'
+      const fromVoice = answerByVoice.current
+      answerByVoice.current = false
+      setErr(m)
+      if (!tell(m, fromVoice)) announce(m, 'assertive')
       return
     }
     setBusy(true)
     setErr(null)
     setResult(null)
-    announce('The AI Teacher is thinking. This can take up to a minute.')
+    announce(reply('teacher_thinking', voiceLanguage))
     try {
       const r = await api.post<AskResult>('/api/ai-teacher/ask', {
         question: q, explanation_language: lang, topic_id: topicId ? Number(topicId) : null,
@@ -63,7 +121,12 @@ export default function AskTeacherPage() {
     } catch (e) {
       const m = e instanceof ApiError ? e.message : 'Could not reach the AI Teacher.'
       setErr(m)
-      announce(m, 'assertive')
+      const fromVoice = answerByVoice.current
+      answerByVoice.current = false
+      if (!tell(m, fromVoice)) {
+        if (fromVoice && speak(m, (user?.voice_response_language ?? 'en') as VoiceLang)) return
+        announce(m, 'assertive')
+      }
     } finally {
       setBusy(false)
     }
@@ -87,9 +150,9 @@ export default function AskTeacherPage() {
       )}
 
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:items-start">
-      <form onSubmit={submit} noValidate className="card p-5 sm:p-7 min-w-0 shadow-[6px_6px_0_var(--shadow)]">
+      <form ref={formRef} onSubmit={submit} noValidate className="atlas-panel p-5 sm:p-7 min-w-0">
         <label htmlFor="ai-question" className="label text-lg">Your question</label>
-        <p id="ai-question-hint" className="hint mb-2">For example: What is the difference between speed and velocity? You can type in English, Hindi or Hinglish.</p>
+        <p id="ai-question-hint" className="hint mb-2">For example: What is the difference between speed and velocity? You can type in English, Hindi or Hinglish. While listening, speak your question; say “send question” to ask it.</p>
         <textarea id="ai-question" aria-describedby="ai-question-hint" rows={4} maxLength={500} value={question}
           onChange={(e) => setQuestion(e.target.value)} className="field" />
         <label htmlFor="ai-lang" className="label mt-4">Explain in</label>
@@ -110,7 +173,7 @@ export default function AskTeacherPage() {
             The AI Teacher is thinking. This can take up to a minute.
           </p>
         )}
-        {err && <p className="mt-3 font-semibold text-[var(--bad)]">{err}</p>}
+        {err && <p role="alert" className="mt-3 font-semibold text-[var(--bad)]">{err}</p>}
       </form>
 
       <div className="min-w-0" aria-hidden={!result ? true : undefined}>
