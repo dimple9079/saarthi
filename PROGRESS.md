@@ -143,3 +143,18 @@ Phase 3 complete (local): all 4 showcase chapters have lessons, practice, assess
 ### Untracked files
 
 `backend/alembic/versions/58dc3d9e1a4_assessment_drafts.py`, `backend/alembic/versions/b1784a2d6c9e_assessment_submission_idempotency.py`, `backend/alembic/versions/c83f2b41d7a9_lesson_position.py`, `backend/alembic/versions/d9d12c4e6a8b_short_answer_questions.py`, `backend/alembic/versions/e2b9f4d11c36_assessment_draft_version.py`, `backend/tests/test_auth_isolated.py`, `backend/tests/test_short_answer_grading.py`, `frontend/src/components/QuestionAnswerReview.tsx`, `frontend/src/components/QuestionField.test.tsx`, `frontend/src/components/VoiceAccessPanel.tsx`, `frontend/src/lib/assessmentSubmission.test.ts`, `frontend/src/lib/assessmentSubmission.ts`, `frontend/src/lib/voice/VoiceProvider.test.tsx`, `frontend/src/lib/voice/questionAnswer.ts`, `frontend/src/lib/voice/spokenNumber.test.ts`, `frontend/src/lib/voice/spokenNumber.ts`, `frontend/src/lib/voice/useAnswerConfirmation.ts`, `frontend/src/lib/voice/useQuestionCursor.test.tsx`, `frontend/src/pages/RegisterPage.tsx`.
+
+## Full product repair (28 Dec 2026, branch `repair/full-product-2026-12-28`)
+Baseline `a0d6998` (preserve branch): pytest 104 passed, Vitest 205 passed, Playwright 16 passed / 10 failed.
+
+Fixed (each with a regression test):
+- Voice journey regressions behind the 10 Playwright failures.
+- Continuous "Listen to this lesson" player, controllable by voice (start, pause, resume, next/previous section, stop); resume after reload.
+- Assessment answers survive network failures: device backup copy, persistent "not saved yet" notice, automatic retry; backups cleared on sign-out.
+- Full journey by voice alone (end-to-end test): navigation, lesson, mark complete, practice with spoken summary, assessment with yes/no confirmation of dictated answers and of submit, results, progress, continue lesson, AI Teacher question by dictation, confirmed sign-out.
+- Headphone mode: short interrupt commands while SAARTHI speaks.
+- Backend: per-IP registration limit, 409 instead of 500 on duplicate sign-up race, `/api/health` 503 when DB down or schema behind, test-database guard.
+
+Verified by execution (sandbox, Chromium headless, PostgreSQL): pytest 108 passed, Vitest 221 passed, Playwright 30 passed, `tsc -b` clean, lint 0 errors, Alembic single head, `alembic check` clean.
+
+Not verified: real microphone input and recognition accuracy, audible speech output, NVDA/JAWS, testing with blind or low-vision students, Hindi/Hinglish recognition accuracy, AI Teacher with a configured model (`llm_provider=none` in this environment). No production deployment.
