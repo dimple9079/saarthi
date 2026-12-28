@@ -58,7 +58,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       } catch (e) {
         if (e instanceof ApiError && e.status === 401) {
           retrySessionRef.current = false
-          if (mounted) setUser(null)
+          if (mounted && !hasUserRef.current) setUser(null)
         } else {
           // A transport/server failure is not proof that the saved session expired.
           retrySessionRef.current = true
