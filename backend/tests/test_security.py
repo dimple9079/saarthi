@@ -91,15 +91,16 @@ def test_review_workflow_distinguishes_independent_approval(reviewer):
     assert r.status_code == 201
     t = next(t for t in reviewer.get("/api/review/topics").json() if t["topic_id"] == tid)
     assert t["build_team_reviews"] >= 1 and t["independently_approved"] is False
-    # Requesting changes needs a reason.
+    # Requesting changes needs a reason; client-supplied reviewer identity is ignored.
     r = reviewer.post("/api/review/records", json={"topic_id": tid, "reviewer_type": "independent_teacher", "verdict": "changes_requested"}, headers=HDR)
     assert r.status_code == 422
     r = reviewer.post("/api/review/records", json={"topic_id": tid, "reviewer_type": "independent_teacher", "verdict": "approved", "checks": ["ncert_alignment"]}, headers=HDR)
     assert r.status_code == 201
+    assert r.json()["reviewer_type"] == "build_team"
     t = next(t for t in reviewer.get("/api/review/topics").json() if t["topic_id"] == tid)
-    assert t["independently_approved"] is True
+    assert t["independently_approved"] is False
     recs = reviewer.get(f"/api/review/topics/{tid}/records").json()
-    assert {x["reviewer_type"] for x in recs} >= {"build_team", "independent_teacher"}
+    assert {x["reviewer_type"] for x in recs} == {"build_team"}
 
 
 def test_review_rejects_question_from_other_topic(reviewer):
