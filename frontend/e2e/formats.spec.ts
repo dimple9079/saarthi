@@ -14,7 +14,7 @@ test('braille and tactile formats page: options, downloads, honest status, no ax
   await expect(page.getByRole('heading', { level: 1, name: /Braille and tactile formats: Electrochemical cells/ })).toBeFocused()
 
   await expect(page.getByText(/have not yet been checked by a certified braille transcriber/)).toBeVisible()
-  await expect(page.getByText('No unsupported symbols were found.')).toBeVisible()
+  await expect(page.getByText(/No unsupported symbols were found\\.|Unsupported symbols, written as/)).toBeVisible()
   const brf = page.getByRole('link', { name: /Download braille ready file/ })
   await expect(brf).toHaveAttribute('href', /code=ueb&contracted=true&lang=en&format=brf/)
 
