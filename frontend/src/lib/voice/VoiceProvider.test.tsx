@@ -202,6 +202,16 @@ describe('VoiceProvider recognition lifecycle', () => {
     expect(commands).toEqual(['correct:twenty five', 'confirm-answer', 'cancel-answer'])
   })
 
+  it('treats yes and no as confirming or discarding a dictated answer when nothing else is pending', async () => {
+    renderVoice()
+    let reply = ''
+    await act(async () => { reply = await runCommand!('haan') })
+    expect(reply).toBe('Answer confirmed.')
+    await act(async () => { reply = await runCommand!('nahi') })
+    expect(reply).toBe('Answer discarded.')
+    expect(commands).toEqual(['confirm-answer', 'cancel-answer'])
+  })
+
   it('holds the mic during tell() and releases on utterance completion', () => {
     const utterances: { onend?: (() => void) | null; text: string }[] = []
     class FakeUtterance {

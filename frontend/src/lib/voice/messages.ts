@@ -101,9 +101,9 @@ const M: Record<Key, Record<ExistingVoiceLang, (x?: string) => string>> = {
     hinglish: () => 'Kya aap abhi account banana chahte hain? Aage badhne ke liye haan boliye, ya cancel ke liye nahi.',
   },
   answer_heard: {
-    en: (x) => `I heard ${x}. Say confirm answer to enter it, say correct answer is followed by your correction, or cancel answer.`,
-    hi: (x) => `मैंने ${x} सुना। जवाब दर्ज करने के लिए जवाब पक्का बोलें, सुधार के लिए जवाब बदलो के बाद सही जवाब बोलें, या जवाब रद्द बोलें।`,
-    hinglish: (x) => `Maine ${x} suna. Enter karne ke liye confirm answer boliye, correction ke liye jawab badlo ke baad sahi jawab boliye, ya jawab cancel boliye.`,
+    en: (x) => `I heard ${x}. Say yes or confirm answer to enter it, say correct answer is followed by your correction, or say no to cancel.`,
+    hi: (x) => `मैंने ${x} सुना। जवाब दर्ज करने के लिए हाँ या जवाब पक्का बोलें, सुधार के लिए जवाब बदलो के बाद सही जवाब बोलें, या रद्द करने के लिए नहीं बोलें।`,
+    hinglish: (x) => `Maine ${x} suna. Enter karne ke liye haan ya confirm answer boliye, correction ke liye jawab badlo ke baad sahi jawab boliye, ya cancel ke liye nahi boliye.`,
   },
   answer_entered: {
     en: (x) => `Entered ${x}.`,
@@ -217,7 +217,7 @@ const MR: Partial<Record<Key, (x?: string) => string>> = {
   confirm_submit: () => 'तुम्हाला ही चाचणी आत्ताच जमा करायची आहे का? होय म्हणा किंवा रद्द करण्यासाठी नाही म्हणा.',
   confirm_signin: () => 'आत्ता साइन इन करायचे आहे का? पुढे जाण्यासाठी होय किंवा रद्द करण्यासाठी नाही म्हणा.',
   confirm_register: () => 'हे खाते तयार करायचे आहे का? पुढे जाण्यासाठी होय किंवा रद्द करण्यासाठी नाही म्हणा.',
-  answer_heard: (x) => `प्रश्न ${x} साठीचे उत्तर ऐकले. नोंदवण्यासाठी उत्तर निश्चित करा, सुधारण्यासाठी योग्य उत्तर सांगा किंवा रद्द करण्यासाठी उत्तर रद्द करा असे म्हणा.`,
+  answer_heard: (x) => `प्रश्न ${x} साठीचे उत्तर ऐकले. नोंदवण्यासाठी होय किंवा उत्तर निश्चित करा, सुधारण्यासाठी योग्य उत्तर सांगा किंवा रद्द करण्यासाठी नाही म्हणा.`,
   answer_entered: (x) => `${x} नोंदवले.`,
   answer_discarded: (x) => `प्रश्न ${x} साठी सांगितलेले उत्तर काढून टाकले.`,
   answer_no_active: () => 'उत्तर देण्यासाठी सक्रिय प्रश्न नाही.',

@@ -126,6 +126,14 @@ export default function AssessmentPage() {
     },
     help: () => say('answer_help', voiceLanguage),
     ...(!result ? {
+      // Spoken before "yes": one confirmation that already names any unanswered questions.
+      confirmation_prompt: () => {
+        if (!data) return ''
+        const missing = data.questions.filter((q) => !answers[q.id]?.trim()).map((q) => data.questions.indexOf(q) + 1)
+        if (!missing.length) return `All ${data.questions.length} questions are answered. Do you want to submit the assessment now? Say yes to submit, or no to cancel.`
+        const list = missing.length === 1 ? `Question ${missing[0]} is` : `Questions ${missing.join(', ')} are`
+        return `${list} unanswered. Say yes to submit anyway, or no to go back and answer ${missing.length === 1 ? 'it' : 'them'}.`
+      },
       submit: () => {
         if (draftState === 'saving') {
           return 'Saving your assessment answers. Please try submitting again in a moment.'
@@ -274,7 +282,8 @@ export default function AssessmentPage() {
       voiceSubmissionRef.current = false
       return
     }
-    if (unanswered.length && !confirmUnanswered) {
+    // A voice submission has already been confirmed with "yes" after hearing the unanswered questions.
+    if (unanswered.length && !confirmUnanswered && !voiceSubmissionRef.current) {
       setConfirmUnanswered(true)
       const message = `Questions ${unanswered.join(', ')} are unanswered. Answer them, or say submit again and confirm to submit anyway.`
       if (!tell(message, voiceSubmissionRef.current)) announce(message, 'assertive')

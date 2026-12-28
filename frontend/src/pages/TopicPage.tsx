@@ -79,6 +79,8 @@ export default function TopicPage() {
   const [sectionIndex, setSectionIndex] = useState(-1)
   const playerRef = useRef<'idle' | 'playing' | 'paused'>('idle')
   const gapTimer = useRef<number | undefined>(undefined)
+  // True once the current section has been spoken to the end (so "resume" moves on instead of repeating it).
+  const sectionDoneRef = useRef(false)
   const setPlayerState = (next: 'idle' | 'playing' | 'paused') => { playerRef.current = next; setPlayer(next) }
 
   function play(index: number) {
@@ -87,7 +89,9 @@ export default function TopicPage() {
     const last = data.lesson.body.sections.length - 1
     const text = narrateSection(index)
     setPlayerState('playing')
+    sectionDoneRef.current = false
     const spoke = tell(text, true, () => {
+      sectionDoneRef.current = true
       if (playerRef.current !== 'playing') return
       if (sectionRef.current >= last) {
         setPlayerState('idle')
@@ -110,8 +114,9 @@ export default function TopicPage() {
     if (!pauseSpeech()) setPlayerState('paused')
   }
   function continuePlayer() {
-    if (!resumeSpeech()) play(sectionRef.current)
-    else setPlayerState('playing')
+    if (resumeSpeech()) { setPlayerState('playing'); return }
+    const last = data ? data.lesson.body.sections.length - 1 : -1
+    play(sectionDoneRef.current && sectionRef.current < last ? sectionRef.current + 1 : sectionRef.current)
   }
   function stopPlayer() {
     window.clearTimeout(gapTimer.current)

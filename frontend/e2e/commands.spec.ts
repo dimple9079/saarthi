@@ -76,15 +76,13 @@ test('typed commands drive the full journey in English, Hinglish and Hindi', asy
   await expect(page.locator('#assess-item-1')).toBeFocused()
   // Submission is consequential: a command asks for confirmation; "nahi" cancels, "haan" confirms.
   await command(page, 'submit kar do')
-  await expect(page.getByTestId('announcer')).toContainText('Do you want to submit the assessment now?')
+  await expect(page.getByTestId('announcer')).toContainText('Questions 1, 2, 3, 4, 5 are unanswered. Say yes to submit anyway')
   await command(page, 'nahi')
   await expect(page.getByTestId('announcer')).toContainText('Cancelled. Nothing was submitted.')
   await expect(page.getByRole('heading', { level: 2, name: /Your result/ })).toHaveCount(0)
   await command(page, 'haan')
   await expect(page.getByTestId('announcer')).toContainText('There is nothing waiting for confirmation.')
-  await command(page, 'submit kar do')
-  await command(page, 'haan')
-  await expect(page.getByTestId('unanswered-warning')).toBeVisible()
+  // One spoken confirmation (which already named the unanswered questions) is enough to submit.
   await command(page, 'जमा करो')
   await command(page, 'हाँ')
   await expect(page.getByRole('heading', { level: 2, name: /Your result: 0 out of 5/ })).toBeVisible()

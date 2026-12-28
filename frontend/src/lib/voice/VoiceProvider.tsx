@@ -504,7 +504,12 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       }
       case 'yes': {
         pending.current = null
-        if (!waiting) { reply = say('nothing_to_confirm', lang); break }
+        if (!waiting) {
+          // "Yes" right after "I heard option A…" confirms that dictated answer.
+          const confirmed = handlers.current.confirm_answer?.()
+          reply = confirmed && confirmed !== say('answer_nothing_pending', lang) ? confirmed : say('nothing_to_confirm', lang)
+          break
+        }
         if (waiting.action === 'logout' || waiting.action === 'logout_all') {
           const fn = waiting.action === 'logout_all' ? logoutAll : logout
           if (!fn) {
@@ -524,7 +529,13 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
         reply = h ? (h() || '') : say('not_here', lang, ACTION_LABEL[waiting.action])
         break
       }
-      case 'no': pending.current = null; reply = waiting ? say('cancelled', lang) : say('nothing_to_confirm', lang); break
+      case 'no': {
+        pending.current = null
+        if (waiting) { reply = say('cancelled', lang); break }
+        const discarded = handlers.current.cancel_answer?.()
+        reply = discarded && discarded !== say('answer_nothing_pending', lang) ? discarded : say('nothing_to_confirm', lang)
+        break
+      }
       case 'stop_speaking': cancelSpeech(); sessionRef.current?.release(); announce(say('stopped', lang)); return say('stopped', lang)
       case 'pause_speaking': {
         if (pauseSpeech() || (synth?.speaking && (synth.pause(), true))) {
@@ -766,7 +777,14 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => stopListening, [stopListening])
   useEffect(() => {
-    if (previousUser.current && !user) stopListening()
+    if (previousUser.current && !user) {
+      // Close the microphone on sign-out but let the "You are signed out" reply finish speaking.
+      const s = sessionRef.current
+      sessionRef.current = null
+      if (s?.active) s.stop('user')
+      setListening(false)
+      setVoiceState('stopped')
+    }
     previousUser.current = user
   }, [stopListening, user])
 
