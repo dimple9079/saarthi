@@ -225,5 +225,6 @@ test('keyboard-only practice, assessment submission, results and formats page', 
   await expect(page.getByRole('heading', { level: 1, name: /Braille and tactile formats/ })).toBeFocused()
   await (await tabToRole(page, 'radio', /Unified English Braille technical/)).press('ArrowDown')
   await expect(page.getByRole('radio', { name: /Nemeth/ })).toBeChecked()
+  await expect(page.getByText(/Mathematics: Nemeth Code, EXPERIMENTAL/)).toBeVisible()
   await expect(page.getByRole('link', { name: /Download braille ready file/ })).toHaveAttribute('href', /code=nemeth/)
 })
