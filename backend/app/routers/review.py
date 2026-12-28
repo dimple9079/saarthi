@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.content_access import topic_ids_with_approved_content
+from app.content_access import approved_content, topic_ids_with_approved_content
 from app.db import get_db
 from app.deps import get_current_user
 from app.models import ContentReview, ContentStatus, Question, ReviewerType, ReviewVerdict, Role, Topic, User
@@ -44,6 +44,7 @@ def assigned_reviewer_type(user: User) -> ReviewerType:
 class ReviewIn(BaseModel):
     topic_id: int
     question_id: int | None = None
+    content_language: Literal["en", "hi", "mr"] = "en"
     verdict: Literal["approved", "changes_requested", "rejected"]
     checks: list[Literal[CHECKS]] = Field(default_factory=list, max_length=len(CHECKS))  # type: ignore[valid-type]
     notes: str = Field(default="", max_length=4000)
@@ -53,6 +54,9 @@ class ReviewOut(BaseModel):
     id: int
     topic_id: int
     question_id: int | None
+    content_language: str | None
+    content_version: int | None
+    question_version: int | None
     reviewer_name: str
     reviewer_type: str
     verdict: str
@@ -77,7 +81,12 @@ def review_topics(db: Session = Depends(get_db), _: User = Depends(require_revie
         topic = db.get(Topic, tid)
         nq = len(db.scalars(select(Question.id).where(Question.topic_id == tid, Question.status == ContentStatus.approved)).all())
         recs = db.scalars(select(ContentReview).where(ContentReview.topic_id == tid)).all()
-        indep = [r for r in recs if r.reviewer_type == ReviewerType.independent_teacher]
+        current_lesson = approved_content(db, tid, "en")
+        indep = [
+            r for r in recs
+            if r.reviewer_type == ReviewerType.independent_teacher
+            and r.content_id == (current_lesson.id if current_lesson else None)
+        ]
         latest_lesson = next(
             (r for r in sorted(indep, key=lambda r: r.created_at, reverse=True) if r.question_id is None), None
         )
@@ -100,15 +109,29 @@ def create_record(data: ReviewIn, db: Session = Depends(get_db), user: User = De
     actual_type = assigned_reviewer_type(user)
     if data.topic_id not in topic_ids_with_approved_content(db):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Topic not found.")
+    content_id = None
+    content_version = None
+    question_version = None
+    content_language = None
     if data.question_id is not None:
         q = db.get(Question, data.question_id)
-        if q is None or q.topic_id != data.topic_id:
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Question does not belong to this topic.")
+        if q is None or q.topic_id != data.topic_id or q.status != ContentStatus.approved:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Question does not belong to this topic's approved content.")
+        question_version = q.version
+    else:
+        lesson = approved_content(db, data.topic_id, data.content_language)
+        if lesson is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "No approved lesson exists in the selected language.")
+        content_id = lesson.id
+        content_version = lesson.version
+        content_language = lesson.language
     if data.verdict != "approved" and not data.notes.strip():
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Please explain what needs to change.")
     rec = ContentReview(
-        topic_id=data.topic_id, question_id=data.question_id, reviewer_id=user.id,
-        reviewer_name=user.display_name, reviewer_type=actual_type,
+        topic_id=data.topic_id, question_id=data.question_id,
+        content_id=content_id, content_language=content_language,
+        content_version=content_version, question_version=question_version,
+        reviewer_id=user.id, reviewer_name=user.display_name, reviewer_type=actual_type,
         verdict=ReviewVerdict(data.verdict), checks=list(data.checks), notes=data.notes.strip(),
     )
     db.add(rec)
