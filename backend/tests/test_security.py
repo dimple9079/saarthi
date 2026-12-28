@@ -1,7 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app.config import INSECURE_SECRET, Settings, production_problems
+from app.config import INSECURE_DEMO_PASSWORD, INSECURE_SECRET, Settings, get_settings, production_problems
 from app.main import app
 from app.routers import ai_teacher
 from app.routers.auth import LOGIN_MAX_FAILS_PER_EMAIL
@@ -59,17 +59,34 @@ def test_production_refuses_insecure_settings():
     bad = Settings(
         environment="production",
         secret_key=INSECURE_SECRET,
+        demo_password=INSECURE_DEMO_PASSWORD,
         cookie_secure=False,
         database_url="postgresql+psycopg://saarthi:saarthi_dev@localhost:5432/saarthi",
     )
     problems = production_problems(bad)
     assert len(problems) >= 3
     good = Settings(
-        environment="production", secret_key="x" * 40, cookie_secure=True,
+        environment="production", secret_key="x" * 40, demo_password="unique-demo-password-for-prod", cookie_secure=True,
         database_url="postgresql+psycopg://u:strong@db/saarthi",
     )
     assert production_problems(good) == []
     assert any("BEARER" in p for p in production_problems(good.model_copy(update={"allow_bearer_tokens": True})))
+
+
+
+def test_production_seed_never_creates_demo_accounts(monkeypatch):
+    from app.seed.run import seed_users
+
+    class NoDatabaseWrites:
+        def scalars(self, *_args, **_kwargs):
+            raise AssertionError("Production seed must not query or create demo accounts.")
+
+    monkeypatch.setenv("SAARTHI_ENVIRONMENT", "production")
+    get_settings.cache_clear()
+    try:
+        seed_users(NoDatabaseWrites())
+    finally:
+        get_settings.cache_clear()
 
 
 def test_review_api_requires_reviewer_role(student):
