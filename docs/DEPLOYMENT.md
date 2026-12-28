@@ -12,7 +12,7 @@ No Redis, no vector database, and no paid service is required.
 2. `cd backend && python -m venv .venv && .venv/bin/pip install -r requirements.txt`.
 3. Set the environment (see `backend/.env.example`). With `SAARTHI_ENVIRONMENT=production` the API
    **refuses to start** if the secret key is the default or shorter than 32 characters, cookies are not
-   `Secure`, the database URL uses the development password, or unreviewed Hindi/Hinglish AI is switched on.
+   `Secure`, the database URL uses the development password, the demo password is still the public default/shorter than 16 characters, or unreviewed Hindi/Hinglish AI is switched on.
 4. `.venv/bin/alembic upgrade head` (additive migrations; review before running against real data).
 5. Seed curriculum only on a new, empty database: `PYTHONPATH=. .venv/bin/python -m app.seed.run`.
    Set `SAARTHI_DEMO_PASSWORD`; do not keep the public demo password in production.
@@ -40,6 +40,7 @@ No Redis, no vector database, and no paid service is required.
 - Errors: unhandled exceptions return a generic message with a request id; details go to the JSON log on stdout.
 - API docs (`/docs`, `/openapi.json`) are disabled in production.
 - Authorization on the backend: student data queries are filtered by the signed-in user; review APIs need the reviewer role.
+- Demo identities: seed creates demo student/reviewer accounts only in development and test environments. Production seeding skips these accounts. Existing demo accounts in a database previously seeded outside production are not auto-deleted; remove/disable them through an approved operator procedure before production use.
 - Content history: approved lesson/question rows are immutable during seeding. When authoring a correction, increment `CONTENT_VERSION` so the seed creates a new row instead of rewriting an approved one. Student question queries select the latest approved version per logical question. Assessment attempts store a submission-time question snapshot so old result explanations and answer keys do not change after later edits. Existing attempts created before snapshots retain the legacy lookup behavior.
 - Academic review provenance: the API never accepts a client-selected reviewer type. By default every reviewer account is recorded as build-team. Only accounts whose exact email is explicitly listed in `SAARTHI_INDEPENDENT_REVIEWER_EMAILS` (comma-separated) are attributed as independent subject teachers. Create/provision reviewer accounts through the trusted operator process; verify the teacher's identity and subject credentials outside the app before allowlisting. The allowlist is not a credential-verification service. Each lesson review stores the exact approved lesson row/language/version; each question review stores the exact question version. A newer approved lesson version does not inherit an older version's independent approval.
 - Old rate-limit rows can be removed with `app.ratelimit.prune()` (e.g. from a daily job).
