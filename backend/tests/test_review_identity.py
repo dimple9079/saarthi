@@ -77,17 +77,15 @@ def test_new_content_version_requires_independent_release(client, monkeypatch):
     assert client.post("/api/auth/login", json=REVIEWER, headers=HDR).status_code == 200
     content_id = question_id = None
     with SessionLocal() as db:
+        base_question = db.scalars(
+            select(Question).where(Question.status == ContentStatus.approved).order_by(Question.id)
+        ).first()
         base_lesson = db.scalars(
             select(TopicContent).where(
+                TopicContent.topic_id == base_question.topic_id,
                 TopicContent.language == "en",
                 TopicContent.status == ContentStatus.approved,
-            ).order_by(TopicContent.topic_id)
-        ).first()
-        base_question = db.scalars(
-            select(Question).where(
-                Question.topic_id == base_lesson.topic_id,
-                Question.status == ContentStatus.approved,
-            ).order_by(Question.id)
+            ).order_by(TopicContent.version.desc())
         ).first()
         lesson_v2 = TopicContent(
             topic_id=base_lesson.topic_id,
