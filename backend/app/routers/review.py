@@ -154,10 +154,8 @@ def create_record(data: ReviewIn, db: Session = Depends(get_db), user: User = De
         elif data.verdict == "approved":
             if q.status == ContentStatus.draft:
                 q.status = ContentStatus.review
-        elif data.verdict == "changes_requested":
-            q.status = ContentStatus.review
-        else:
-            q.status = ContentStatus.draft
+        elif q.status != ContentStatus.approved:
+            q.status = ContentStatus.review if data.verdict == "changes_requested" else ContentStatus.draft
     else:
         lesson = latest_content(db, data.topic_id, data.content_language)
         if lesson is None:
@@ -170,10 +168,8 @@ def create_record(data: ReviewIn, db: Session = Depends(get_db), user: User = De
         elif data.verdict == "approved":
             if lesson.status == ContentStatus.draft:
                 lesson.status = ContentStatus.review
-        elif data.verdict == "changes_requested":
-            lesson.status = ContentStatus.review
-        else:
-            lesson.status = ContentStatus.draft
+        elif lesson.status != ContentStatus.approved:
+            lesson.status = ContentStatus.review if data.verdict == "changes_requested" else ContentStatus.draft
 
     if data.verdict != "approved" and not data.notes.strip():
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Please explain what needs to change.")
