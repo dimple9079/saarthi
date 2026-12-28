@@ -1,7 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app.config import INSECURE_SECRET, Settings, production_problems
+from app.config import INSECURE_DEMO_PASSWORD, INSECURE_SECRET, Settings, get_settings, production_problems
 from app.main import app
 from app.routers import ai_teacher
 from app.routers.auth import LOGIN_MAX_FAILS_PER_EMAIL
@@ -59,17 +59,34 @@ def test_production_refuses_insecure_settings():
     bad = Settings(
         environment="production",
         secret_key=INSECURE_SECRET,
+        demo_password=INSECURE_DEMO_PASSWORD,
         cookie_secure=False,
         database_url="postgresql+psycopg://saarthi:saarthi_dev@localhost:5432/saarthi",
     )
     problems = production_problems(bad)
     assert len(problems) >= 3
     good = Settings(
-        environment="production", secret_key="x" * 40, cookie_secure=True,
+        environment="production", secret_key="x" * 40, demo_password="unique-demo-password-for-prod", cookie_secure=True,
         database_url="postgresql+psycopg://u:strong@db/saarthi",
     )
     assert production_problems(good) == []
     assert any("BEARER" in p for p in production_problems(good.model_copy(update={"allow_bearer_tokens": True})))
+
+
+
+def test_production_seed_never_creates_demo_accounts(monkeypatch):
+    from app.seed.run import seed_users
+
+    class NoDatabaseWrites:
+        def scalars(self, *_args, **_kwargs):
+            raise AssertionError("Production seed must not query or create demo accounts.")
+
+    monkeypatch.setenv("SAARTHI_ENVIRONMENT", "production")
+    get_settings.cache_clear()
+    try:
+        seed_users(NoDatabaseWrites())
+    finally:
+        get_settings.cache_clear()
 
 
 def test_review_api_requires_reviewer_role(student):
@@ -85,21 +102,22 @@ def reviewer(client):
 
 def test_review_workflow_distinguishes_independent_approval(reviewer):
     topics = reviewer.get("/api/review/topics").json()
-    assert len(topics) == 11 and sum(t["questions"] for t in topics) == 88
-    tid = topics[0]["topic_id"]
+    assert len(topics) == 12 and sum(t["questions"] for t in topics) == 88
+    tid = next(t["topic_id"] for t in topics if t["content_language"] == "en")
     r = reviewer.post("/api/review/records", json={"topic_id": tid, "reviewer_type": "build_team", "verdict": "approved", "checks": ["units"]}, headers=HDR)
     assert r.status_code == 201
     t = next(t for t in reviewer.get("/api/review/topics").json() if t["topic_id"] == tid)
     assert t["build_team_reviews"] >= 1 and t["independently_approved"] is False
-    # Requesting changes needs a reason.
+    # Requesting changes needs a reason; client-supplied reviewer identity is ignored.
     r = reviewer.post("/api/review/records", json={"topic_id": tid, "reviewer_type": "independent_teacher", "verdict": "changes_requested"}, headers=HDR)
     assert r.status_code == 422
     r = reviewer.post("/api/review/records", json={"topic_id": tid, "reviewer_type": "independent_teacher", "verdict": "approved", "checks": ["ncert_alignment"]}, headers=HDR)
     assert r.status_code == 201
+    assert r.json()["reviewer_type"] == "build_team"
     t = next(t for t in reviewer.get("/api/review/topics").json() if t["topic_id"] == tid)
-    assert t["independently_approved"] is True
+    assert t["independently_approved"] is False
     recs = reviewer.get(f"/api/review/topics/{tid}/records").json()
-    assert {x["reviewer_type"] for x in recs} >= {"build_team", "independent_teacher"}
+    assert {x["reviewer_type"] for x in recs} == {"build_team"}
 
 
 def test_review_rejects_question_from_other_topic(reviewer):

@@ -112,7 +112,7 @@ test('AI Teacher: out-of-scope question gets the exact no-content message', asyn
   await page.getByLabel('Your question').fill('Explain photosynthesis in plants')
   await page.getByRole('button', { name: 'Ask' }).click()
   await expect(page.getByRole('heading', { level: 2, name: 'No reliable answer' })).toBeFocused()
-  await expect(page.getByText(NO_CONTENT, { exact: true })).toBeVisible()
+  await expect(page.locator('#main').getByText(NO_CONTENT, { exact: true })).toBeVisible()
 })
 
 test('AI Teacher: in-scope question returns a grounded answer or the unavailable fallback with lesson passages', async ({ page }) => {

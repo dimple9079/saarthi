@@ -3,13 +3,13 @@
 Run: python -m app.seed.run
 """
 import importlib
-import os
 import re
 from datetime import UTC, datetime
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.db import SessionLocal
 from app.models import (
     Availability,
@@ -42,7 +42,7 @@ def validate_provenance(sources: list[dict]) -> bool:
     return bool(sources) and all(all(src.get(k) for k in REQUIRED_PROVENANCE) for src in sources)
 
 
-def upsert_content(db: Session, topic: Topic, language: str, body: dict, sources: list[dict], status: ContentStatus, notes: str | None) -> None:
+def upsert_content(db: Session, topic: Topic, language: str, body: dict, sources: list[dict], status: ContentStatus, notes: str | None) -> ContentStatus:
     existing = db.scalars(
         select(TopicContent).where(
             TopicContent.topic_id == topic.id, TopicContent.language == language, TopicContent.version == CONTENT_VERSION
@@ -51,39 +51,49 @@ def upsert_content(db: Session, topic: Topic, language: str, body: dict, sources
     # Approval gate at seed time: content without complete provenance can never be approved.
     if status == ContentStatus.approved and not validate_provenance(sources):
         status = ContentStatus.draft
-    approved = status == ContentStatus.approved
+    # New authored versions enter review; only an independent reviewer can release them.
+    seed_status = ContentStatus.review if CONTENT_VERSION > 1 and status == ContentStatus.approved else status
+    approved = seed_status == ContentStatus.approved
     fields = dict(
         body=body,
         sources=sources,
-        status=status,
+        status=seed_status,
         authored_by=AUTHOR,
         review_notes=notes,
         reviewed_by=REVIEWER if approved else None,
         reviewed_at=datetime.now(UTC) if approved else None,
     )
     if existing:
+        if existing.status == ContentStatus.approved:
+            # Approved content is immutable. Authors must increment CONTENT_VERSION to publish edits.
+            immutable_fields = ("body", "sources", "authored_by", "review_notes")
+            changed = [name for name in immutable_fields if getattr(existing, name) != fields[name]]
+            if changed:
+                raise ValueError(
+                    f"Approved lesson {topic.id}/{language}/v{CONTENT_VERSION} is immutable; "
+                    "increment CONTENT_VERSION to create a new reviewable version."
+                )
+            return existing.status
         for k, v in fields.items():
             setattr(existing, k, v)
-    else:
-        db.add(TopicContent(topic_id=topic.id, language=language, version=CONTENT_VERSION, **fields))
+        return seed_status
+    db.add(TopicContent(topic_id=topic.id, language=language, version=CONTENT_VERSION, **fields))
+    return seed_status
 
 
 def upsert_questions(db: Session, topic: Topic, by_kind: dict, source_module: str) -> int:
     n = 0
     for kind, items in by_kind.items():
         for order, q in enumerate(items, start=1):
-            row = db.scalars(
+            existing = db.scalars(
                 select(Question).where(
                     Question.topic_id == topic.id, Question.kind == QuestionKind(kind), Question.slug == q["slug"],
                     Question.language == "en", Question.version == CONTENT_VERSION,
                 )
-            ).first() or Question(topic_id=topic.id, kind=QuestionKind(kind), slug=q["slug"], language="en", version=CONTENT_VERSION)
-            row.order = order
-            row.qtype = QuestionType(q["qtype"])
-            row.prompt = q["prompt"]
-            row.options = q.get("options")
+            ).first()
+            qtype = QuestionType(q["qtype"])
             accepted_answers = q.get("accepted_answers")
-            if row.qtype == QuestionType.short_answer and (
+            if qtype == QuestionType.short_answer and (
                 not isinstance(accepted_answers, list)
                 or not accepted_answers
                 or any(
@@ -92,18 +102,38 @@ def upsert_questions(db: Session, topic: Topic, by_kind: dict, source_module: st
                 )
             ):
                 raise ValueError(f"Short-answer question {q['slug']} needs accepted answers up to 100 characters.")
-            row.accepted_answers = accepted_answers if row.qtype == QuestionType.short_answer else None
-            row.correct_option = q.get("correct_option")
-            row.numeric_answer = q.get("numeric_answer")
-            row.tolerance = q.get("tolerance")
-            row.unit = q.get("unit")
-            row.explanation = q["explanation"]
-            row.source_note = "Original SAARTHI question aligned to the approved lesson for this topic."
-            row.status = ContentStatus.approved
+            desired = {
+                "order": order,
+                "qtype": qtype,
+                "prompt": q["prompt"],
+                "options": q.get("options"),
+                "accepted_answers": accepted_answers if qtype == QuestionType.short_answer else None,
+                "correct_option": q.get("correct_option"),
+                "numeric_answer": q.get("numeric_answer"),
+                "tolerance": q.get("tolerance"),
+                "unit": q.get("unit"),
+                "explanation": q["explanation"],
+                "source_note": "Original SAARTHI question aligned to the approved lesson for this topic.",
+            }
+            if existing and existing.status == ContentStatus.approved:
+                changed = [name for name, value in desired.items() if getattr(existing, name) != value]
+                if changed:
+                    raise ValueError(
+                        f"Approved question {topic.id}/{kind}/{q['slug']}/v{CONTENT_VERSION} is immutable; "
+                        "increment CONTENT_VERSION to create a new reviewed version."
+                    )
+                n += 1
+                continue
+            row = existing or Question(
+                topic_id=topic.id, kind=QuestionKind(kind), slug=q["slug"],
+                language="en", version=CONTENT_VERSION,
+            )
+            for name, value in desired.items():
+                setattr(row, name, value)
+            row.status = ContentStatus.review if CONTENT_VERSION > 1 else ContentStatus.approved
             db.add(row)
             n += 1
     return n
-
 
 def seed(db: Session) -> dict:
     subjects = {}
@@ -147,8 +177,14 @@ def seed(db: Session) -> dict:
                 db.add(t)
                 db.flush()
                 counts["topics"] += 1
-                upsert_content(db, t, "en", module.TOPICS[tslug], module.SOURCES, ContentStatus.approved, meta["review_notes"].get(tslug))
-                counts["approved"] += 1
+                lesson_status = upsert_content(
+                    db, t, "en", module.TOPICS[tslug], module.SOURCES,
+                    ContentStatus.approved, meta["review_notes"].get(tslug),
+                )
+                if lesson_status == ContentStatus.approved:
+                    counts["approved"] += 1
+                elif lesson_status == ContentStatus.review:
+                    counts["in_review"] += 1
                 qmod_name = meta.get("questions_module")
                 if qmod_name:
                     qmod = importlib.import_module(f"app.seed.content.{qmod_name}")
@@ -166,7 +202,11 @@ def seed(db: Session) -> dict:
 
 
 def seed_users(db: Session) -> None:
-    demo_pw = os.environ.get("SAARTHI_DEMO_PASSWORD", "saarthi-demo-2026")
+    settings = get_settings()
+    # Demo student/reviewer accounts are development and test fixtures, never production identities.
+    if settings.environment == "production":
+        return
+    demo_pw = settings.demo_password
     users = [
         ("demo.student@saarthi.app", "Demo Student", Role.student, 11),
         ("demo.reviewer@saarthi.app", "Demo Reviewer", Role.reviewer, None),

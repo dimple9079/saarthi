@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { PageHeading, useAnnounce } from '../lib/a11y'
 import { api, ApiError, CLASS_LABEL } from '../lib/api'
@@ -11,6 +11,7 @@ import { ArrowLeft, ArrowRight, Check } from '../components/Icons'
 import { cancelSpeech, pauseSpeech, resumeSpeech, speak, SPEECH_EVENT, usePageCommands, useVoice } from '../lib/voice/VoiceProvider'
 import { say, type VoiceLang } from '../lib/voice/messages'
 import { reply } from '../lib/voice/replies'
+import { clearLessonPositionBackup, readLessonPositionBackup, saveLessonPositionBackup } from '../lib/lessonPositionBackup'
 
 const LANG_NAME: Record<string, string> = { en: 'English', hi: 'Hindi' }
 
@@ -52,15 +53,22 @@ export default function TopicPage() {
   const positionSaveRef = useRef<Promise<void>>(Promise.resolve())
 
   const navigate = useNavigate()
-  function saveLessonPosition(topicId: number, sectionIndex: number) {
+  const saveLessonPosition = useCallback((topicId: number, sectionIndex: number) => {
+    const userId = user?.id
+    if (userId !== undefined) saveLessonPositionBackup(userId, topicId, sectionIndex)
     positionSaveRef.current = positionSaveRef.current.then(async () => {
       await api.put<{ topic_id: number; section_index: number }>(`/api/progress/topics/${topicId}/lesson-position`, { section_index: sectionIndex })
+      if (userId !== undefined) {
+        const pending = readLessonPositionBackup(userId, topicId)
+        // An older queued write must not erase a newer locally backed-up position.
+        if (pending?.section_index === sectionIndex) clearLessonPositionBackup(userId, topicId)
+      }
     }).catch((e: unknown) => {
-      const message = e instanceof ApiError ? e.message : 'Could not save your lesson position.'
+      const message = e instanceof ApiError ? e.message : 'Could not save your lesson position. Your device has kept a recovery copy when local storage is available.'
       announce(message, 'assertive')
       if (!tell(message, false)) speak(message, (user?.voice_response_language ?? 'en') as VoiceLang)
     })
-  }
+  }, [user?.id, user?.voice_response_language, announce, tell])
 
   function narrateSection(index: number) {
     if (!data) return reply('lesson_loading', voiceLanguage)
@@ -173,9 +181,25 @@ export default function TopicPage() {
   useEffect(() => {
     setStatus(data?.lesson_status ?? null)
     if (!data) return
-    sectionRef.current = Math.max(-1, Math.min(data.lesson_section ?? -1, data.lesson.body.sections.length - 1))
+    const serverPosition = Math.max(-1, Math.min(data.lesson_section ?? -1, data.lesson.body.sections.length - 1))
+    const backup = user?.id === undefined ? null : readLessonPositionBackup(user.id, data.id)
+    const backupPosition = backup && backup.section_index >= -1
+      && backup.section_index < data.lesson.body.sections.length ? backup.section_index : null
+    sectionRef.current = backupPosition ?? serverPosition
     setSectionIndex(sectionRef.current)
-  }, [data])
+    if (backupPosition !== null) saveLessonPosition(data.id, backupPosition)
+  }, [data, user?.id, saveLessonPosition])
+  useEffect(() => {
+    if (!data || user?.id === undefined) return
+    const retryPendingPosition = () => {
+      const backup = readLessonPositionBackup(user.id, data.id)
+      if (backup && backup.section_index >= -1 && backup.section_index < data.lesson.body.sections.length) {
+        saveLessonPosition(data.id, backup.section_index)
+      }
+    }
+    window.addEventListener('online', retryPendingPosition)
+    return () => window.removeEventListener('online', retryPendingPosition)
+  }, [data, user?.id, saveLessonPosition])
   useEffect(() => {
     if (data?.language_fallback) announce(`A reviewed ${LANG_NAME[data.requested_language]} version of this lesson is not available yet. Showing English.`)
   }, [data, announce])

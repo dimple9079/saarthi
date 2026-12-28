@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
@@ -14,6 +16,7 @@ from app.models import (
     PracticeAnswer,
     Question,
     QuestionKind,
+    QuestionType,
     Topic,
     TopicProgress,
     User,
@@ -165,7 +168,17 @@ def _result(db: Session, topic: Topic, attempt: AssessmentAttempt) -> AttemptRes
     qs = {q.id: q for q in db.scalars(select(Question).where(Question.id.in_([a["question_id"] for a in attempt.answers])))}
     review = []
     for a in attempt.answers:
-        q = qs.get(a["question_id"])
+        snapshot = a.get("question_snapshot")
+        if snapshot:
+            # New attempts are immutable with respect to later question edits.
+            q = SimpleNamespace(
+                id=a["question_id"],
+                qtype=QuestionType(snapshot["qtype"]),
+                **{k: v for k, v in snapshot.items() if k != "qtype"},
+            )
+        else:
+            # Backwards compatibility for attempts submitted before snapshots existed.
+            q = qs.get(a["question_id"])
         if q is None:
             continue
         review.append(
@@ -214,7 +227,23 @@ def submit_assessment(topic_id: int, data: AssessmentSubmissionIn, db: Session =
     for q in qs:
         resp = data.answers.get(q.id)
         resp = resp.strip()[:100] if resp else None
-        graded.append({"question_id": q.id, "response": resp, "is_correct": grade(q, resp)})
+        graded.append({
+            "question_id": q.id,
+            "response": resp,
+            "is_correct": grade(q, resp),
+            "question_snapshot": {
+                "order": q.order,
+                "qtype": q.qtype.value,
+                "prompt": q.prompt,
+                "options": q.options,
+                "accepted_answers": q.accepted_answers,
+                "correct_option": q.correct_option,
+                "numeric_answer": q.numeric_answer,
+                "tolerance": q.tolerance,
+                "unit": q.unit,
+                "explanation": q.explanation,
+            },
+        })
     score = sum(1 for g in graded if g["is_correct"])
     passed = score * 100 >= PASS_MARK_PERCENT * len(qs)
     attempt = AssessmentAttempt(

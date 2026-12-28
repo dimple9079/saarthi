@@ -20,6 +20,7 @@ RATE_LIMIT = 15  # questions per user per minute (PostgreSQL-backed; survives re
 class AskIn(BaseModel):
     question: str = Field(min_length=2, max_length=500)
     topic_id: int | None = None
+    quick_explain: bool = False
     explanation_language: Literal["en", "hi", "hinglish"] = "en"
 
 
@@ -69,7 +70,13 @@ def ask_teacher(data: AskIn, db: Session = Depends(get_db), user: User = Depends
         if topic is None or not topic_has_approved_content(db, topic.id):
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Topic not found.")
 
-    result = ask(db, data.question.strip(), data.explanation_language, topic.id if topic else None, topic.title if topic else None)
+    if data.quick_explain and topic is None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Quick explain needs an open approved topic.")
+    result = ask(
+        db, data.question.strip(), data.explanation_language,
+        topic.id if topic else None, topic.title if topic else None,
+        quick_explain=data.quick_explain,
+    )
     db.add(
         AIQueryLog(
             user_id=user.id,

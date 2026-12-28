@@ -24,6 +24,17 @@ def approved_content(db: Session, topic_id: int, language: str) -> TopicContent 
     return db.scalars(stmt).first()
 
 
+def latest_content(db: Session, topic_id: int, language: str) -> TopicContent | None:
+    """Latest authored lesson version, including draft/review states, for reviewer workflows only."""
+    stmt = (
+        select(TopicContent)
+        .where(TopicContent.topic_id == topic_id, TopicContent.language == language)
+        .order_by(TopicContent.version.desc())
+        .limit(1)
+    )
+    return db.scalars(stmt).first()
+
+
 def approved_languages(db: Session, topic_id: int) -> list[str]:
     stmt = (
         select(TopicContent.language)
@@ -52,15 +63,38 @@ def topic_has_approved_content(db: Session, topic_id: int) -> bool:
     return db.scalar(stmt) is not None
 
 
+def latest_questions(db: Session, topic_id: int, kind, language: str = "en") -> list:
+    """Latest authored question version per slug/language, regardless of publication status; reviewer-only."""
+    from app.models import Question
+
+    stmt = (
+        select(Question)
+        .where(
+            Question.topic_id == topic_id,
+            Question.kind == kind,
+            Question.language == language,
+        )
+        .order_by(Question.order, Question.version.desc(), Question.id.desc())
+    )
+    latest: dict[str, Question] = {}
+    for question in db.scalars(stmt).all():
+        latest.setdefault(question.slug, question)
+    return sorted(latest.values(), key=lambda q: (q.order, q.id))
+
+
 def approved_questions(db: Session, topic_id: int, kind) -> list:
+    """Return only the latest approved version of each logical question."""
     from app.models import Question
 
     stmt = (
         select(Question)
         .where(Question.topic_id == topic_id, Question.kind == kind, Question.status == ContentStatus.approved)
-        .order_by(Question.order)
+        .order_by(Question.order, Question.version.desc(), Question.id.desc())
     )
-    return list(db.scalars(stmt).all())
+    latest: dict[tuple[str, str], Question] = {}
+    for question in db.scalars(stmt).all():
+        latest.setdefault((question.slug, question.language), question)
+    return sorted(latest.values(), key=lambda q: (q.order, q.id))
 
 
 def approved_corpus(db: Session, language: str = "en") -> list[TopicContent]:

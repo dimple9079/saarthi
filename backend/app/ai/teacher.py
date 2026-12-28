@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.ai.llm import ChatMessage, LLMUnavailable, get_provider
-from app.ai.retrieval import Passage, build_passages, retrieve
+from app.ai.retrieval import Passage, RetrievalResult, build_passages, retrieve
 
 NO_CONTENT_MESSAGE = (
     "I cannot answer this reliably using the currently available approved learning material. "
@@ -146,25 +146,35 @@ def is_degenerate(text: str) -> bool:
     return False
 
 
-def _passage_fallback(result, message: str, provider_name: str, latency: int | None = None) -> "TeacherAnswer":
+def _passage_fallback(
+    result, message: str, provider_name: str, latency: int | None = None, max_passages: int = 2
+) -> "TeacherAnswer":
     return TeacherAnswer(
         outcome="unavailable",
         message=message,
-        lesson_passages=[{"source": _ref(p).__dict__, "text": p.text} for p in result.passages[:2]],
+        lesson_passages=[{"source": _ref(p).__dict__, "text": p.text} for p in result.passages[:max_passages]],
         provider=provider_name,
         latency_ms=latency,
     )
 
 
-def ask(db: Session, question: str, language: str, topic_id: int | None, current_topic_title: str | None) -> TeacherAnswer:
+def ask(
+    db: Session, question: str, language: str, topic_id: int | None,
+    current_topic_title: str | None, quick_explain: bool = False,
+) -> TeacherAnswer:
     passages = build_passages(db)
-    result = retrieve(passages, question, topic_id=topic_id)
+    if quick_explain:
+        # Quick explain is a topic operation, not a lexical search for the generic words "explain simply".
+        topic_passages = [p for p in passages if topic_id is not None and p.topic_id == topic_id]
+        result = RetrievalResult(topic_passages, [1.0] * len(topic_passages), [], 1.0 if topic_passages else 0.0, bool(topic_passages))
+    else:
+        result = retrieve(passages, question, topic_id=topic_id)
     if not result.relevant:
         return TeacherAnswer(outcome="no_content", message=NO_CONTENT_MESSAGE)
 
     provider = get_provider()
     if language != "en" and provider.name != "none" and not get_settings().llm_non_english_verified:
-        return _passage_fallback(result, NON_ENGLISH_OFF_MESSAGE, provider.name)
+        return _passage_fallback(result, NON_ENGLISH_OFF_MESSAGE, provider.name, max_passages=8 if quick_explain else 2)
     context = "\n\n".join(
         f"[{i}] {p.subject} - {p.chapter_title} - {p.topic_title} - {p.section}\n{p.text}" for i, p in enumerate(result.passages, 1)
     )
@@ -177,7 +187,7 @@ def ask(db: Session, question: str, language: str, topic_id: int | None, current
         raw = provider.complete(messages)
     except LLMUnavailable:
         # Retrieval still works without AI: offer the matching approved lesson passages verbatim.
-        return _passage_fallback(result, UNAVAILABLE_MESSAGE, provider.name)
+        return _passage_fallback(result, UNAVAILABLE_MESSAGE, provider.name, max_passages=8 if quick_explain else 2)
     latency = int((time.monotonic() - t0) * 1000)
 
     if SENTINEL in raw.upper().replace(" ", "_")[:40] or raw.strip().upper().startswith("NO_ANSWER"):
@@ -191,7 +201,7 @@ def ask(db: Session, question: str, language: str, topic_id: int | None, current
         body = raw[: m.start()]
     body = re.sub(r"\s*\[\d+(?:\s*,\s*\d+)*\]", "", body)  # inline citation markers read badly aloud
     if is_degenerate(body) or script_mismatch(body, language) or ungrounded_numbers(body, context):
-        return _passage_fallback(result, LOW_QUALITY_MESSAGE, provider.name, latency)
+        return _passage_fallback(result, LOW_QUALITY_MESSAGE, provider.name, latency, max_passages=8 if quick_explain else 2)
     used = [result.passages[i - 1] for i in dict.fromkeys(cited)] or result.passages[:2]
     return TeacherAnswer(
         outcome="answered",
