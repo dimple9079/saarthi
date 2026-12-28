@@ -102,8 +102,8 @@ def reviewer(client):
 
 def test_review_workflow_distinguishes_independent_approval(reviewer):
     topics = reviewer.get("/api/review/topics").json()
-    assert len(topics) == 11 and sum(t["questions"] for t in topics) == 88
-    tid = topics[0]["topic_id"]
+    assert len(topics) == 12 and sum(t["questions"] for t in topics) == 88
+    tid = next(t["topic_id"] for t in topics if t["content_language"] == "en")
     r = reviewer.post("/api/review/records", json={"topic_id": tid, "reviewer_type": "build_team", "verdict": "approved", "checks": ["units"]}, headers=HDR)
     assert r.status_code == 201
     t = next(t for t in reviewer.get("/api/review/topics").json() if t["topic_id"] == tid)
