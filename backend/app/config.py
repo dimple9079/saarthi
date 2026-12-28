@@ -9,6 +9,7 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://saarthi:saarthi_dev@localhost:5432/saarthi"
     # Must be overridden in any deployed environment.
     secret_key: str = "dev-only-insecure-secret-change-me"
+    demo_password: str = "saarthi-demo-2026"
     access_token_minutes: int = 15
     refresh_token_days: int = 30
     refresh_idle_days: int = 7
@@ -36,6 +37,7 @@ class Settings(BaseSettings):
 
 
 INSECURE_SECRET = "dev-only-insecure-secret-change-me"
+INSECURE_DEMO_PASSWORD = "saarthi-demo-2026"
 
 
 def production_problems(s: "Settings") -> list[str]:
@@ -43,6 +45,8 @@ def production_problems(s: "Settings") -> list[str]:
     problems = []
     if s.secret_key == INSECURE_SECRET or len(s.secret_key) < 32:
         problems.append("SAARTHI_SECRET_KEY must be set to a random value of at least 32 characters.")
+    if s.demo_password == INSECURE_DEMO_PASSWORD or len(s.demo_password) < 16:
+        problems.append("SAARTHI_DEMO_PASSWORD must be changed to a unique value of at least 16 characters.")
     if not s.cookie_secure:
         problems.append("SAARTHI_COOKIE_SECURE must be true (HTTPS only).")
     if "saarthi_dev" in s.database_url:
