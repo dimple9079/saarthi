@@ -43,3 +43,16 @@ export function clearAssessmentSubmissionKey(userId: number, topicId: number): v
     // A confirmed result is safe; storage cleanup must not block the next attempt.
   }
 }
+
+/** Clear retry keys on sign-out so a shared device cannot reuse another student's attempt token. */
+export function clearAllAssessmentSubmissionKeys(): void {
+  memoryKeys.clear()
+  try {
+    for (let i = localStorage.length - 1; i >= 0; i -= 1) {
+      const key = localStorage.key(i)
+      if (key?.startsWith(`${STORAGE_PREFIX}:`)) localStorage.removeItem(key)
+    }
+  } catch {
+    // In-memory keys are already cleared.
+  }
+}
