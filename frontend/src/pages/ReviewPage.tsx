@@ -123,7 +123,8 @@ export function ReviewListPage() {
 export function ReviewTopicPage() {
   const { topicId } = useParams()
   const [searchParams, setSearchParams] = useSearchParams()
-  const language = (searchParams.get('language') ?? 'en') as 'en' | 'hi' | 'mr'
+  const requestedLanguage = searchParams.get('language')
+  const language: 'en' | 'hi' | 'mr' = requestedLanguage === 'hi' || requestedLanguage === 'mr' ? requestedLanguage : 'en'
   const { user } = useAuth()
   const announce = useAnnounce()
   const isReviewer = user?.role === 'reviewer'
@@ -196,7 +197,7 @@ export function ReviewTopicPage() {
         <ol className="space-y-4">
           {questions.data?.map((q) => (
             <li key={q.id} className="card-soft atlas-review-question p-4">
-              <h3 className="font-semibold">{qLabel(q.id)}</h3>
+              <h3 className="font-semibold">{qLabel(q.id)} · v{q.version} · {q.status}</h3>
               <p>{q.prompt}</p>
               {q.options && (
                 <ul className="prose-list">
