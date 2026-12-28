@@ -54,6 +54,7 @@ class ReviewOut(BaseModel):
     id: int
     topic_id: int
     question_id: int | None
+    content_id: int | None
     content_language: str | None
     content_version: int | None
     question_version: int | None
