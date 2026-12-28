@@ -87,8 +87,9 @@ def review_topics(db: Session = Depends(get_db), _: User = Depends(require_revie
         current_lesson = approved_content(db, tid, "en")
         indep = [
             r for r in recs
-            if r.reviewer_type == ReviewerType.independent_teacher
-            and r.content_id == (current_lesson.id if current_lesson else None)
+            if current_lesson is not None
+            and r.reviewer_type == ReviewerType.independent_teacher
+            and r.content_id == current_lesson.id
         ]
         latest_lesson = next(
             (r for r in sorted(indep, key=lambda r: r.created_at, reverse=True) if r.question_id is None), None
