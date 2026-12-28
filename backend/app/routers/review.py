@@ -12,10 +12,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.content_access import approved_content, topic_ids_with_approved_content
+from app.content_access import approved_content, approved_questions, topic_ids_with_approved_content
 from app.db import get_db
 from app.deps import get_current_user
-from app.models import ContentReview, ContentStatus, Question, ReviewerType, ReviewVerdict, Role, Topic, User
+from app.models import ContentReview, ContentStatus, Question, QuestionKind, ReviewerType, ReviewVerdict, Role, Topic, User
 
 router = APIRouter(prefix="/api/review", tags=["review"])
 
