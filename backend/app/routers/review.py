@@ -12,10 +12,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.content_access import approved_content, approved_questions, topic_ids_with_approved_content
+from app.content_access import latest_content, latest_questions
 from app.db import get_db
 from app.deps import get_current_user
-from app.models import ContentReview, ContentStatus, Question, QuestionKind, ReviewerType, ReviewVerdict, Role, Topic, User
+from app.models import ContentReview, ContentStatus, Question, QuestionKind, ReviewerType, ReviewVerdict, Role, Topic, TopicContent, User
 
 router = APIRouter(prefix="/api/review", tags=["review"])
 
@@ -69,6 +69,9 @@ class ReviewOut(BaseModel):
 class TopicReviewSummary(BaseModel):
     topic_id: int
     title: str
+    content_language: str
+    content_version: int
+    lesson_status: str
     questions: int
     build_team_reviews: int
     independent_reviews: int
@@ -77,31 +80,50 @@ class TopicReviewSummary(BaseModel):
 
 @router.get("/topics", response_model=list[TopicReviewSummary])
 def review_topics(db: Session = Depends(get_db), _: User = Depends(require_reviewer)):
+    rows = db.scalars(
+        select(TopicContent).order_by(
+            TopicContent.topic_id, TopicContent.language, TopicContent.version.desc(), TopicContent.id.desc()
+        )
+    ).all()
+    latest: dict[tuple[int, str], TopicContent] = {}
+    for row in rows:
+        latest.setdefault((row.topic_id, row.language), row)
+
     out = []
-    for tid in sorted(topic_ids_with_approved_content(db)):
-        topic = db.get(Topic, tid)
+    for lesson in latest.values():
+        topic = db.get(Topic, lesson.topic_id)
+        if topic is None:
+            continue
         nq = sum(
-            len(approved_questions(db, tid, kind))
+            len(latest_questions(db, lesson.topic_id, kind, lesson.language))
             for kind in (QuestionKind.practice, QuestionKind.assessment)
         )
-        recs = db.scalars(select(ContentReview).where(ContentReview.topic_id == tid)).all()
-        current_lesson = approved_content(db, tid, "en")
-        indep = [
-            r for r in recs
-            if current_lesson is not None
-            and r.reviewer_type == ReviewerType.independent_teacher
-            and r.content_id == current_lesson.id
-        ]
-        latest_lesson = next(
-            (r for r in sorted(indep, key=lambda r: r.created_at, reverse=True) if r.question_id is None), None
-        )
+        recs = db.scalars(
+            select(ContentReview).where(
+                ContentReview.topic_id == lesson.topic_id,
+                ContentReview.content_id == lesson.id,
+                ContentReview.question_id.is_(None),
+            )
+        ).all()
+        build_reviews = [r for r in recs if r.reviewer_type == ReviewerType.build_team]
+        independent_reviews = [r for r in recs if r.reviewer_type == ReviewerType.independent_teacher]
+        latest_independent = max(independent_reviews, key=lambda r: r.created_at, default=None)
         out.append(TopicReviewSummary(
-            topic_id=tid, title=topic.title, questions=nq,
-            build_team_reviews=sum(r.reviewer_type == ReviewerType.build_team for r in recs),
-            independent_reviews=len(indep),
-            independently_approved=bool(latest_lesson and latest_lesson.verdict == ReviewVerdict.approved),
+            topic_id=lesson.topic_id,
+            title=topic.title,
+            content_language=lesson.language,
+            content_version=lesson.version,
+            lesson_status=lesson.status.value,
+            questions=nq,
+            build_team_reviews=len(build_reviews),
+            independent_reviews=len(independent_reviews),
+            independently_approved=bool(
+                lesson.status == ContentStatus.approved
+                and latest_independent
+                and latest_independent.verdict == ReviewVerdict.approved
+            ),
         ))
-    return out
+    return sorted(out, key=lambda item: (item.topic_id, item.content_language))
 
 
 @router.get("/topics/{topic_id}/records", response_model=list[ReviewOut])
@@ -113,26 +135,46 @@ def topic_records(topic_id: int, db: Session = Depends(get_db), _: User = Depend
 @router.post("/records", response_model=ReviewOut, status_code=201)
 def create_record(data: ReviewIn, db: Session = Depends(get_db), user: User = Depends(require_reviewer)):
     actual_type = assigned_reviewer_type(user)
-    if data.topic_id not in topic_ids_with_approved_content(db):
+    if db.get(Topic, data.topic_id) is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Topic not found.")
+
     content_id = None
     content_version = None
     question_version = None
     content_language = None
     if data.question_id is not None:
         q = db.get(Question, data.question_id)
-        if q is None or q.topic_id != data.topic_id or q.status != ContentStatus.approved:
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Question does not belong to this topic's approved content.")
-        if not any(current.id == q.id for current in approved_questions(db, data.topic_id, q.kind)):
+        if q is None or q.topic_id != data.topic_id or q.language != data.content_language:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Question does not belong to this topic and language.")
+        if not any(current.id == q.id for current in latest_questions(db, data.topic_id, q.kind, data.content_language)):
             raise HTTPException(status.HTTP_409_CONFLICT, "This question version is no longer current for review.")
         question_version = q.version
+        if data.verdict == "approved" and actual_type == ReviewerType.independent_teacher:
+            q.status = ContentStatus.approved
+        elif data.verdict == "approved":
+            if q.status == ContentStatus.draft:
+                q.status = ContentStatus.review
+        elif data.verdict == "changes_requested":
+            q.status = ContentStatus.review
+        else:
+            q.status = ContentStatus.draft
     else:
-        lesson = approved_content(db, data.topic_id, data.content_language)
+        lesson = latest_content(db, data.topic_id, data.content_language)
         if lesson is None:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "No approved lesson exists in the selected language.")
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "No lesson version exists in the selected language.")
         content_id = lesson.id
         content_version = lesson.version
         content_language = lesson.language
+        if data.verdict == "approved" and actual_type == ReviewerType.independent_teacher:
+            lesson.status = ContentStatus.approved
+        elif data.verdict == "approved":
+            if lesson.status == ContentStatus.draft:
+                lesson.status = ContentStatus.review
+        elif data.verdict == "changes_requested":
+            lesson.status = ContentStatus.review
+        else:
+            lesson.status = ContentStatus.draft
+
     if data.verdict != "approved" and not data.notes.strip():
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Please explain what needs to change.")
     rec = ContentReview(
@@ -151,6 +193,9 @@ class ReviewQuestionOut(BaseModel):
     id: int
     kind: str
     order: int
+    language: str
+    version: int
+    status: str
     prompt: str
     qtype: Literal["mcq", "numeric", "short_answer"]
     options: list[dict] | None
@@ -163,14 +208,19 @@ class ReviewQuestionOut(BaseModel):
 
 
 @router.get("/topics/{topic_id}/questions", response_model=list[ReviewQuestionOut])
-def topic_questions(topic_id: int, db: Session = Depends(get_db), _: User = Depends(require_reviewer)):
-    """Approved questions WITH answer keys, for reviewers only (students never receive keys before answering)."""
-    if topic_id not in topic_ids_with_approved_content(db):
+def topic_questions(
+    topic_id: int,
+    language: Literal["en", "hi", "mr"] = "en",
+    db: Session = Depends(get_db),
+    _: User = Depends(require_reviewer),
+):
+    """Latest question versions, including draft/review states, with answer keys for reviewers only."""
+    if db.get(Topic, topic_id) is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Topic not found.")
     qs = [
         q
         for kind in (QuestionKind.practice, QuestionKind.assessment)
-        for q in approved_questions(db, topic_id, kind)
+        for q in latest_questions(db, topic_id, kind, language)
     ]
     qs.sort(key=lambda q: (q.kind.value, q.order, q.id))
     return [ReviewQuestionOut.model_validate(q, from_attributes=True) for q in qs]
