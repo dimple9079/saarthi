@@ -128,10 +128,10 @@ export function ReviewTopicPage() {
   const { user } = useAuth()
   const announce = useAnnounce()
   const isReviewer = user?.role === 'reviewer'
+  const [reloadKey, setReloadKey] = useState(0)
+  const [records, setRecords] = useState<Rec[]>([])
   const topics = useApi<TopicSummary[]>(isReviewer ? `/api/review/topics?refresh=${reloadKey}` : null)
   const questions = useApi<RQ[]>(isReviewer ? `/api/review/topics/${topicId}/questions?language=${language}&refresh=${reloadKey}` : null)
-  const [records, setRecords] = useState<Rec[]>([])
-  const [reloadKey, setReloadKey] = useState(0)
   const [target, setTarget] = useState('lesson')
   const [verdict, setVerdict] = useState<keyof typeof VERDICT>('approved')
   const [checks, setChecks] = useState<string[]>([])
