@@ -51,11 +51,13 @@ def upsert_content(db: Session, topic: Topic, language: str, body: dict, sources
     # Approval gate at seed time: content without complete provenance can never be approved.
     if status == ContentStatus.approved and not validate_provenance(sources):
         status = ContentStatus.draft
-    approved = status == ContentStatus.approved
+    # New authored versions enter review; only an independent reviewer can release them.
+    seed_status = ContentStatus.review if CONTENT_VERSION > 1 and status == ContentStatus.approved else status
+    approved = seed_status == ContentStatus.approved
     fields = dict(
         body=body,
         sources=sources,
-        status=status,
+        status=seed_status,
         authored_by=AUTHOR,
         review_notes=notes,
         reviewed_by=REVIEWER if approved else None,
@@ -66,7 +68,7 @@ def upsert_content(db: Session, topic: Topic, language: str, body: dict, sources
             # Approved content is immutable. Authors must increment CONTENT_VERSION to publish edits.
             immutable_fields = ("body", "sources", "authored_by", "review_notes")
             changed = [name for name in immutable_fields if getattr(existing, name) != fields[name]]
-            if changed or status != ContentStatus.approved:
+            if changed:
                 raise ValueError(
                     f"Approved lesson {topic.id}/{language}/v{CONTENT_VERSION} is immutable; "
                     "increment CONTENT_VERSION to create a new reviewable version."
@@ -127,7 +129,7 @@ def upsert_questions(db: Session, topic: Topic, by_kind: dict, source_module: st
             )
             for name, value in desired.items():
                 setattr(row, name, value)
-            row.status = ContentStatus.approved
+            row.status = ContentStatus.review if CONTENT_VERSION > 1 else ContentStatus.approved
             db.add(row)
             n += 1
     return n
