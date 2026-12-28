@@ -8,7 +8,7 @@ test('reviewer workflow page: topics table, answer keys, validation error by key
   await page.request.post('/api/auth/login', { data: REVIEWER, headers: HDR })
   await page.goto('/review')
   await expect(page.getByRole('heading', { level: 1, name: 'Content review' })).toBeVisible()
-  await expect(page.getByRole('table')).toContainText('11 topics, 88 questions')
+  await expect(page.getByRole('table')).toContainText('12 lesson versions, 88 latest questions')
   let r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'best-practice']).analyze()
   expect(r.violations.map((v) => v.id)).toEqual([])
   await page.getByRole('link', { name: /monohybrid cross/i }).click()
