@@ -149,13 +149,15 @@ def create_record(data: ReviewIn, db: Session = Depends(get_db), user: User = De
         if not any(current.id == q.id for current in latest_questions(db, data.topic_id, q.kind, data.content_language)):
             raise HTTPException(status.HTTP_409_CONFLICT, "This question version is no longer current for review.")
         question_version = q.version
-        if data.verdict == "approved" and actual_type == ReviewerType.independent_teacher:
-            q.status = ContentStatus.approved
-        elif data.verdict == "approved":
-            if q.status == ContentStatus.draft:
-                q.status = ContentStatus.review
-        elif q.status != ContentStatus.approved:
-            q.status = ContentStatus.review if data.verdict == "changes_requested" else ContentStatus.draft
+        if actual_type == ReviewerType.independent_teacher:
+            if data.verdict == "approved":
+                q.status = ContentStatus.approved
+            else:
+                # An independent teacher can withdraw a previously published version.
+                # Build-team review records remain advisory and cannot change publication state.
+                q.status = ContentStatus.review if data.verdict == "changes_requested" else ContentStatus.draft
+        elif data.verdict == "approved" and q.status == ContentStatus.draft:
+            q.status = ContentStatus.review
     else:
         lesson = latest_content(db, data.topic_id, data.content_language)
         if lesson is None:
@@ -163,13 +165,15 @@ def create_record(data: ReviewIn, db: Session = Depends(get_db), user: User = De
         content_id = lesson.id
         content_version = lesson.version
         content_language = lesson.language
-        if data.verdict == "approved" and actual_type == ReviewerType.independent_teacher:
-            lesson.status = ContentStatus.approved
-        elif data.verdict == "approved":
-            if lesson.status == ContentStatus.draft:
-                lesson.status = ContentStatus.review
-        elif lesson.status != ContentStatus.approved:
-            lesson.status = ContentStatus.review if data.verdict == "changes_requested" else ContentStatus.draft
+        if actual_type == ReviewerType.independent_teacher:
+            if data.verdict == "approved":
+                lesson.status = ContentStatus.approved
+            else:
+                # Withdraw this exact version from student delivery on an independent objection.
+                # Older approved versions may remain available through the version gate.
+                lesson.status = ContentStatus.review if data.verdict == "changes_requested" else ContentStatus.draft
+        elif data.verdict == "approved" and lesson.status == ContentStatus.draft:
+            lesson.status = ContentStatus.review
 
     if data.verdict != "approved" and not data.notes.strip():
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Please explain what needs to change.")
