@@ -170,6 +170,39 @@ def test_new_content_version_requires_independent_release(client, monkeypatch):
             assert approved_content(db, topic_id, "en").id == content_id
             served = approved_questions(db, topic_id, base_question.kind)
             assert next(q for q in served if q.slug == base_question.slug).id == question_id
+
+        # A later independent rejection must withdraw the exact published versions.
+        rejected_lesson = client.post(
+            "/api/review/records",
+            json={
+                "topic_id": topic_id,
+                "content_language": "en",
+                "verdict": "rejected",
+                "notes": "Independent review found a material academic error.",
+            },
+            headers=HDR,
+        )
+        assert rejected_lesson.status_code == 201, rejected_lesson.text
+        rejected_question = client.post(
+            "/api/review/records",
+            json={
+                "topic_id": topic_id,
+                "question_id": question_id,
+                "content_language": "en",
+                "verdict": "rejected",
+                "notes": "Answer key is incorrect.",
+            },
+            headers=HDR,
+        )
+        assert rejected_question.status_code == 201, rejected_question.text
+        with SessionLocal() as db:
+            assert db.get(TopicContent, content_id).status == ContentStatus.draft
+            assert db.get(Question, question_id).status == ContentStatus.draft
+            # The withdrawn versions are no longer student-facing; the previous approved
+            # version remains the fallback until a corrected version is independently released.
+            assert approved_content(db, topic_id, "en").version == base_lesson.version
+            served = approved_questions(db, topic_id, question_kind)
+            assert next(q for q in served if q.slug == question_slug).version == base_question.version
     finally:
         get_settings.cache_clear()
         if content_id is not None or question_id is not None:
