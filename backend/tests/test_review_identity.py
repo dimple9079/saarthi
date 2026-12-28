@@ -4,7 +4,7 @@ from conftest import HDR, REVIEWER
 
 def test_reviewer_cannot_self_claim_independent_teacher(client):
     assert client.post("/api/auth/login", json=REVIEWER, headers=HDR).status_code == 200
-    topic = client.get("/api/review/topics").json()[0]
+    topic = next(t for t in client.get("/api/review/topics").json() if t["content_language"] == "en")
     response = client.post(
         "/api/review/records",
         json={
@@ -29,7 +29,8 @@ def test_allowlisted_reviewer_identity_is_assigned_server_side(client, monkeypat
     monkeypatch.setenv("SAARTHI_INDEPENDENT_REVIEWER_EMAILS", " demo.reviewer@saarthi.app ")
     get_settings.cache_clear()
     try:
-        topic = client.get("/api/review/topics").json()[1]
+        english_topics = [t for t in client.get("/api/review/topics").json() if t["content_language"] == "en"]
+        topic = english_topics[1]
         response = client.post(
             "/api/review/records",
             json={
@@ -50,7 +51,7 @@ def test_allowlisted_reviewer_identity_is_assigned_server_side(client, monkeypat
 
 def test_question_review_records_exact_question_version(client):
     assert client.post("/api/auth/login", json=REVIEWER, headers=HDR).status_code == 200
-    topic = client.get("/api/review/topics").json()[0]
+    topic = next(t for t in client.get("/api/review/topics").json() if t["content_language"] == "en")
     questions = client.get(f"/api/review/topics/{topic['topic_id']}/questions").json()
     question = questions[0]
     response = client.post(
