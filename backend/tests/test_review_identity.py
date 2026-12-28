@@ -122,6 +122,8 @@ def test_new_content_version_requires_independent_release(client, monkeypatch):
         db.flush()
         content_id, question_id = lesson_v2.id, question_v2.id
         topic_id = base_lesson.topic_id
+        question_slug = base_question.slug
+        question_kind = base_question.kind
         db.commit()
 
     try:
@@ -146,8 +148,8 @@ def test_new_content_version_requires_independent_release(client, monkeypatch):
             assert db.get(TopicContent, content_id).status == ContentStatus.review
             assert db.get(Question, question_id).status == ContentStatus.review
             assert approved_content(db, topic_id, "en").version == 1
-            served = approved_questions(db, topic_id, base_question.kind)
-            assert next(q for q in served if q.slug == base_question.slug).version == 1
+            served = approved_questions(db, topic_id, question_kind)
+            assert next(q for q in served if q.slug == question_slug).version == 1
 
         # Only the operator-allowlisted independent teacher account can release v2.
         monkeypatch.setenv("SAARTHI_INDEPENDENT_REVIEWER_EMAILS", "demo.reviewer@saarthi.app")
