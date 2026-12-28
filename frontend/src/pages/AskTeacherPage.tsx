@@ -117,7 +117,7 @@ export default function AskTeacherPage() {
     try {
       const r = await api.post<AskResult>('/api/ai-teacher/ask', {
         question: q, explanation_language: lang, topic_id: topicId ? Number(topicId) : null,
-        quick_explain: Boolean(voiceExplainRequest),
+        quick_explain: Boolean(voiceExplainRequest) && q === 'Explain this topic simply.',
       })
       setAsked(q)
       setResult(r)
