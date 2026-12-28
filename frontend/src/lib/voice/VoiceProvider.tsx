@@ -617,12 +617,13 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
               : 'Open a lesson first, then ask for a simple explanation.'
           break
         }
-        const query = new URLSearchParams({ voice_explain: '1', language: intent.language, request: String(Date.now()) })
+        const explanationLanguage = intent.language ?? user?.explanation_language ?? 'en'
+        const query = new URLSearchParams({ voice_explain: '1', language: explanationLanguage, request: String(Date.now()) })
         navigate(`/topics/${topicId}/ask?${query.toString()}`)
-        reply = intent.language === 'hi'
+        reply = explanationLanguage === 'hi'
           ? 'इस पाठ को सरल हिंदी में समझाने के लिए AI Teacher से पूछ रही हूँ।'
-          : lang === 'hinglish' ? 'AI Teacher se is lesson ko simple tarike se samjhane ko keh rahe hain.'
-            : lang === 'mr' ? 'AI शिक्षकांना हा धडा सोप्या भाषेत समजावून सांगायला सांगत आहे.'
+          : explanationLanguage === 'hinglish' ? 'AI Teacher se is lesson ko simple Hinglish mein samjhane ko keh rahe hain.'
+            : explanationLanguage === 'mr' ? 'AI शिक्षकांना हा धडा सोप्या भाषेत समजावून सांगायला सांगत आहे.'
               : 'Asking the AI Teacher to explain this lesson simply.'
         break
       }
