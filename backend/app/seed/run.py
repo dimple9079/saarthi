@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.db import SessionLocal
 from app.models import (
     Availability,
@@ -193,7 +194,11 @@ def seed(db: Session) -> dict:
 
 
 def seed_users(db: Session) -> None:
-    demo_pw = os.environ.get("SAARTHI_DEMO_PASSWORD", "saarthi-demo-2026")
+    settings = get_settings()
+    # Demo student/reviewer accounts are development and test fixtures, never production identities.
+    if settings.environment == "production":
+        return
+    demo_pw = settings.demo_password
     users = [
         ("demo.student@saarthi.app", "Demo Student", Role.student, 11),
         ("demo.reviewer@saarthi.app", "Demo Reviewer", Role.reviewer, None),
