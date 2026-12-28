@@ -40,6 +40,7 @@ No Redis, no vector database, and no paid service is required.
 - Errors: unhandled exceptions return a generic message with a request id; details go to the JSON log on stdout.
 - API docs (`/docs`, `/openapi.json`) are disabled in production.
 - Authorization on the backend: student data queries are filtered by the signed-in user; review APIs need the reviewer role.
+- Academic review provenance: the API never accepts a client-selected reviewer type. By default every reviewer account is recorded as build-team. Only accounts whose exact email is explicitly listed in `SAARTHI_INDEPENDENT_REVIEWER_EMAILS` (comma-separated) are attributed as independent subject teachers. Create/provision reviewer accounts through the trusted operator process; verify the teacher's identity and subject credentials outside the app before allowlisting. The allowlist is not a credential-verification service. Each lesson review stores the exact approved lesson row/language/version; each question review stores the exact question version. A newer approved lesson version does not inherit an older version's independent approval.
 - Old rate-limit rows can be removed with `app.ratelimit.prune()` (e.g. from a daily job).
 
 ## Backups
