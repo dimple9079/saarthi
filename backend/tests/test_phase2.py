@@ -151,6 +151,52 @@ def test_assessment_submit_scores_and_completes_topic(client):
     assert client.get(f"/api/assessment-attempts/{res['id']}").status_code == 200
 
 
+def test_assessment_result_uses_submission_time_question_snapshot(student):
+    tid = physics_topic("Motion graphs")
+    q = questions(tid, QuestionKind.assessment)[0]
+    original = {
+        "prompt": q.prompt,
+        "explanation": q.explanation,
+        "correct_option": q.correct_option,
+        "numeric_answer": q.numeric_answer,
+        "options": q.options,
+        "accepted_answers": q.accepted_answers,
+        "tolerance": q.tolerance,
+        "unit": q.unit,
+        "order": q.order,
+    }
+    response = correct_response(q)
+    submitted = student.post(
+        f"/api/topics/{tid}/assessment",
+        json={"answers": {q.id: response}},
+        headers=HDR,
+    )
+    assert submitted.status_code == 201, submitted.text
+    attempt_id = submitted.json()["id"]
+    try:
+        with SessionLocal() as db:
+            row = db.get(Question, q.id)
+            row.prompt = "Changed after this attempt"
+            row.explanation = "Changed explanation"
+            if row.qtype == QuestionType.mcq:
+                row.correct_option = next(o["id"] for o in row.options if o["id"] != original["correct_option"])
+            db.commit()
+        result = student.get(f"/api/assessment-attempts/{attempt_id}").json()
+        review = next(item for item in result["review"] if item["question_id"] == q.id)
+        assert review["prompt"] == original["prompt"]
+        assert review["explanation"] == original["explanation"]
+        if q.qtype == QuestionType.mcq:
+            assert review["correct_answer"] == next(
+                o["text"] for o in original["options"] if o["id"] == original["correct_option"]
+            )
+    finally:
+        with SessionLocal() as db:
+            row = db.get(Question, q.id)
+            for name, value in original.items():
+                setattr(row, name, value)
+            db.commit()
+
+
 def test_assessment_rejects_foreign_question_ids(student):
     tid = physics_topic("Acceleration")
     other_q = questions(physics_topic("Speed and velocity"), QuestionKind.assessment)[0]
