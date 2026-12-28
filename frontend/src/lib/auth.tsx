@@ -157,6 +157,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     clearMemoryToken()
     clearAllDraftBackups()
     clearAllLessonPositionBackups()
+    clearAllAssessmentSubmissionKeys()
     signedOutRef.current = true
     retrySessionRef.current = false
     setSignedOut(true)
