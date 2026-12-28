@@ -82,18 +82,15 @@ def upsert_questions(db: Session, topic: Topic, by_kind: dict, source_module: st
     n = 0
     for kind, items in by_kind.items():
         for order, q in enumerate(items, start=1):
-            row = db.scalars(
+            existing = db.scalars(
                 select(Question).where(
                     Question.topic_id == topic.id, Question.kind == QuestionKind(kind), Question.slug == q["slug"],
                     Question.language == "en", Question.version == CONTENT_VERSION,
                 )
-            ).first() or Question(topic_id=topic.id, kind=QuestionKind(kind), slug=q["slug"], language="en", version=CONTENT_VERSION)
-            row.order = order
-            row.qtype = QuestionType(q["qtype"])
-            row.prompt = q["prompt"]
-            row.options = q.get("options")
+            ).first()
+            qtype = QuestionType(q["qtype"])
             accepted_answers = q.get("accepted_answers")
-            if row.qtype == QuestionType.short_answer and (
+            if qtype == QuestionType.short_answer and (
                 not isinstance(accepted_answers, list)
                 or not accepted_answers
                 or any(
@@ -102,30 +99,38 @@ def upsert_questions(db: Session, topic: Topic, by_kind: dict, source_module: st
                 )
             ):
                 raise ValueError(f"Short-answer question {q['slug']} needs accepted answers up to 100 characters.")
-            row.accepted_answers = accepted_answers if row.qtype == QuestionType.short_answer else None
-            row.correct_option = q.get("correct_option")
-            row.numeric_answer = q.get("numeric_answer")
-            row.tolerance = q.get("tolerance")
-            row.unit = q.get("unit")
-            row.explanation = q["explanation"]
-            row.source_note = "Original SAARTHI question aligned to the approved lesson for this topic."
-            if row.status == ContentStatus.approved and row.id is not None:
-                # Never silently rewrite an approved question in place.
-                fields = (
-                    "order", "qtype", "prompt", "options", "accepted_answers",
-                    "correct_option", "numeric_answer", "tolerance", "unit", "explanation", "source_note",
-                )
-                changed = [name for name in fields if getattr(row, name) != locals()[name]]
+            desired = {
+                "order": order,
+                "qtype": qtype,
+                "prompt": q["prompt"],
+                "options": q.get("options"),
+                "accepted_answers": accepted_answers if qtype == QuestionType.short_answer else None,
+                "correct_option": q.get("correct_option"),
+                "numeric_answer": q.get("numeric_answer"),
+                "tolerance": q.get("tolerance"),
+                "unit": q.get("unit"),
+                "explanation": q["explanation"],
+                "source_note": "Original SAARTHI question aligned to the approved lesson for this topic.",
+            }
+            if existing and existing.status == ContentStatus.approved:
+                changed = [name for name, value in desired.items() if getattr(existing, name) != value]
                 if changed:
                     raise ValueError(
                         f"Approved question {topic.id}/{kind}/{q['slug']}/v{CONTENT_VERSION} is immutable; "
                         "increment CONTENT_VERSION to create a new reviewed version."
                     )
+                n += 1
+                continue
+            row = existing or Question(
+                topic_id=topic.id, kind=QuestionKind(kind), slug=q["slug"],
+                language="en", version=CONTENT_VERSION,
+            )
+            for name, value in desired.items():
+                setattr(row, name, value)
             row.status = ContentStatus.approved
             db.add(row)
             n += 1
     return n
-
 
 def seed(db: Session) -> dict:
     subjects = {}
