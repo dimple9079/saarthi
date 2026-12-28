@@ -15,6 +15,7 @@ def test_reviewer_cannot_self_claim_independent_teacher(client):
             "verdict": "approved",
             "checks": ["ncert_alignment"],
         },
+        headers=HDR,
     )
     assert response.status_code == 201
     assert response.json()["reviewer_type"] == "build_team"
