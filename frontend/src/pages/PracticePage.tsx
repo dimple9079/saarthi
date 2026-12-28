@@ -25,6 +25,24 @@ export default function PracticePage() {
   const voiceAnswers = useAnswerConfirmation(data?.questions ?? [], voiceLanguage)
   const forms = useRef<(HTMLFormElement | null)[]>([])
   const voiceChecks = useRef<boolean[]>([])
+  // Latest checked result per question, so a voice user hears where they are and when practice is finished.
+  const checked = useRef<(boolean | undefined)[]>([])
+
+  function progressAfterCheck(index: number, correct: boolean) {
+    checked.current[index] = correct
+    const total = data?.questions.length ?? 0
+    const done = checked.current.filter((v) => v !== undefined).length
+    if (done >= total) return practiceSummary()
+    return index < total - 1 ? 'Say next question to continue.' : `Questions ${unchecked().join(', ')} are not checked yet.`
+  }
+  function unchecked() {
+    return (data?.questions ?? []).map((_, i) => i + 1).filter((n) => checked.current[n - 1] === undefined)
+  }
+  function practiceSummary() {
+    const total = data?.questions.length ?? 0
+    const right = checked.current.filter((v) => v === true).length
+    return `Practice complete. You got ${right} of ${total} correct. Say take the assessment, say repeat to hear a question again, or say go back to return to the lesson.`
+  }
 
   function proposeVoiceAnswer(value: string, optionOnly: boolean) {
     const index = cursor.currentIndex()
@@ -39,9 +57,15 @@ export default function PracticePage() {
   }
 
   usePageCommands({
-    next_question: () => voiceAnswers.pending
-      ? `Question ${voiceAnswers.pending.questionNumber} has an unconfirmed dictated answer. Confirm, correct, or cancel it first.`
-      : readCurrentQuestion(cursor.next()),
+    next_question: () => {
+      if (voiceAnswers.pending) return `Question ${voiceAnswers.pending.questionNumber} has an unconfirmed dictated answer. Confirm, correct, or cancel it first.`
+      const total = data?.questions.length ?? 0
+      if (total && cursor.currentIndex() >= total - 1) {
+        const left = unchecked()
+        return left.length ? `This is the last question. Questions ${left.join(', ')} are not checked yet. Say previous question to go back.` : practiceSummary()
+      }
+      return readCurrentQuestion(cursor.next())
+    },
     previous_question: () => voiceAnswers.pending
       ? `Question ${voiceAnswers.pending.questionNumber} has an unconfirmed dictated answer. Confirm, correct, or cancel it first.`
       : readCurrentQuestion(cursor.previous()),
@@ -109,6 +133,7 @@ export default function PracticePage() {
               }}
               onCancelVoiceAnswer={() => announce(voiceAnswers.cancel())}
               voiceCheckRef={voiceChecks}
+              afterCheck={progressAfterCheck}
               formRef={(el) => { forms.current[i] = el }}
             />
           </li>
@@ -124,7 +149,7 @@ export default function PracticePage() {
 
 function PracticeItem({
   q, number, index, voiceCandidate, onConfirmVoiceAnswer, onEditVoiceAnswer, onCancelVoiceAnswer,
-  voiceCheckRef, formRef,
+  voiceCheckRef, formRef, afterCheck,
 }: {
   q: PracticeSet['questions'][number]
   number: number
@@ -134,6 +159,7 @@ function PracticeItem({
   onEditVoiceAnswer: () => void
   onCancelVoiceAnswer: () => void
   voiceCheckRef: { current: boolean[] }
+  afterCheck: (index: number, correct: boolean) => string
   formRef: (el: HTMLFormElement | null) => void
 }) {
   const announce = useAnnounce()
@@ -163,7 +189,7 @@ function PracticeItem({
     try {
       const r = await api.post<CheckResult>(`/api/practice/questions/${q.id}/check`, { response: value })
       setResult(r)
-      const message = `Question ${number}: ${r.is_correct ? 'Correct.' : `Not correct. The correct answer is ${r.correct_answer}.`} ${r.explanation}`
+      const message = `Question ${number}: ${r.is_correct ? 'Correct.' : `Not correct. The correct answer is ${r.correct_answer}.`} ${r.explanation} ${afterCheck(index, r.is_correct)}`
       if (!tell(message, fromVoice)) announce(message)
     } catch (e) {
       const m = e instanceof ApiError ? e.message : 'Could not check the answer.'

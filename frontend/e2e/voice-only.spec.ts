@@ -113,11 +113,24 @@ test('voice only: lesson, practice, assessment and progress without touching the
   await say(page, 'practice', /Practice/i)
   await expect(page.getByRole('heading', { level: 1, name: /Practice: Position and displacement/ })).toBeVisible()
   await say(page, 'repeat', /Question 1/i)
-  await say(page, 'option A', /I heard option a/i)
-  await say(page, 'haan', /Entered/i)
-  await expect(page.getByRole('form', { name: 'Practice question 1' }).getByRole('radio').first()).toBeChecked()
-  await say(page, 'check answer', /Explanation|correct|incorrect/i)
-  await say(page, 'next question', /Question 2/i)
+  const practiceCount = await page.getByRole('form', { name: /^Practice question \d+$/ }).count()
+  for (let i = 1; i <= practiceCount; i++) {
+    const form = page.getByRole('form', { name: `Practice question ${i}` })
+    // The test looks at the page only to pick a valid spoken answer form (option or number).
+    const mcq = (await form.getByRole('radio').count()) > 0
+    await say(page, mcq ? 'option A' : 'my answer is 20', /I heard/i)
+    await say(page, i === 1 ? 'haan' : 'yes', /Entered/i)
+    if (mcq) await expect(form.getByRole('radio').first()).toBeChecked()
+    else await expect(form.getByRole('textbox')).toHaveValue('20')
+    if (i < practiceCount) {
+      await say(page, 'check answer', new RegExp(`Question ${i}: (Correct|Not correct)[\\s\\S]*Say next question to continue`, 'i'))
+      await say(page, 'next question', new RegExp(`Question ${i + 1}`, 'i'))
+    } else {
+      // Journey C completion: the last check ends with a spoken summary and what to do next.
+      await say(page, 'check answer', /Practice complete\.\s+You\s+got\s+\d\s+of\s+\d+\s+correct\.\s+Say\s+take\s+the\s+assessment/i)
+      await say(page, 'next question', /Practice complete/i)
+    }
+  }
 
   // Assessment by voice: answer, change, review, confirm submission, hear the result.
   await say(page, 'assessment', /Assessment/i)

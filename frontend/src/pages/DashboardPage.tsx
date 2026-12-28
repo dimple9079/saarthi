@@ -20,7 +20,7 @@ export default function DashboardPage() {
       if (!recent.length) return 'You have not started any lessons yet. Say open physics to begin.'
       const target = recent.find((r) => r.lesson_status !== 'completed') ?? recent[0]
       navigate(`/topics/${target.topic_id}`)
-      return `Opening ${target.topic_title}.`
+      return `Opening ${target.topic_title}. Say resume lesson to continue listening from where you stopped, or start practice.`
     },
   })
 
