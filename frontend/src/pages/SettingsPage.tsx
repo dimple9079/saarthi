@@ -6,6 +6,8 @@ import { useAuth } from '../lib/auth'
 import type { User } from '../lib/types'
 import { speechRecognitionAvailable, usePageCommands } from '../lib/voice/VoiceProvider'
 import { HEADPHONE_EVENT, getHeadphoneMode, setHeadphoneMode } from '../lib/voice/headphoneMode'
+import { reply } from '../lib/voice/replies'
+import { say, type VoiceLang } from '../lib/voice/messages'
 
 type Field = 'content_language' | 'explanation_language' | 'voice_command_language' | 'voice_response_language'
 
@@ -24,6 +26,7 @@ const SETTINGS: { field: Field; label: string; hint: string; options: { v: strin
 
 export default function SettingsPage() {
   const { user, setUser, logoutAll } = useAuth()
+  const voiceLanguage = (user?.voice_response_language ?? 'en') as VoiceLang
   const navigate = useNavigate()
   const announce = useAnnounce()
   const [saving, setSaving] = useState<Field | null>(null)
@@ -51,15 +54,15 @@ export default function SettingsPage() {
 
   usePageCommands({
     set_language: (arg) => {
-      if (saving) return 'Another setting is still being saved.'
+      if (saving) return reply('setting_busy', voiceLanguage)
       const [field, value] = arg?.split(':') ?? []
       const setting = SETTINGS.find((item) => item.field === field)
       const option = setting?.options.find((item) => item.v === value)
-      if (!setting || !option) return 'That language setting is not available. Say help for the exact setting names.'
+      if (!setting || !option) return reply('setting_unknown', voiceLanguage)
       void change(setting.field, option.v, setting.label, option.label)
-      return `Saving ${setting.label}: ${option.label}.`
+      return reply('saving_setting', voiceLanguage, setting.label, option.label)
     },
-    help: () => 'You can say set lesson language to English or Hindi; set explanation language to English, Hindi, or Hinglish; or set voice command or response language to English, Hindi, Hinglish, or Marathi.',
+    help: () => reply('settings_help', voiceLanguage),
   })
 
   async function change(field: Field, value: string, label: string, optionLabel: string) {
@@ -116,7 +119,7 @@ export default function SettingsPage() {
           <input type="checkbox" checked={headphones} aria-describedby="headphone-hint"
             onChange={(e) => {
               setHeadphoneMode(e.target.checked)
-              announce(e.target.checked ? 'Headphone mode on. You can say stop, pause, repeat or next section while SAARTHI is speaking.' : 'Headphone mode off.')
+              announce(say(e.target.checked ? 'headphone_on' : 'headphone_off', voiceLanguage))
             }} />
           <span>Headphone mode: let me say stop, pause, repeat or next section while SAARTHI is speaking</span>
         </label>

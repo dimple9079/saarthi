@@ -6,6 +6,8 @@ import { useAuth } from '../lib/auth'
 import { usePageCommands } from '../lib/voice/VoiceProvider'
 import { say } from '../lib/voice/messages'
 import VoiceAccessPanel from '../components/VoiceAccessPanel'
+import { rememberedVoiceLanguages } from '../lib/voice/rememberedLanguage'
+import { reply } from '../lib/voice/replies'
 
 export default function RegisterPage() {
   const { user, register } = useAuth()
@@ -33,13 +35,13 @@ export default function RegisterPage() {
     focus_email: () => focusField('register-email', 'Email'),
     focus_password: () => focusField('register-password', 'Password'),
     focus_class: () => focusField('class-level', 'Class'),
-    help: () => say('auth_help', 'en'),
+    help: () => say('auth_help', rememberedVoiceLanguages().response),
     submit: () => {
-      if (submitInFlight.current) return 'Account creation is already in progress.'
+      if (submitInFlight.current) return reply('register_in_progress', rememberedVoiceLanguages().response)
       formRef.current?.requestSubmit()
-      return 'Creating your account.'
+      return reply('register_submitting', rememberedVoiceLanguages().response)
     },
-    confirmation_prompt: () => say('confirm_register', 'en'),
+    confirmation_prompt: () => say('confirm_register', rememberedVoiceLanguages().response),
   })
 
   if (user) return <Navigate to="/" replace />

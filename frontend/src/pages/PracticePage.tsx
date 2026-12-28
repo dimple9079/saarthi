@@ -14,6 +14,7 @@ import { useAuth } from '../lib/auth'
 import { say, type VoiceLang } from '../lib/voice/messages'
 import { QuestionAnswerReview } from '../components/QuestionAnswerReview'
 import { useAnswerConfirmation } from '../lib/voice/useAnswerConfirmation'
+import { reply } from '../lib/voice/replies'
 
 export default function PracticePage() {
   const { topicId } = useParams()
@@ -21,7 +22,7 @@ export default function PracticePage() {
   const announce = useAnnounce()
   const { data, error, loading } = useApi<PracticeSet>(`/api/topics/${topicId}/practice`)
   const voiceLanguage = (user?.voice_response_language ?? 'en') as VoiceLang
-  const cursor = useQuestionCursor(data?.questions.length ?? 0, 'practice')
+  const cursor = useQuestionCursor(data?.questions.length ?? 0, 'practice', voiceLanguage)
   const voiceAnswers = useAnswerConfirmation(data?.questions ?? [], voiceLanguage)
   const forms = useRef<(HTMLFormElement | null)[]>([])
   const voiceChecks = useRef<boolean[]>([])
@@ -33,7 +34,7 @@ export default function PracticePage() {
     const total = data?.questions.length ?? 0
     const done = checked.current.filter((v) => v !== undefined).length
     if (done >= total) return practiceSummary()
-    return index < total - 1 ? 'Say next question to continue.' : `Questions ${unchecked().join(', ')} are not checked yet.`
+    return index < total - 1 ? reply('say_next_question', voiceLanguage) : reply('not_checked_yet', voiceLanguage, unchecked())
   }
   function unchecked() {
     return (data?.questions ?? []).map((_, i) => i + 1).filter((n) => checked.current[n - 1] === undefined)
@@ -41,7 +42,7 @@ export default function PracticePage() {
   function practiceSummary() {
     const total = data?.questions.length ?? 0
     const right = checked.current.filter((v) => v === true).length
-    return `Practice complete. You got ${right} of ${total} correct. Say take the assessment, say repeat to hear a question again, or say go back to return to the lesson.`
+    return reply('practice_complete', voiceLanguage, right, total)
   }
 
   function proposeVoiceAnswer(value: string, optionOnly: boolean) {
@@ -58,16 +59,16 @@ export default function PracticePage() {
 
   usePageCommands({
     next_question: () => {
-      if (voiceAnswers.pending) return `Question ${voiceAnswers.pending.questionNumber} has an unconfirmed dictated answer. Confirm, correct, or cancel it first.`
+      if (voiceAnswers.pending) return reply('pending_answer_first', voiceLanguage, voiceAnswers.pending.questionNumber)
       const total = data?.questions.length ?? 0
       if (total && cursor.currentIndex() >= total - 1) {
         const left = unchecked()
-        return left.length ? `This is the last question. Questions ${left.join(', ')} are not checked yet. Say previous question to go back.` : practiceSummary()
+        return left.length ? reply('last_question_unchecked', voiceLanguage, left) : practiceSummary()
       }
       return readCurrentQuestion(cursor.next())
     },
     previous_question: () => voiceAnswers.pending
-      ? `Question ${voiceAnswers.pending.questionNumber} has an unconfirmed dictated answer. Confirm, correct, or cancel it first.`
+      ? reply('pending_answer_first', voiceLanguage, voiceAnswers.pending.questionNumber)
       : readCurrentQuestion(cursor.previous()),
     read_options: () => {
       const index = cursor.currentIndex()
@@ -75,7 +76,7 @@ export default function PracticePage() {
       return question ? spokenOptionsText(question, index + 1, voiceLanguage) : say('answer_no_active', voiceLanguage)
     },
     repeat: () => voiceAnswers.pending
-      ? `I heard ${voiceAnswers.pending.spoken} for question ${voiceAnswers.pending.questionNumber}. Say confirm answer, correct answer is followed by your correction, or cancel answer.`
+      ? reply('heard_pending', voiceLanguage, voiceAnswers.pending.spoken, voiceAnswers.pending.questionNumber)
       : (() => {
         const index = cursor.currentIndex()
         const question = data?.questions[index]
@@ -89,20 +90,20 @@ export default function PracticePage() {
     edit_answer: () => {
       const index = cursor.currentIndex()
       const question = data?.questions[index]
-      if (!question) return 'There is no active question to edit.'
+      if (!question) return reply('no_question_to_edit', voiceLanguage)
       if (voiceAnswers.pending) voiceAnswers.cancel()
       if (question.qtype === 'mcq') document.getElementsByName(`practice-q${question.id}`)[0]?.focus()
       else document.getElementById(`practice-q${question.id}-input`)?.focus()
-      return `Question ${index + 1}: answer field focused.`
+      return reply('answer_field_focused', voiceLanguage, index + 1)
     },
     check_answer: () => {
-      if (voiceAnswers.pending) return 'Confirm or cancel the dictated answer before checking this question.'
+      if (voiceAnswers.pending) return reply('confirm_before_check', voiceLanguage)
       const index = cursor.currentIndex()
       const form = forms.current[index]
-      if (!form) return 'There is no question to check.'
+      if (!form) return reply('no_question_to_check', voiceLanguage)
       voiceChecks.current[index] = true
       form.requestSubmit()
-      return `Checking answer to question ${index + 1}.`
+      return reply('checking_answer', voiceLanguage, index + 1)
     },
     help: () => say('answer_help', voiceLanguage),
   })
@@ -164,6 +165,8 @@ function PracticeItem({
 }) {
   const announce = useAnnounce()
   const { tell } = useVoice()
+  const { user } = useAuth()
+  const lang = (user?.voice_response_language ?? 'en') as VoiceLang
   const [value, setValue] = useState('')
   const [result, setResult] = useState<CheckResult | null>(null)
   const [err, setErr] = useState<string | null>(null)
@@ -174,12 +177,12 @@ function PracticeItem({
     const fromVoice = !!voiceCheckRef.current[index]
     voiceCheckRef.current[index] = false
     if (voiceCandidate) {
-      announce('Confirm, edit, or discard the dictated answer before checking it.', 'assertive')
+      announce(reply('confirm_before_check', lang), 'assertive')
       return
     }
     if (busy) return // button stays focusable (aria-disabled) so focus is never lost
     if (!value.trim()) {
-      const message = `Question ${number}: please give an answer before checking.`
+      const message = reply('answer_needed', lang, number)
       setErr(message)
       if (!tell(message, fromVoice)) announce(message, 'assertive')
       return
@@ -189,7 +192,8 @@ function PracticeItem({
     try {
       const r = await api.post<CheckResult>(`/api/practice/questions/${q.id}/check`, { response: value })
       setResult(r)
-      const message = `Question ${number}: ${r.is_correct ? 'Correct.' : `Not correct. The correct answer is ${r.correct_answer}.`} ${r.explanation} ${afterCheck(index, r.is_correct)}`
+      const verdict = r.is_correct ? reply('practice_correct', lang) : reply('practice_incorrect', lang, r.correct_answer)
+      const message = `${reply('question_n', lang, number)} ${verdict} ${r.explanation} ${afterCheck(index, r.is_correct)}`
       if (!tell(message, fromVoice)) announce(message)
     } catch (e) {
       const m = e instanceof ApiError ? e.message : 'Could not check the answer.'

@@ -9,6 +9,7 @@ import { Breadcrumbs } from '../components/Status'
 import { speak, usePageCommands, useVoice } from '../lib/voice/VoiceProvider'
 import { say, type VoiceLang } from '../lib/voice/messages'
 import { spokenTeacherResult } from '../lib/teacherSpeech'
+import { reply } from '../lib/voice/replies'
 
 const LANGS = [
   { v: 'en', label: 'English' },
@@ -49,10 +50,11 @@ export default function AskTeacherPage() {
       if (autoAskedVoiceRequest.current === voiceExplainRequest) formRef.current?.requestSubmit()
     }, 0)
   }, [voiceExplainLanguage, voiceExplainRequest])
+  const voiceLanguage = (user?.voice_response_language ?? 'en') as VoiceLang
   usePageCommands({
-    repeat: () => (!result ? 'There is no answer yet.' : spokenTeacherResult(result)),
+    repeat: () => (!result ? reply('no_teacher_answer', voiceLanguage) : spokenTeacherResult(result)),
     dictate_question: (spoken) => {
-      if (!spoken?.trim()) return 'I did not hear a question. Please try again.'
+      if (!spoken?.trim()) return reply('no_question_heard', voiceLanguage)
       answerByVoice.current = true
       setQuestion(spoken.trim().slice(0, 500))
       setErr(null)
@@ -60,7 +62,7 @@ export default function AskTeacherPage() {
       return say('question_captured', (user?.voice_response_language ?? 'en') as VoiceLang)
     },
     send_question: () => {
-      if (busy) return 'The AI Teacher is already answering your question.'
+      if (busy) return reply('teacher_busy', voiceLanguage)
       answerByVoice.current = true
       formRef.current?.requestSubmit()
       return say('question_submitting', (user?.voice_response_language ?? 'en') as VoiceLang)
@@ -109,7 +111,7 @@ export default function AskTeacherPage() {
     setBusy(true)
     setErr(null)
     setResult(null)
-    announce('The AI Teacher is thinking. This can take up to a minute.')
+    announce(reply('teacher_thinking', voiceLanguage))
     try {
       const r = await api.post<AskResult>('/api/ai-teacher/ask', {
         question: q, explanation_language: lang, topic_id: topicId ? Number(topicId) : null,

@@ -8,6 +8,8 @@ import { matchTopics, parseCommand, type Intent } from './intents'
 import { say, SPEECH_LANG, type VoiceLang } from './messages'
 import { VoiceSession, type Recognition, type StopReason, type VoiceState } from './session'
 import { INTERRUPT_INTENTS, getHeadphoneMode, setHeadphoneMode } from './headphoneMode'
+import { reply as pageReply } from './replies'
+import { rememberedVoiceLanguages, rememberVoiceLanguages } from './rememberedLanguage'
 
 export type PageAction =
   | 'next_question' | 'previous_question' | 'repeat' | 'read_options' | 'check_answer' | 'submit' | 'next_topic' | 'previous_topic'
@@ -290,8 +292,13 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const setUser = auth.setUser
   const logout = auth.logout
   const logoutAll = auth.logoutAll
-  const voiceCommandLanguage = (user?.voice_command_language ?? 'en') as VoiceLang
-  const voiceResponseLanguage = (user?.voice_response_language ?? 'en') as VoiceLang
+  // Signed out (sign-in and registration pages): use the languages last used on this device.
+  const remembered = rememberedVoiceLanguages()
+  const voiceCommandLanguage = (user?.voice_command_language ?? remembered.command) as VoiceLang
+  const voiceResponseLanguage = (user?.voice_response_language ?? remembered.response) as VoiceLang
+  useEffect(() => {
+    if (user) rememberVoiceLanguages({ command: voiceCommandLanguage, response: voiceResponseLanguage })
+  }, [user, voiceCommandLanguage, voiceResponseLanguage])
   const commandLangRef = useRef<VoiceLang>(voiceCommandLanguage)
   commandLangRef.current = voiceCommandLanguage
   const responseLangRef = useRef<VoiceLang>(voiceResponseLanguage)
@@ -371,7 +378,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
         const timeoutId = window.setTimeout(() => {
           if (settled) return
           settled = true
-          const msg = 'That command took too long to finish. Please try again.'
+          const msg = pageReply('command_timeout', responseLangRef.current)
           if (!speak(msg, responseLangRef.current, () => { if (session.active) session.release() })) {
             announce(msg, 'assertive')
             if (session.active) session.release()
@@ -387,7 +394,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
             if (settled) return
             settled = true
             window.clearTimeout(timeoutId)
-            const msg = 'Could not complete that command. Please try again.'
+            const msg = pageReply('command_failed', responseLangRef.current)
             if (!speak(msg, responseLangRef.current, () => { if (session.active) session.release() })) {
               announce(msg, 'assertive')
               if (session.active) session.release()
@@ -443,7 +450,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   }, [toggleSession])
 
   const run = useCallback(async (text: string, viaSpeech = false) => {
-    const lang = (user?.voice_response_language ?? 'en') as VoiceLang
+    const lang = responseLangRef.current
     const intent: Intent = parseCommand(text)
     const topicId = pathRef.current.match(/^\/topics\/(\d+)/)?.[1]
     let reply = ''
@@ -524,7 +531,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
         if (waiting.action === 'logout' || waiting.action === 'logout_all') {
           const fn = waiting.action === 'logout_all' ? logoutAll : logout
           if (!fn) {
-            reply = 'Could not sign out right now. Please try again.'
+            reply = pageReply('signout_failed', lang)
             break
           }
           try {
@@ -532,7 +539,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
             reply = say(waiting.action === 'logout_all' ? 'logged_out_all' : 'logged_out', lang)
             navigate('/login', { replace: true, state: null })
           } catch (e) {
-            reply = e instanceof ApiError ? e.message : 'Could not sign out right now. Please try again.'
+            reply = e instanceof ApiError ? e.message : pageReply('signout_failed', lang)
           }
           break
         }
@@ -598,7 +605,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
                 : ` Your most recent topic is ${recent.topic_title}.`
           }
         } catch (e) {
-          reply = e instanceof ApiError ? e.message : 'Could not load your progress. Check your connection and try again.'
+          reply = e instanceof ApiError ? e.message : pageReply('progress_failed', lang)
         }
         break
       }
@@ -606,6 +613,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
         if (!topicId) {
           reply = lang === 'hi' ? 'पहले कोई पाठ खोलिए, फिर सरल भाषा में समझाने के लिए कहिए।'
             : lang === 'hinglish' ? 'Pehle koi lesson kholiye, phir simple explanation maangiye.'
+              : lang === 'mr' ? 'आधी एखादा धडा उघडा, मग सोपे स्पष्टीकरण मागा.'
               : 'Open a lesson first, then ask for a simple explanation.'
           break
         }
@@ -613,7 +621,9 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
         navigate(`/topics/${topicId}/ask?${query.toString()}`)
         reply = intent.language === 'hi'
           ? 'इस पाठ को सरल हिंदी में समझाने के लिए AI Teacher से पूछ रही हूँ।'
-          : 'Asking the AI Teacher to explain this lesson simply.'
+          : lang === 'hinglish' ? 'AI Teacher se is lesson ko simple tarike se samjhane ko keh rahe hain.'
+            : lang === 'mr' ? 'AI शिक्षकांना हा धडा सोप्या भाषेत समजावून सांगायला सांगत आहे.'
+              : 'Asking the AI Teacher to explain this lesson simply.'
         break
       }
       case 'set_language': {
@@ -639,11 +649,11 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
                 ? `${FIELD_LABEL[intent.field]} ${LANG_LABEL[intent.value]} set kar di hai.`
                 : `${FIELD_LABEL[intent.field]} set to ${LANG_LABEL[intent.value]}.`
         } catch (e) {
-          reply = e instanceof ApiError ? e.message : 'Could not save the language setting.'
+          reply = e instanceof ApiError ? e.message : pageReply('language_failed', lang)
         }
         break
       }
-      case 'go_back': navigate(-1); reply = lang === 'en' ? 'Going back.' : lang === 'hi' ? 'वापस जा रहे हैं।' : 'Wapas ja rahe hain.'; break
+      case 'go_back': navigate(-1); reply = pageReply('going_back', lang); break
       case 'help': reply = handlers.current.help?.() || say('help', lang); break
       case 'register': {
         if (pathRef.current === '/register' && handlers.current.submit) {
@@ -683,7 +693,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
           try {
             topics.current = await api.get<AvailableTopic[]>('/api/available-topics')
           } catch (e) {
-            reply = e instanceof ApiError ? e.message : 'Could not load available topics. Check your connection and try again.'
+            reply = e instanceof ApiError ? e.message : pageReply('topics_failed', lang)
             break
           }
         }
@@ -752,7 +762,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
         else if (intent.type === 'select_option' || intent.type === 'dictate_answer') {
           const detail = intent.type === 'select_option' ? { option: intent.option } : { answer: intent.answer }
           window.dispatchEvent(new CustomEvent('saarthi:voice-answer', { detail }))
-          reply = intent.type === 'select_option' ? `Selected option ${intent.option}.` : 'Answer entered.'
+          reply = intent.type === 'select_option' ? pageReply('selected_option', lang, intent.option) : pageReply('answer_entered_plain', lang)
         }         else if (intent.type === 'send_question') reply = say('not_here', lang, ACTION_LABEL.send_question)
         else if (intent.type === 'dictate_question') reply = say('not_here', lang, ACTION_LABEL.dictate_question)
         else reply = say('not_here', lang, ACTION_LABEL[intent.type])

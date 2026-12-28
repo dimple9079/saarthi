@@ -218,3 +218,41 @@ test('headphone mode: "ruko" interrupts SAARTHI while it is speaking, and is off
   await say(page, 'headphone mode band karo', /Headphone mode is off/i)
   await expect(box).not.toBeChecked()
 })
+
+test('Hindi voice replies: lesson, practice and submit prompts are spoken in Hindi, and "second option" selects B', async ({ page }) => {
+  test.setTimeout(120_000)
+  await fakeVoice(page)
+  const email = `e2e.hindivoice.${Date.now()}@example.com`
+  expect((await page.request.post('/api/auth/register', { data: { email, password: 'e2e-password-1', display_name: 'Hindi Voice', class_level: 11 }, headers: HDR })).status()).toBe(201)
+  expect((await page.request.patch('/api/auth/me', { data: { voice_response_language: 'hi', voice_command_language: 'hinglish' }, headers: HDR })).status()).toBe(200)
+  await page.goto('/')
+  await expect(page.getByRole('heading', { level: 1, name: /Welcome/ })).toBeVisible()
+  await page.keyboard.press('Alt+Shift+V')
+
+  await say(page, 'open position and displacement', /खोल रहे हैं/)
+  await expect(page.getByRole('heading', { level: 1, name: /Position and displacement/ })).toBeVisible()
+  // Regression: "lesson shuru karo" used to search for a topic called "shuru".
+  await say(page, 'lesson shuru karo', /सारांश/)
+  await say(page, 'stop')
+
+  await say(page, 'abhyas shuru karo', /खोल रहे हैं/)
+  await expect(page.getByRole('heading', { level: 1, name: /Practice: Position and displacement/ })).toBeVisible()
+  await say(page, 'pichla sawal', /यह पहला प्रश्न है/)
+  const first = page.getByRole('form', { name: 'Practice question 1' })
+  if ((await first.getByRole('radio').count()) > 1) {
+    // Regression: "second option" selected D (the "d" at the end of "second").
+    await say(page, 'second option', /विकल्प B/)
+    await say(page, 'haan', /.+/)
+    await expect(first.getByRole('radio').nth(1)).toBeChecked()
+  } else {
+    await say(page, 'my answer is 20', /सुना|ऐकले|heard/i)
+    await say(page, 'haan', /.+/)
+  }
+  await say(page, 'answer check karo', /प्रश्न 1: (सही नहीं|सही)[\s\S]*अगला प्रश्न बोलिए/)
+
+  await say(page, 'test shuru karo', /खोल रहे हैं/)
+  await expect(page.getByRole('heading', { level: 1, name: /Assessment: Position and displacement/ })).toBeVisible()
+  await say(page, 'jama karo', /का उत्तर नहीं दिया गया है[\s\S]*हाँ/)
+  await say(page, 'nahi', /रद्द/)
+  await expect(page.getByRole('heading', { name: /Your result/ })).toHaveCount(0)
+})

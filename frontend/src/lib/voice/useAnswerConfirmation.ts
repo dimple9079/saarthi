@@ -9,7 +9,7 @@ export function useAnswerConfirmation(questions: Question[], language: VoiceLang
   const propose = useCallback((index: number, value: string, optionOnly: boolean) => {
     const question = questions[index]
     if (!question) return say('answer_no_active', language)
-    const resolution = resolveVoiceAnswer(question, index, value, optionOnly)
+    const resolution = resolveVoiceAnswer(question, index, value, optionOnly, language)
     if ('error' in resolution) return resolution.error
     setPending(resolution.candidate)
     const target = language === 'hi'
@@ -28,7 +28,7 @@ export function useAnswerConfirmation(questions: Question[], language: VoiceLang
       setPending(null)
       return say('answer_question_missing', language)
     }
-    const resolution = resolveVoiceAnswer(question, index, value, false)
+    const resolution = resolveVoiceAnswer(question, index, value, false, language)
     if ('error' in resolution) return resolution.error
     setPending(resolution.candidate)
     const target = language === 'hi'

@@ -19,6 +19,7 @@ import {
   storeNewAssessmentSubmissionKey,
 } from '../lib/assessmentSubmission'
 import { clearDraftBackup, mergeRestoredDraft, readDraftBackup, writeDraftBackup } from '../lib/assessmentDraftBackup'
+import { reply } from '../lib/voice/replies'
 
 const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
 
@@ -63,18 +64,18 @@ export default function AssessmentPage() {
 
   const { tell } = useVoice()
   const voiceLanguage = (user?.voice_response_language ?? 'en') as VoiceLang
-  const cursor = useQuestionCursor(data?.questions.length ?? 0, 'assess')
+  const cursor = useQuestionCursor(data?.questions.length ?? 0, 'assess', voiceLanguage)
   const voiceAnswers = useAnswerConfirmation(data?.questions ?? [], voiceLanguage)
   const formRef = useRef<HTMLFormElement>(null)
 
   const currentAnswerSummary = (question: AssessmentSet['questions'][number]) => {
     const raw = answers[question.id]?.trim()
-    if (!raw) return 'Not answered yet.'
+    if (!raw) return reply('not_answered_yet', voiceLanguage)
     if (question.qtype === 'mcq' && question.options?.length) {
       const opt = question.options.find((o) => o.id?.toLowerCase() === raw.toLowerCase())
-      return opt ? `Your current answer is option ${opt.id.toUpperCase()}: ${opt.text}.` : `Your current answer is ${raw}.`
+      return opt ? reply('current_option', voiceLanguage, opt.id.toUpperCase(), opt.text) : reply('current_answer', voiceLanguage, raw)
     }
-    return `Your current answer is ${raw}.`
+    return reply('current_answer', voiceLanguage, raw)
   }
 
   const readCurrentQuestion = (status: string) => {
@@ -90,39 +91,39 @@ export default function AssessmentPage() {
   }
 
   usePageCommands({
-    next_question: () => result ? 'The assessment is already submitted.' : voiceAnswers.pending
-      ? `Question ${voiceAnswers.pending.questionNumber} has an unconfirmed dictated answer. Confirm, correct, or cancel it first.`
+    next_question: () => result ? reply('already_submitted', voiceLanguage) : voiceAnswers.pending
+      ? reply('pending_answer_first', voiceLanguage, voiceAnswers.pending.questionNumber)
       : readCurrentQuestion(cursor.next()),
-    previous_question: () => result ? 'The assessment is already submitted.' : voiceAnswers.pending
-      ? `Question ${voiceAnswers.pending.questionNumber} has an unconfirmed dictated answer. Confirm, correct, or cancel it first.`
+    previous_question: () => result ? reply('already_submitted', voiceLanguage) : voiceAnswers.pending
+      ? reply('pending_answer_first', voiceLanguage, voiceAnswers.pending.questionNumber)
       : readCurrentQuestion(cursor.previous()),
     read_options: () => {
-      if (result) return 'The assessment is already submitted.'
+      if (result) return reply('already_submitted', voiceLanguage)
       const index = cursor.currentIndex()
       const question = data?.questions[index]
       return question ? spokenOptionsText(question, index + 1, voiceLanguage) : say('answer_no_active', voiceLanguage)
     },
     repeat: () => result ? resultRef.current?.parentElement?.innerText ?? resultRef.current?.innerText ?? '' : voiceAnswers.pending
-      ? `I heard ${voiceAnswers.pending.spoken} for question ${voiceAnswers.pending.questionNumber}. Say confirm answer, correct answer is followed by your correction, or cancel answer.`
+      ? reply('heard_pending', voiceLanguage, voiceAnswers.pending.spoken, voiceAnswers.pending.questionNumber)
       : (() => {
         const index = cursor.currentIndex()
         const question = data?.questions[index]
         return question ? `${spokenQuestionText(question, index + 1, voiceLanguage)} ${currentAnswerSummary(question)}` : cursor.itemText()
       })(),
-    select_option: (option) => (result ? 'The assessment is already submitted.' : proposeVoiceAnswer(option ?? '', true)),
-    dictate_answer: (answer) => (result ? 'The assessment is already submitted.' : proposeVoiceAnswer(answer ?? '', false)),
-    confirm_answer: () => result ? 'The assessment is already submitted.' : voiceAnswers.confirm(),
-    correct_answer: (answer) => result ? 'The assessment is already submitted.' : voiceAnswers.correct(answer ?? ''),
+    select_option: (option) => (result ? reply('already_submitted', voiceLanguage) : proposeVoiceAnswer(option ?? '', true)),
+    dictate_answer: (answer) => (result ? reply('already_submitted', voiceLanguage) : proposeVoiceAnswer(answer ?? '', false)),
+    confirm_answer: () => result ? reply('already_submitted', voiceLanguage) : voiceAnswers.confirm(),
+    correct_answer: (answer) => result ? reply('already_submitted', voiceLanguage) : voiceAnswers.correct(answer ?? ''),
     cancel_answer: voiceAnswers.cancel,
     edit_answer: () => {
-      if (result) return 'The assessment is already submitted.'
+      if (result) return reply('already_submitted', voiceLanguage)
       const index = cursor.currentIndex()
       const question = data?.questions[index]
-      if (!question) return 'There is no active question to edit.'
+      if (!question) return reply('no_question_to_edit', voiceLanguage)
       if (voiceAnswers.pending) voiceAnswers.cancel()
       if (question.qtype === 'mcq') document.getElementsByName(`assess-q${question.id}`)[0]?.focus()
       else document.getElementById(`assess-q${question.id}-input`)?.focus()
-      return `Question ${index + 1}: answer field focused.`
+      return reply('answer_field_focused', voiceLanguage, index + 1)
     },
     help: () => say('answer_help', voiceLanguage),
     ...(!result ? {
@@ -130,16 +131,15 @@ export default function AssessmentPage() {
       confirmation_prompt: () => {
         if (!data) return ''
         const missing = data.questions.filter((q) => !answers[q.id]?.trim()).map((q) => data.questions.indexOf(q) + 1)
-        if (!missing.length) return `All ${data.questions.length} questions are answered. Do you want to submit the assessment now? Say yes to submit, or no to cancel.`
-        const list = missing.length === 1 ? `Question ${missing[0]} is` : `Questions ${missing.join(', ')} are`
-        return `${list} unanswered. Say yes to submit anyway, or no to go back and answer ${missing.length === 1 ? 'it' : 'them'}.`
+        if (!missing.length) return reply('confirm_all_answered', voiceLanguage, data.questions.length)
+        return reply('confirm_unanswered', voiceLanguage, missing)
       },
       submit: () => {
         if (draftState === 'saving') {
-          return 'Saving your assessment answers. Please try submitting again in a moment.'
+          return reply('saving_answers_wait', voiceLanguage)
         }
         if (draftState !== 'ready' && !(draftState === 'error' && draftErrorKind === 'save')) {
-          return draftError ?? 'Your saved answers are not ready yet. Restore or save the draft before submitting.'
+          return draftError ?? reply('draft_not_ready', voiceLanguage)
         }
         // Single authoritative owner: submit() announces and speaks the exact outcome once.
         voiceSubmissionRef.current = true
@@ -312,9 +312,9 @@ export default function AssessmentPage() {
         .map((item, i) => ({ item, number: i + 1 }))
         .filter(({ item }) => !item.is_correct)
       const mistakeSummary = mistakes.length
-        ? ` Missed ${mistakes.length === 1 ? 'question' : 'questions'}: ${mistakes.map(({ item, number }) => `Question ${number}, correct answer ${item.correct_answer}`).join('; ')}. Say repeat to hear full explanations.`
-        : ' All answers were correct.'
-      const message = `Assessment submitted. You scored ${r.score} out of ${r.total}, ${r.percent} percent. ${r.passed ? 'Passed.' : 'Not passed yet.'}${mistakeSummary}`
+        ? reply('assessment_missed', voiceLanguage, mistakes.map(({ item, number }) => reply('missed_item', voiceLanguage, number, item.correct_answer)))
+        : reply('all_correct', voiceLanguage)
+      const message = `${reply('assessment_result', voiceLanguage, r.score, r.total, r.percent, r.passed)} ${mistakeSummary}`
       if (!tell(message, voiceSubmissionRef.current)) announce(message)
       voiceSubmissionRef.current = false
     } catch (e) {

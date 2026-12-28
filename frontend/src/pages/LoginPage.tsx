@@ -6,6 +6,8 @@ import { ApiError } from '../lib/api'
 import { usePageCommands } from '../lib/voice/VoiceProvider'
 import { say } from '../lib/voice/messages'
 import VoiceAccessPanel from '../components/VoiceAccessPanel'
+import { rememberedVoiceLanguages } from '../lib/voice/rememberedLanguage'
+import { reply } from '../lib/voice/replies'
 
 export default function LoginPage() {
   const { user, login } = useAuth()
@@ -28,13 +30,13 @@ export default function LoginPage() {
   usePageCommands({
     focus_email: () => focusField('email', 'Email'),
     focus_password: () => focusField('password', 'Password'),
-    help: () => say('auth_help', 'en'),
+    help: () => say('auth_help', rememberedVoiceLanguages().response),
     submit: () => {
-      if (submitInFlight.current) return 'Sign in is already in progress.'
+      if (submitInFlight.current) return reply('signin_in_progress', rememberedVoiceLanguages().response)
       formRef.current?.requestSubmit()
-      return 'Submitting sign in.'
+      return reply('signin_submitting', rememberedVoiceLanguages().response)
     },
-    confirmation_prompt: () => say('confirm_signin', 'en'),
+    confirmation_prompt: () => say('confirm_signin', rememberedVoiceLanguages().response),
   })
 
   const from = (location.state as { from?: string } | null)?.from ?? '/'

@@ -7,20 +7,23 @@ import type { ClassSummary, ProgressSummary } from '../lib/types'
 import { ErrorMessage, Loading } from '../components/Status'
 import { ArrowUpRight, Sparkle } from '../components/Icons'
 import { usePageCommands } from '../lib/voice/VoiceProvider'
+import type { VoiceLang } from '../lib/voice/messages'
+import { reply } from '../lib/voice/replies'
 
 export default function DashboardPage() {
   const { user } = useAuth()
   const navigate = useNavigate()
+  const voiceLanguage = (user?.voice_response_language ?? 'en') as VoiceLang
   const curriculum = useApi<ClassSummary[]>('/api/curriculum')
   const progress = useApi<ProgressSummary>('/api/progress')
 
   usePageCommands({
     resume_lesson: () => {
       const recent = progress.data?.recent ?? []
-      if (!recent.length) return 'You have not started any lessons yet. Say open physics to begin.'
+      if (!recent.length) return reply('no_lessons_started', voiceLanguage)
       const target = recent.find((r) => r.lesson_status !== 'completed') ?? recent[0]
       navigate(`/topics/${target.topic_id}`)
-      return `Opening ${target.topic_title}. Say resume lesson to continue listening from where you stopped, or start practice.`
+      return reply('continue_opening', voiceLanguage, target.topic_title)
     },
   })
 

@@ -1,6 +1,7 @@
 import type { Question } from '../types'
 import type { VoiceLang } from './messages'
 import { parseSpokenNumber } from './spokenNumber'
+import { reply } from './replies'
 
 export interface VoiceAnswerCandidate {
   questionId: number
@@ -15,10 +16,11 @@ export function resolveVoiceAnswer(
   index: number,
   value: string,
   optionOnly: boolean,
+  lang: VoiceLang = 'en',
 ): { candidate: VoiceAnswerCandidate } | { error: string } {
   const questionNumber = index + 1
   if (optionOnly && question.qtype !== 'mcq') {
-    return { error: `Question ${questionNumber} expects a typed or spoken answer, not an option.` }
+    return { error: reply('answer_not_option', lang, questionNumber) }
   }
   if (question.qtype === 'mcq') {
     const wanted = value.toLowerCase().replace(/^option\s+/, '').trim()
@@ -27,27 +29,27 @@ export function resolveVoiceAnswer(
     const selected = byId ?? (matches.length === 1 ? matches[0] : undefined)
     if (!selected) {
       return { error: matches.length > 1
-        ? `That could match more than one choice for question ${questionNumber}. Say the option letter.`
-        : `I could not match that to an option for question ${questionNumber}. Say option A, B, C, or D.` }
+        ? reply('option_ambiguous', lang, questionNumber)
+        : reply('option_unmatched', lang, questionNumber) }
     }
     return {
       candidate: {
         questionId: question.id, questionNumber, qtype: question.qtype, value: selected.id,
-        spoken: `option ${selected.id}: ${selected.text}`,
+        spoken: `${lang === 'hi' || lang === 'mr' ? OPT_WORD[lang] : 'option'} ${selected.id}: ${selected.text}`,
       },
     }
   }
-  if (optionOnly) return { error: `Question ${questionNumber} expects a written answer, not an option.` }
+  if (optionOnly) return { error: reply('answer_not_option', lang, questionNumber) }
   if (question.qtype === 'numeric') {
     const number = parseSpokenNumber(value)
-    if (number === null) return { error: 'I could not understand that as a number. Say it again, or type the answer.' }
+    if (number === null) return { error: reply('number_unclear', lang) }
     return {
       candidate: { questionId: question.id, questionNumber, qtype: question.qtype, value: number, spoken: number },
     }
   }
   const answer = value.trim()
-  if (!answer) return { error: `I did not hear an answer for question ${questionNumber}. Say it again or type it.` }
-  if (answer.length > 100) return { error: 'That answer is longer than the 100-character limit. Shorten it or type it.' }
+  if (!answer) return { error: reply('answer_empty', lang, questionNumber) }
+  if (answer.length > 100) return { error: reply('answer_too_long', lang) }
   return {
     candidate: { questionId: question.id, questionNumber, qtype: question.qtype, value: answer, spoken: answer },
   }

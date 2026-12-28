@@ -10,6 +10,7 @@ import { LessonBlock, blockHeading } from '../components/LessonBlocks'
 import { ArrowLeft, ArrowRight, Check } from '../components/Icons'
 import { cancelSpeech, pauseSpeech, resumeSpeech, speak, SPEECH_EVENT, usePageCommands, useVoice } from '../lib/voice/VoiceProvider'
 import { say, type VoiceLang } from '../lib/voice/messages'
+import { reply } from '../lib/voice/replies'
 
 const LANG_NAME: Record<string, string> = { en: 'English', hi: 'Hindi' }
 
@@ -40,6 +41,7 @@ function textForBlock(block: Block): string {
 export default function TopicPage() {
   const { topicId } = useParams()
   const { user, setUser } = useAuth()
+  const voiceLanguage = (user?.voice_response_language ?? 'en') as VoiceLang
   const announce = useAnnounce()
   const { tell, sessionActive } = useVoice()
   const [lang, setLang] = useState<string>(user?.content_language ?? 'en')
@@ -61,13 +63,13 @@ export default function TopicPage() {
   }
 
   function narrateSection(index: number) {
-    if (!data) return 'The lesson is still loading.'
+    if (!data) return reply('lesson_loading', voiceLanguage)
     const sectionIndex = Math.max(-1, Math.min(index, data.lesson.body.sections.length - 1))
     sectionRef.current = sectionIndex
     setSectionIndex(sectionIndex)
     const text = sectionIndex < 0
-      ? `${data.title}. Overview. ${data.lesson.body.summary}. ${data.lesson.body.learning_objectives.map((o: string) => o).join('. ')}`
-      : `Section ${sectionIndex + 1} of ${data.lesson.body.sections.length}: ${blockHeading(data.lesson.body.sections[sectionIndex])}. ${textForBlock(data.lesson.body.sections[sectionIndex])}`
+      ? `${reply('lesson_overview', voiceLanguage, data.title)} ${data.lesson.body.summary}. ${data.lesson.body.learning_objectives.map((o: string) => o).join('. ')}`
+      : `${reply('lesson_section', voiceLanguage, sectionIndex + 1, data.lesson.body.sections.length, blockHeading(data.lesson.body.sections[sectionIndex]))} ${textForBlock(data.lesson.body.sections[sectionIndex])}`
     saveLessonPosition(data.id, sectionIndex)
     return text
   }
@@ -95,7 +97,7 @@ export default function TopicPage() {
       if (playerRef.current !== 'playing') return
       if (sectionRef.current >= last) {
         setPlayerState('idle')
-        const end = `End of the lesson ${data.title}. Say mark complete, start practice, or take the assessment.`
+        const end = reply('lesson_end', voiceLanguage, data.title)
         announce(end)
         tell(end, true)
         return
@@ -140,30 +142,30 @@ export default function TopicPage() {
   }, [])
   const later = (fn: () => void) => { window.setTimeout(fn, 0); return '' }
   usePageCommands({
-    next_topic: () => { if (!data?.next_topic) return 'This is the last topic in the chapter.'; navigate(`/topics/${data.next_topic.id}`); return `Opening ${data.next_topic.title}.` },
-    previous_topic: () => { if (!data?.previous_topic) return 'This is the first topic in the chapter.'; navigate(`/topics/${data.previous_topic.id}`); return `Opening ${data.previous_topic.title}.` },
+    next_topic: () => { if (!data?.next_topic) return reply('last_topic', voiceLanguage); navigate(`/topics/${data.next_topic.id}`); return say('opening', voiceLanguage, data.next_topic.title) },
+    previous_topic: () => { if (!data?.previous_topic) return reply('first_topic', voiceLanguage); navigate(`/topics/${data.previous_topic.id}`); return say('opening', voiceLanguage, data.previous_topic.title) },
     // Started after the command reply is handled, so the player (not the command) owns the microphone hold.
-    start_lesson: () => (data ? later(() => play(-1)) : 'The lesson is still loading.'),
-    resume_lesson: () => (data ? later(() => (playerRef.current === 'paused' ? continuePlayer() : play(sectionRef.current))) : 'The lesson is still loading.'),
+    start_lesson: () => (data ? later(() => play(-1)) : reply('lesson_loading', voiceLanguage)),
+    resume_lesson: () => (data ? later(() => (playerRef.current === 'paused' ? continuePlayer() : play(sectionRef.current))) : reply('lesson_loading', voiceLanguage)),
     next_section: () => {
-      if (!data) return 'The lesson is still loading.'
+      if (!data) return reply('lesson_loading', voiceLanguage)
       const next = Math.min(sectionRef.current + 1, data.lesson.body.sections.length - 1)
-      if (next === sectionRef.current) return 'This is the last section.'
+      if (next === sectionRef.current) return reply('last_section', voiceLanguage)
       return playerRef.current === 'idle' ? narrateSection(next) : later(() => play(next))
     },
     previous_section: () => {
-      if (!data) return 'The lesson is still loading.'
+      if (!data) return reply('lesson_loading', voiceLanguage)
       const previous = Math.max(sectionRef.current - 1, -1)
-      if (previous === sectionRef.current) return 'This is the beginning of the lesson.'
+      if (previous === sectionRef.current) return reply('lesson_beginning', voiceLanguage)
       return playerRef.current === 'idle' ? narrateSection(previous) : later(() => play(previous))
     },
     repeat: () => (playerRef.current === 'idle' ? narrateSection(sectionRef.current) : later(() => play(sectionRef.current))),
     mark_complete: () => {
-      if (!data) return 'The lesson is still loading.'
-      if (status === 'completed') return `${data.title} is already marked as completed.`
-      if (saving) return 'Saving your progress. Please wait.'
+      if (!data) return reply('lesson_loading', voiceLanguage)
+      if (status === 'completed') return reply('already_completed', voiceLanguage, data.title)
+      if (saving) return reply('saving_progress', voiceLanguage)
       void markComplete()
-      return `Marking ${data.title} as completed.`
+      return reply('marking_complete', voiceLanguage, data.title)
     },
     help: () => say('lesson_help', (user?.voice_response_language ?? 'en') as VoiceLang),
   })
@@ -196,7 +198,7 @@ export default function TopicPage() {
       await api.post(`/api/progress/topics/${data.id}/complete`)
       setStatus('completed')
       window.setTimeout(() => document.getElementById('progress-status')?.focus(), 0)
-      const msg = `${data.title} marked as completed. Your progress is saved.`
+      const msg = reply('marked_complete', voiceLanguage, data.title)
       announce(msg)
       tell(msg)
     } catch (e) {
