@@ -29,7 +29,7 @@ def test_allowlisted_reviewer_identity_is_assigned_server_side(client, monkeypat
     monkeypatch.setenv("SAARTHI_INDEPENDENT_REVIEWER_EMAILS", " demo.reviewer@saarthi.app ")
     get_settings.cache_clear()
     try:
-        topic = client.get("/api/review/topics").json()[0]
+        topic = client.get("/api/review/topics").json()[1]
         response = client.post(
             "/api/review/records",
             json={
