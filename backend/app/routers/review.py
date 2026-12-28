@@ -79,7 +79,10 @@ def review_topics(db: Session = Depends(get_db), _: User = Depends(require_revie
     out = []
     for tid in sorted(topic_ids_with_approved_content(db)):
         topic = db.get(Topic, tid)
-        nq = len(db.scalars(select(Question.id).where(Question.topic_id == tid, Question.status == ContentStatus.approved)).all())
+        nq = sum(
+            len(approved_questions(db, tid, kind))
+            for kind in (QuestionKind.practice, QuestionKind.assessment)
+        )
         recs = db.scalars(select(ContentReview).where(ContentReview.topic_id == tid)).all()
         current_lesson = approved_content(db, tid, "en")
         indep = [
@@ -159,8 +162,10 @@ def topic_questions(topic_id: int, db: Session = Depends(get_db), _: User = Depe
     """Approved questions WITH answer keys, for reviewers only (students never receive keys before answering)."""
     if topic_id not in topic_ids_with_approved_content(db):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Topic not found.")
-    qs = db.scalars(
-        select(Question).where(Question.topic_id == topic_id, Question.status == ContentStatus.approved)
-        .order_by(Question.kind, Question.order)
-    ).all()
+    qs = [
+        q
+        for kind in (QuestionKind.practice, QuestionKind.assessment)
+        for q in approved_questions(db, topic_id, kind)
+    ]
+    qs.sort(key=lambda q: (q.kind.value, q.order, q.id))
     return [ReviewQuestionOut.model_validate(q, from_attributes=True) for q in qs]
