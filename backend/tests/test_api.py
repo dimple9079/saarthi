@@ -7,7 +7,26 @@ from tests.conftest import DEMO, HDR
 
 
 def test_health_reads_database(client):
-    assert client.get("/api/health").json() == {"status": "ok", "database": "ok"}
+    assert client.get("/api/health").json() == {"status": "ok", "database": "ok", "schema": "ok"}
+
+
+def test_health_reports_not_ready_when_schema_is_behind_or_database_is_down(client, monkeypatch):
+    import app.main as main
+
+    monkeypatch.setattr(main, "_SCHEMA_HEADS", {"a_newer_revision"})
+    r = client.get("/api/health")
+    assert r.status_code == 503
+    assert r.json() == {"status": "unavailable", "database": "ok", "schema": "outdated"}
+    monkeypatch.undo()
+
+    class Down:
+        def connect(self):
+            raise OSError("connection refused")
+
+    monkeypatch.setattr(main, "engine", Down())
+    r = client.get("/api/health")
+    assert r.status_code == 503
+    assert r.json()["database"] == "error"
 
 
 def test_login_rejects_bad_password(client):

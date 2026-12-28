@@ -3,6 +3,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import ratelimit
@@ -141,11 +142,21 @@ def login(data: LoginIn, request: Request, response: Response, db: Session = Dep
     return _issue_session(response, db, user)
 
 
+_EMAIL_TAKEN = "An account with this email already exists."
+
+
 @router.post("/register", response_model=SessionOut, status_code=201)
-def register(data: RegisterIn, response: Response, db: Session = Depends(get_db)) -> SessionOut:
+def register(data: RegisterIn, request: Request, response: Response, db: Session = Depends(get_db)) -> SessionOut:
+    limit = get_settings().register_max_per_ip_per_hour
+    if not ratelimit.hit(db, "register_ip", _client_ip(request), limit, 3600):
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "Too many new accounts were created from this network. Please wait an hour and try again.",
+            headers={"Retry-After": "3600"},
+        )
     exists = db.scalars(select(User).where(func.lower(User.email) == data.email.lower())).first()
     if exists:
-        raise HTTPException(status.HTTP_409_CONFLICT, "An account with this email already exists.")
+        raise HTTPException(status.HTTP_409_CONFLICT, _EMAIL_TAKEN)
     user = User(
         email=data.email.lower(),
         password_hash=hash_password(data.password),
@@ -154,7 +165,12 @@ def register(data: RegisterIn, response: Response, db: Session = Depends(get_db)
         class_level=data.class_level,
     )
     db.add(user)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        # Two sign-ups for the same email at the same moment: the unique index decides, the loser gets a clear 409.
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, _EMAIL_TAKEN) from None
     return _issue_session(response, db, user)
 
 

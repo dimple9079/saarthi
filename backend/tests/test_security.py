@@ -215,3 +215,49 @@ def test_preview_header_keeps_student_data_isolated(monkeypatch):
     assert p["topics_started"] == 0 and p["topics_completed"] == 0
     # Student tokens never reach reviewer-only data.
     assert c.get("/api/review/topics", headers={"X-Saarthi-Session": other}).status_code == 403
+
+
+def test_concurrent_registration_with_same_email_never_returns_500():
+    import threading
+
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    body = {"email": "Race.Student@example.com", "password": "race-password-1", "display_name": "Race", "class_level": 11}
+    codes: list[int] = []
+
+    def go(email: str):
+        r = TestClient(app).post("/api/auth/register", json={**body, "email": email}, headers={"X-Requested-With": "saarthi"})
+        codes.append(r.status_code)
+
+    threads = [threading.Thread(target=go, args=(e,)) for e in ["Race.Student@example.com", "race.student@example.com"] * 3]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert sorted(codes) == [201, 409, 409, 409, 409, 409]
+
+
+def test_registration_is_rate_limited_per_client_address(client, monkeypatch):
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "register_max_per_ip_per_hour", 2)
+    hdr = {"X-Requested-With": "saarthi"}
+    for i in range(2):
+        r = client.post("/api/auth/register", json={"email": f"limit{i}@example.com", "password": "limit-password-1", "display_name": "L", "class_level": 12}, headers=hdr)
+        assert r.status_code == 201, r.text
+    r = client.post("/api/auth/register", json={"email": "limit9@example.com", "password": "limit-password-1", "display_name": "L", "class_level": 12}, headers=hdr)
+    assert r.status_code == 429
+    assert r.headers["Retry-After"] == "3600"
+    assert "wait an hour" in r.json()["detail"]
+
+
+def test_test_suite_refuses_non_test_databases():
+    import pytest
+
+    from tests.conftest import _assert_test_database
+
+    with pytest.raises(RuntimeError, match="must end with '_test'"):
+        _assert_test_database("postgresql+psycopg://saarthi:pw@db.example.com:5432/saarthi")
+    _assert_test_database("postgresql+psycopg://saarthi:pw@localhost:5432/saarthi_test")

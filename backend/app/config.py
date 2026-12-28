@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     frontend_dist: str = "../frontend/dist"
     environment: str = "development"  # development | test | production
     trust_proxy_headers: bool = False
+    # New accounts allowed per client address per hour (limits automated sign-up abuse).
+    register_max_per_ip_per_hour: int = 20
     # Hosted-preview only: some preview proxies drop cookies. When true, sign-in also returns the session token in
     # an X-Session-Token header and the API accepts "Authorization: Bearer". The frontend keeps it in memory only.
     allow_bearer_tokens: bool = False

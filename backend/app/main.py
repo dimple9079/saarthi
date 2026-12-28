@@ -4,7 +4,7 @@ import time
 import uuid
 from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
@@ -18,6 +18,16 @@ if settings.environment == "production":
     _problems = production_problems(settings)
     if _problems:
         raise RuntimeError("Refusing to start in production:\n- " + "\n- ".join(_problems))
+elif settings.environment != "test":
+    from sqlalchemy.engine import make_url
+
+    _host = make_url(settings.database_url).host or "localhost"
+    if _host not in {"localhost", "127.0.0.1", "::1"} or settings.cookie_secure:
+        # Looks deployed but the production safety checks are not running.
+        logging.getLogger("saarthi").warning(
+            "SAARTHI_ENVIRONMENT is %r, so production safety checks are skipped. Set SAARTHI_ENVIRONMENT=production "
+            "for any deployment.", settings.environment
+        )
 
 
 class _JsonFormatter(logging.Formatter):
@@ -100,11 +110,38 @@ async def security_and_logging(request: Request, call_next):
 UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
 
 
+def _expected_schema_heads() -> set[str]:
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+
+    root = Path(__file__).resolve().parent.parent
+    cfg = Config(str(root / "alembic.ini"))
+    cfg.set_main_option("script_location", str(root / "alembic"))
+    return set(ScriptDirectory.from_config(cfg).get_heads())
+
+
+_SCHEMA_HEADS = _expected_schema_heads()
+
+
 @app.get("/api/health")
-def health():
-    with engine.connect() as conn:
-        conn.execute(text("SELECT 1"))
-    return {"status": "ok", "database": "ok"}
+def health(response: Response):
+    """Readiness: 200 only when the database answers and its schema is at the migration head this build expects."""
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+            try:
+                current = {r[0] for r in conn.execute(text("SELECT version_num FROM alembic_version"))}
+            except Exception:
+                current = set()
+    except Exception:
+        log.exception("health check: database unavailable")
+        response.status_code = 503
+        return {"status": "unavailable", "database": "error", "schema": "unknown"}
+    if current != _SCHEMA_HEADS:
+        log.error("health check: database schema %s does not match migration head %s", sorted(current), sorted(_SCHEMA_HEADS))
+        response.status_code = 503
+        return {"status": "unavailable", "database": "ok", "schema": "outdated"}
+    return {"status": "ok", "database": "ok", "schema": "ok"}
 
 
 app.include_router(auth.router)

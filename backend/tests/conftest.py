@@ -18,6 +18,18 @@ DEMO = {"email": "demo.student@saarthi.app", "password": "saarthi-demo-2026"}
 HDR = {"X-Requested-With": "saarthi"}
 
 
+def _assert_test_database(url: str) -> None:
+    # The suite downgrades to an empty schema. Refuse anything that is not clearly a throwaway test database.
+    from sqlalchemy.engine import make_url
+
+    name = make_url(url).database or ""
+    if not name.endswith("_test"):
+        raise RuntimeError(f"Refusing to run tests against database {name!r}: its name must end with '_test'.")
+
+
+_assert_test_database(os.environ["SAARTHI_DATABASE_URL"])
+
+
 @pytest.fixture(scope="session", autouse=True)
 def database():
     cfg = Config(os.path.join(os.path.dirname(__file__), "..", "alembic.ini"))

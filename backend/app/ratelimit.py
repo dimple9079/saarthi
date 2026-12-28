@@ -8,7 +8,10 @@ from app.models import RateLimitEvent
 
 
 def _lock(db: Session, bucket: str, key: str) -> None:
-    # Serialise concurrent requests for the same bucket/key within this transaction.
+    # Serialise concurrent requests for the same bucket/key within this transaction (PostgreSQL in deployment;
+    # the isolated SQLite unit tests run single-threaded and need no lock).
+    if db.get_bind().dialect.name != "postgresql":
+        return
     db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": f"{bucket}:{key}"})
 
 
