@@ -94,9 +94,8 @@ export function parseCommand(raw: string): Intent {
   const t = normalise(raw)
   if (!t) return { type: 'unknown', text: raw }
 
-  const optionMatch = t.match(/(?:option|choose|select)\s*([a-d])(?:\s|$)/u)
-    ?? t.match(/([a-d])\s*(?:option|select|chuno|select karo)\b/u)
-  if (optionMatch) return { type: 'select_option', option: optionMatch[1].toUpperCase() }
+  const option = optionFrom(t)
+  if (option) return { type: 'select_option', option }
 
   if (has(t, ['confirm answer', 'use answer', 'उत्तर स्वीकार', 'उत्तर पक्का', 'जवाब पक्का', 'जवाब स्वीकार', 'उत्तर निश्चित', 'जवाब निश्चित'])) return { type: 'confirm_answer' }
   if (has(t, ['cancel answer', 'discard answer', 'उत्तर रद्द', 'जवाब रद्द', 'जवाब हटाओ', 'उत्तर हटाओ', 'उत्तर रद्द करा'])) return { type: 'cancel_answer' }
@@ -132,9 +131,15 @@ export function parseCommand(raw: string): Intent {
   if (has(t, ['read page', 'read this page', 'page overview', 'page padho', 'पेज पढ़ो', 'पान वाचा']) || t === 'padho' || t === 'पढ़ो') return { type: 'read_page' }
   if (has(t, ['stop', 'stop speaking', 'quiet', 'chup', 'bas', 'band karo', 'बंद करो', 'चुप', 'बस'])) return { type: 'stop_speaking' }
   if (has(t, ['pause', 'ruko', 'roko', 'रुको', 'रोको'])) return { type: 'pause_speaking' }
-  if (has(t, ['resume lesson', 'continue lesson', 'lesson resume', 'पाठ फिर से शुरू', 'पाठ जारी रखो'])) return { type: 'resume_lesson' }
+  if (has(t, [
+    'resume lesson', 'continue lesson', 'lesson resume', 'lesson continue', 'lesson jari rakho', 'lesson jaari rakho',
+    'paath jari rakho', 'paath jaari rakho', 'lesson wahi se', 'पाठ फिर से शुरू', 'पाठ जारी रखो', 'पाठ आगे सुनाओ', 'धडा पुढे सुरू करा',
+  ])) return { type: 'resume_lesson' }
   if (has(t, ['resume', 'continue', 'jari rakho', 'jaari rakho', 'जारी रखो'])) return { type: 'resume_speaking' }
-  if (has(t, ['start teaching', 'read lesson', 'start lesson', 'lesson padhao', 'पाठ पढ़ो'])) return { type: 'start_lesson' }
+  if (has(t, [
+    'start teaching', 'read lesson', 'start lesson', 'start the lesson', 'lesson padhao', 'lesson shuru', 'lesson start', 'lesson sunao',
+    'paath shuru', 'paath padhao', 'paath sunao', 'padhana shuru', 'पाठ पढ़ो', 'पाठ शुरू', 'पाठ सुनाओ', 'पाठ पढ़ाओ', 'धडा सुरू करा',
+  ])) return { type: 'start_lesson' }
   if (has(t, ['next section', 'agla section', 'अगला अनुभाग'])) return { type: 'next_section' }
   if (has(t, ['previous section', 'pichla section', 'पिछला अनुभाग'])) return { type: 'previous_section' }
 
@@ -200,6 +205,40 @@ export function parseCommand(raw: string): Intent {
   const query = stripWords(t, [...FILLER, ...OPEN])
   if (query && (has(t, OPEN) || has(t, TOPIC))) return { type: 'open_topic', query }
   return { type: 'unknown', text: raw }
+}
+
+const LETTER: Record<string, string> = {
+  a: 'A', b: 'B', c: 'C', d: 'D', ए: 'A', बी: 'B', सी: 'C', डी: 'D', bee: 'B', dee: 'D',
+}
+const ORDINAL: Record<string, string> = {
+  first: 'A', second: 'B', third: 'C', fourth: 'D', pehla: 'A', pahla: 'A', doosra: 'B', dusra: 'B', teesra: 'C', tisra: 'C',
+  chautha: 'D', chotha: 'D', पहला: 'A', दूसरा: 'B', तीसरा: 'C', चौथा: 'D', पहिला: 'A', दुसरा: 'B', तिसरा: 'C',
+}
+/** Numbers count as options only right after the word "option" ("option 2", "option number two", "vikalp do"). */
+const OPTION_NUMBER: Record<string, string> = {
+  '1': 'A', '2': 'B', '3': 'C', '4': 'D', one: 'A', two: 'B', three: 'C', four: 'D', ek: 'A', do: 'B', teen: 'C', char: 'D', chaar: 'D',
+  '१': 'A', '२': 'B', '३': 'C', '४': 'D', एक: 'A', दो: 'B', तीन: 'C', चार: 'D',
+}
+const OPTION_WORD = '(?:option|opshan|vikalp|विकल्प|ऑप्शन|पर्याय)'
+
+/**
+ * The option letter in "option B", "B option", "choose c", "vikalp बी", "second option", or a transcript that is only a
+ * letter ("B"). Letters must be whole words, so "second option" is never read as "d option".
+ */
+function optionFrom(t: string): string | null {
+  const letters = Object.keys(LETTER).join('|')
+  const ordinals = Object.keys(ORDINAL).join('|')
+  // "choose a" only at the end, so "choose a topic" is not read as option A.
+  const before = t.match(new RegExp(`(?:^|\\s)${OPTION_WORD}\\s+(${letters})(?=\\s|$)`, 'u'))
+    ?? t.match(new RegExp(`(?:^|\\s)(?:choose|select|chuno)\\s+(?:option\\s+)?(${letters})$`, 'u'))
+  const after = t.match(new RegExp(`(?:^|\\s)(${letters})\\s+(?:${OPTION_WORD}|select|chuno|choose)(?=\\s|$)`, 'u'))
+  const letter = before?.[1] ?? after?.[1] ?? (LETTER[t] && t.length <= 3 ? t : null)
+  if (letter) return LETTER[letter]
+  const ord = t.match(new RegExp(`(?:^|\\s)(${ordinals})\\s+${OPTION_WORD}(?=\\s|$)`, 'u'))
+    ?? t.match(new RegExp(`(?:^|\\s)${OPTION_WORD}\\s+(?:number\\s+)?(${ordinals})(?=\\s|$)`, 'u'))
+  if (ord) return ORDINAL[ord[1]]
+  const num = t.match(new RegExp(`(?:^|\\s)${OPTION_WORD}\\s+(?:number\\s+|नंबर\\s+)?(${Object.keys(OPTION_NUMBER).join('|')})(?=\\s|$)`, 'u'))
+  return num ? OPTION_NUMBER[num[1]] : null
 }
 
 function classFrom(t: string): 11 | 12 | null {

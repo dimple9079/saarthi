@@ -58,6 +58,17 @@ const cases: [string, ReturnType<typeof parseCommand>['type'], Record<string, un
   ['yes please open physics now', 'open_subject'],
   ['option B', 'select_option', { option: 'B' }],
   ['select c', 'select_option', { option: 'C' }],
+  // Regression: "second option" was read as "d option" (the last letter of "second").
+  ['second option', 'select_option', { option: 'B' }], ['first option', 'select_option', { option: 'A' }],
+  ['third option', 'select_option', { option: 'C' }], ['option number four', 'select_option', { option: 'D' }], ['option 2', 'select_option', { option: 'B' }], ['vikalp do', 'select_option', { option: 'B' }], ['option 5', 'unknown'],
+  ['option fourth', 'select_option', { option: 'D' }], ['doosra option', 'select_option', { option: 'B' }],
+  ['दूसरा विकल्प', 'select_option', { option: 'B' }], ['विकल्प बी', 'select_option', { option: 'B' }],
+  ['vikalp c', 'select_option', { option: 'C' }], ['B', 'select_option', { option: 'B' }], ['d', 'select_option', { option: 'D' }],
+  ['option B chuno', 'select_option', { option: 'B' }], ['c option', 'select_option', { option: 'C' }],
+  ['send it', 'send_question'], ['and option', 'unknown'],
+  // Regression: "lesson shuru karo" opened a topic called "shuru"; "lesson jari rakho" only resumed speech.
+  ['lesson shuru karo', 'start_lesson'], ['पाठ शुरू करो', 'start_lesson'], ['lesson sunao', 'start_lesson'],
+  ['lesson jari rakho', 'resume_lesson'], ['lesson continue karo', 'resume_lesson'], ['पाठ जारी रखो', 'resume_lesson'],
   ['my answer is 25', 'dictate_answer', { answer: '25' }],
   ['my answer is five', 'dictate_answer', { answer: 'five' }],
   ['मेरा जवाब है पाँच', 'dictate_answer', { answer: 'पाँच' }],
@@ -115,6 +126,11 @@ const cases: [string, ReturnType<typeof parseCommand>['type'], Record<string, un
 ]
 
 describe('parseCommand', () => {
+  it('does not treat the article "a" in a sentence as option A', () => {
+    expect(parseCommand('choose a topic').type).not.toBe('select_option')
+    expect(parseCommand('select a chapter please').type).not.toBe('select_option')
+  })
+
   it.each(cases)('%s → %s', (text, type, extra) => {
     const r = parseCommand(text)
     expect(r.type).toBe(type)
