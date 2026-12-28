@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { speechRecognitionAvailable, useVoice } from '../lib/voice/VoiceProvider'
 import type { VoiceState } from '../lib/voice/session'
 import { Mic } from './Icons'
@@ -19,8 +19,13 @@ const VOICE_STATUS_LABEL: Partial<Record<VoiceState, string>> = {
 
 /** Typed or spoken commands. Both go through the same rule-based parser; no AI model is used. */
 export default function CommandBar() {
-  const { run, listening, voiceState, startListening, stopListening } = useVoice()
+  const { run, listening, voiceState, voiceError, startListening, stopListening } = useVoice()
   const [text, setText] = useState('')
+  const inputRef = useRef<HTMLInputElement>(null)
+  // When the microphone cannot be used, move focus to the typed command box: the accessible fallback.
+  useEffect(() => {
+    if (voiceState === 'permission_denied' || voiceState === 'mic_unavailable' || voiceState === 'unsupported') inputRef.current?.focus()
+  }, [voiceState, voiceError])
   const recognitionSupported = speechRecognitionAvailable()
   const statusLabel = VOICE_STATUS_LABEL[voiceState]
 
@@ -41,7 +46,7 @@ export default function CommandBar() {
     <form onSubmit={submit} role="search" aria-label="Commands"
       className="atlas-command !rounded-[1.75rem] flex flex-wrap items-center gap-2 px-3 py-2 sm:px-4">
       <label htmlFor="command-input" className="eyebrow shrink-0 pl-1">Command</label>
-      <input id="command-input" value={text} onChange={(e) => setText(e.target.value)} autoComplete="off"
+      <input ref={inputRef} id="command-input" value={text} onChange={(e) => setText(e.target.value)} autoComplete="off"
         aria-describedby="command-hint" placeholder="open physics · next question · help"
         className="field !min-h-[2.6rem] !rounded-full flex-1 min-w-[12rem]" />
       <span id="command-hint" className="sr-only">Type a command such as open physics, start practice, next question, or help. Hindi and Hinglish also work. Submitting an assessment asks you to confirm with yes.</span>
@@ -52,6 +57,9 @@ export default function CommandBar() {
           <Mic />
           {listening ? 'Stop listening' : 'Speak a command'}
         </button>
+      )}
+      {voiceError && !listening && (
+        <p role="alert" className="notice notice-bad w-full text-sm !py-2">{voiceError}</p>
       )}
       {statusLabel && (
         <span role="status" aria-live="polite" className="text-xs font-medium text-muted px-2 w-full sm:w-auto">

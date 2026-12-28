@@ -2,7 +2,7 @@ import { act, cleanup, render } from '@testing-library/react'
 import { useEffect } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
-import { VoiceProvider, speak, usePageCommands, useVoice } from './VoiceProvider'
+import { VoiceProvider, pickSubjectClass, speak, usePageCommands, useVoice } from './VoiceProvider'
 
 vi.mock('../auth', () => ({
   useAuth: () => ({
@@ -392,5 +392,23 @@ describe('VoiceProvider recognition lifecycle', () => {
     } finally {
       Object.defineProperty(globalThis, 'SpeechSynthesisUtterance', { configurable: true, value: prevUtterance })
     }
+  })
+})
+
+describe('pickSubjectClass', () => {
+  const topics = [
+    { subject_slug: 'physics', class_level: 11 },
+    { subject_slug: 'biology', class_level: 12 },
+    { subject_slug: 'chemistry', class_level: 12 },
+  ]
+  it('opens the class with approved topics when the student class has none', () => {
+    expect(pickSubjectClass('physics', 12, topics)).toBe(11)
+    expect(pickSubjectClass('biology', 11, topics)).toBe(12)
+  })
+  it("keeps the student's own class when it has approved topics or nothing is known", () => {
+    expect(pickSubjectClass('chemistry', 12, topics)).toBe(12)
+    expect(pickSubjectClass('english', 12, topics)).toBe(12)
+    expect(pickSubjectClass('physics', 12, null)).toBe(12)
+    expect(pickSubjectClass('physics', null, null)).toBe(11)
   })
 })

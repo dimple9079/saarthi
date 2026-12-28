@@ -55,6 +55,9 @@ test('typed commands drive the full journey in English, Hinglish and Hindi', asy
   await command(page, 'practice shuru karo')
   await expect(page.getByRole('heading', { level: 1, name: 'Practice: Equations of motion' })).toBeVisible()
 
+  // The first "next question" on a fresh page reads question 1; the next one moves to question 2.
+  await command(page, 'agla sawal')
+  await expect(page.locator('#practice-item-0')).toBeFocused()
   await command(page, 'agla sawal')
   await expect(page.locator('#practice-item-1')).toBeFocused()
   await command(page, 'पिछला प्रश्न')
@@ -67,6 +70,8 @@ test('typed commands drive the full journey in English, Hinglish and Hindi', asy
 
   await command(page, 'test shuru karo')
   await expect(page.getByRole('heading', { level: 1, name: 'Assessment: Equations of motion' })).toBeVisible()
+  await command(page, 'next question')
+  await expect(page.locator('#assess-item-0')).toBeFocused()
   await command(page, 'next question')
   await expect(page.locator('#assess-item-1')).toBeFocused()
   // Submission is consequential: a command asks for confirmation; "nahi" cancels, "haan" confirms.
@@ -151,15 +156,28 @@ test('microphone permission denied and no-speech errors give clear spoken-langua
     w.SpeechRecognition = FakeRec
   })
   await newStudent(page)
-  const speak = page.getByRole('button', { name: 'Speak a command' })
+  // The same toggle button is named "Speak a command" or "Stop listening" depending on state.
+  const speak = page.getByRole('search', { name: 'Commands' }).locator('button[aria-keyshortcuts="Alt+Shift+V"]')
   await page.evaluate(() => { (window as unknown as Record<string, unknown>).__nextError = 'not-allowed' })
   await speak.click()
-  await expect(page.getByRole('alert').filter({ hasText: 'Microphone permission is blocked' })).toBeAttached()
+  // The message is visible text (not only speech) and focus moves to the typed command box fallback.
+  await expect(page.getByRole('alert').filter({ hasText: 'Microphone permission is blocked' })).toBeVisible()
   await expect(speak).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.getByRole('search', { name: 'Commands' }).getByLabel('Command')).toBeFocused()
+  // The typed fallback keeps working after a denied microphone.
+  await page.getByRole('search', { name: 'Commands' }).getByLabel('Command').fill('open biology')
+  await page.getByRole('search', { name: 'Commands' }).getByLabel('Command').press('Enter')
+  await expect(page.getByRole('heading', { level: 1, name: 'Class XII Biology' })).toBeVisible()
+  // "no-speech" is ordinary silence: the session keeps listening instead of failing.
   await page.evaluate(() => { (window as unknown as Record<string, unknown>).__nextError = 'no-speech' })
   await speak.click()
-  await expect(page.getByRole('alert').filter({ hasText: 'I could not hear a command' })).toBeAttached()
+  await expect(speak).toHaveAttribute('aria-pressed', 'true')
+  await page.waitForTimeout(1500)
+  await expect(speak).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('alert').filter({ hasText: 'Microphone permission is blocked' })).toHaveCount(0)
+  await speak.click()
+  await expect(speak).toHaveAttribute('aria-pressed', 'false')
   await page.evaluate(() => { (window as unknown as Record<string, unknown>).__nextError = 'audio-capture' })
   await speak.click()
-  await expect(page.getByRole('alert').filter({ hasText: 'No microphone was found' })).toBeAttached()
+  await expect(page.getByRole('alert').filter({ hasText: 'No microphone was found' })).toBeVisible()
 })

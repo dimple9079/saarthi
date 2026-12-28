@@ -8,6 +8,7 @@ import type { AskResult, PracticeSet, User } from '../lib/types'
 import { Breadcrumbs } from '../components/Status'
 import { speak, usePageCommands, useVoice } from '../lib/voice/VoiceProvider'
 import { say, type VoiceLang } from '../lib/voice/messages'
+import { spokenTeacherResult } from '../lib/teacherSpeech'
 
 const LANGS = [
   { v: 'en', label: 'English' },
@@ -49,7 +50,7 @@ export default function AskTeacherPage() {
     }, 0)
   }, [voiceExplainLanguage, voiceExplainRequest])
   usePageCommands({
-    repeat: () => (!result ? 'There is no answer yet.' : result.outcome === 'answered' ? result.answer ?? '' : `${result.message} ${result.lesson_passages.map((p) => p.text).join(' ')}`),
+    repeat: () => (!result ? 'There is no answer yet.' : spokenTeacherResult(result)),
     dictate_question: (spoken) => {
       if (!spoken?.trim()) return 'I did not hear a question. Please try again.'
       answerByVoice.current = true
@@ -71,9 +72,7 @@ export default function AskTeacherPage() {
     if (!result) return
     const fromVoice = answerByVoice.current
     answerByVoice.current = false
-    const response = (result.outcome === 'answered'
-      ? result.answer ?? result.message
-      : `${result.message} ${result.lesson_passages.map((p) => p.text).join(' ')}`).trim()
+    const response = spokenTeacherResult(result)
     if (!response) {
       announce(result.message || 'The AI Teacher returned an empty response.', 'assertive')
       return

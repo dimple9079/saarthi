@@ -84,8 +84,7 @@ export default function RegisterPage() {
       <p className="mb-6 text-lg text-muted">
         Registration creates a student account. Passwords are never accepted or entered through voice commands.
       </p>
-      <VoiceAccessPanel registration />
-      <div className="login-atlas mt-5 p-5 sm:p-7">
+      <div className="login-atlas p-5 sm:p-7">
         {error && (
           <div ref={errorRef} tabIndex={-1} role="alert" id="register-error" className="notice notice-bad mb-4 pop-in">
             <strong>Account not created: </strong>{error}
@@ -129,6 +128,7 @@ export default function RegisterPage() {
           </button>
         </form>
       </div>
+      <div className="mt-5"><VoiceAccessPanel registration /></div>
       <p className="mt-5">Already have an account? <Link to="/login">Sign in</Link>.</p>
     </div>
   )

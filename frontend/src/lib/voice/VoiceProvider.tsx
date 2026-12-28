@@ -24,6 +24,8 @@ interface VoiceCtx {
   register: (h: Handlers) => () => void
   listening: boolean
   voiceState: VoiceState
+  /** Last microphone/recognition problem, shown as visible text so it never depends on speech output alone. */
+  voiceError: string | null
   startListening: () => void
   stopListening: () => void
   toggleSession: () => void
@@ -35,6 +37,7 @@ const Ctx = createContext<VoiceCtx>({
   register: () => () => {},
   listening: false,
   voiceState: 'idle',
+  voiceError: null,
   startListening: () => {},
   stopListening: () => {},
   toggleSession: () => {},
@@ -192,6 +195,18 @@ const ACTION_LABEL: Record<PageAction, string> = {
 type RecognitionCtor = new () => Recognition
 type SpeechWindow = Window & { SpeechRecognition?: RecognitionCtor; webkitSpeechRecognition?: RecognitionCtor }
 
+/**
+ * Class to open for "open <subject>" when no class was spoken: the student's own class if it has approved
+ * topics for the subject, otherwise the only class that does, otherwise the student's class.
+ */
+export function pickSubjectClass(subject: string, userClass: number | null | undefined, topics: { subject_slug: string; class_level: number }[] | null): 11 | 12 {
+  const own: 11 | 12 = userClass === 12 ? 12 : 11
+  if (!topics) return own
+  const classes = new Set(topics.filter((t) => t.subject_slug === subject).map((t) => t.class_level))
+  if (classes.has(own) || classes.size === 0) return own
+  return classes.has(11) ? 11 : 12
+}
+
 export function speechRecognitionAvailable() {
   if (typeof window === 'undefined') return false
   const w = window as SpeechWindow
@@ -226,6 +241,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const runRef = useRef<(text: string, viaSpeech?: boolean) => Promise<string>>(async () => '')
   const [listening, setListening] = useState(false)
   const [voiceState, setVoiceState] = useState<VoiceState>('idle')
+  const [voiceError, setVoiceError] = useState<string | null>(null)
 
   useEffect(() => { headingIdxRef.current = -1 }, [location.pathname])
 
@@ -262,11 +278,13 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
 
   const startListening = useCallback(() => {
     if (sessionRef.current?.active) return
+    setVoiceError(null)
     const w = window as SpeechWindow
     const RecognitionCtor = w.SpeechRecognition ?? w.webkitSpeechRecognition
     if (!RecognitionCtor) {
       const m = say('no_mic', responseLangRef.current)
       setVoiceState('unsupported')
+      setVoiceError(m)
       announce(m, 'assertive')
       speak(m, responseLangRef.current)
       return
@@ -313,6 +331,9 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
         setListening(false)
         if (reason === 'user') return
         const msg = say(STOP_KEY[reason], responseLangRef.current)
+        // Always leave a visible, screen-reader and Braille readable message; speech alone is not enough
+        // (muted audio, deaf-blind users, or a browser whose speech synthesis silently fails).
+        if (reason !== 'silence') setVoiceError(msg)
         if (!speak(msg, responseLangRef.current)) announce(msg, 'assertive')
       },
     })
@@ -526,7 +547,14 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
         break
       }
       case 'open_subject': {
-        const cls = intent.classLevel ?? (user?.class_level === 12 ? 12 : 11)
+        let cls = intent.classLevel
+        if (!cls) {
+          // Without an explicit class, open the class that actually has approved lessons for this subject.
+          if (!topics.current) {
+            try { topics.current = await api.get<AvailableTopic[]>('/api/available-topics') } catch { /* fall back to the student's class */ }
+          }
+          cls = pickSubjectClass(intent.subject, user?.class_level, topics.current)
+        }
         go(`/class/${cls}/${intent.subject}`, `Class ${cls === 11 ? 'XI' : 'XII'} ${intent.subject}`)
         break
       }
@@ -644,5 +672,5 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     previousUser.current = user
   }, [stopListening, user])
 
-  return <Ctx.Provider value={{ run, register, listening, voiceState, startListening, stopListening, toggleSession, tell }}>{children}</Ctx.Provider>
+  return <Ctx.Provider value={{ run, register, listening, voiceState, voiceError, startListening, stopListening, toggleSession, tell }}>{children}</Ctx.Provider>
 }

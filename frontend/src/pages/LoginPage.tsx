@@ -84,7 +84,6 @@ export default function LoginPage() {
       </div>
 
       <div className="relative space-y-5">
-        <VoiceAccessPanel />
         <div className="login-atlas p-6 sm:p-7">
           {error && (
             <div ref={errorRef} tabIndex={-1} role="alert" id="login-error" className="notice notice-bad mb-4 pop-in">
@@ -134,6 +133,7 @@ export default function LoginPage() {
             </button>
           </form>
         </div>
+        <VoiceAccessPanel />
         {import.meta.env.DEV && (
           <section aria-labelledby="demo-heading" className="ticket !shadow-none !grid-cols-[1fr_auto] rotate-[-1deg]">
             <div className="ticket-body">
