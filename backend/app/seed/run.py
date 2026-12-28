@@ -62,6 +62,16 @@ def upsert_content(db: Session, topic: Topic, language: str, body: dict, sources
         reviewed_at=datetime.now(UTC) if approved else None,
     )
     if existing:
+        if existing.status == ContentStatus.approved:
+            # Approved content is immutable. Authors must increment CONTENT_VERSION to publish edits.
+            immutable_fields = ("body", "sources", "authored_by", "review_notes")
+            changed = [name for name in immutable_fields if getattr(existing, name) != fields[name]]
+            if changed or status != ContentStatus.approved:
+                raise ValueError(
+                    f"Approved lesson {topic.id}/{language}/v{CONTENT_VERSION} is immutable; "
+                    "increment CONTENT_VERSION to create a new reviewable version."
+                )
+            return
         for k, v in fields.items():
             setattr(existing, k, v)
     else:
@@ -99,6 +109,18 @@ def upsert_questions(db: Session, topic: Topic, by_kind: dict, source_module: st
             row.unit = q.get("unit")
             row.explanation = q["explanation"]
             row.source_note = "Original SAARTHI question aligned to the approved lesson for this topic."
+            if row.status == ContentStatus.approved and row.id is not None:
+                # Never silently rewrite an approved question in place.
+                fields = (
+                    "order", "qtype", "prompt", "options", "accepted_answers",
+                    "correct_option", "numeric_answer", "tolerance", "unit", "explanation", "source_note",
+                )
+                changed = [name for name in fields if getattr(row, name) != locals()[name]]
+                if changed:
+                    raise ValueError(
+                        f"Approved question {topic.id}/{kind}/{q['slug']}/v{CONTENT_VERSION} is immutable; "
+                        "increment CONTENT_VERSION to create a new reviewed version."
+                    )
             row.status = ContentStatus.approved
             db.add(row)
             n += 1
