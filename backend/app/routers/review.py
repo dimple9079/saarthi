@@ -120,6 +120,8 @@ def create_record(data: ReviewIn, db: Session = Depends(get_db), user: User = De
         q = db.get(Question, data.question_id)
         if q is None or q.topic_id != data.topic_id or q.status != ContentStatus.approved:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Question does not belong to this topic's approved content.")
+        if not any(current.id == q.id for current in approved_questions(db, data.topic_id, q.kind)):
+            raise HTTPException(status.HTTP_409_CONFLICT, "This question version is no longer current for review.")
         question_version = q.version
     else:
         lesson = approved_content(db, data.topic_id, data.content_language)
