@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { PageHeading, useAnnounce } from '../lib/a11y'
 import { api, ApiError } from '../lib/api'
 import { useApi } from '../lib/useApi'
@@ -9,6 +9,9 @@ import { ErrorMessage, Loading } from '../components/Status'
 interface TopicSummary {
   topic_id: number
   title: string
+  content_language: 'en' | 'hi' | 'mr'
+  content_version: number
+  lesson_status: 'draft' | 'review' | 'approved'
   questions: number
   build_team_reviews: number
   independent_reviews: number
@@ -17,6 +20,10 @@ interface TopicSummary {
 interface Rec {
   id: number
   question_id: number | null
+  content_id: number | null
+  content_language: string | null
+  content_version: number | null
+  question_version: number | null
   reviewer_name: string
   reviewer_type: 'build_team' | 'independent_teacher'
   verdict: 'approved' | 'changes_requested' | 'rejected'
@@ -28,6 +35,9 @@ interface RQ {
   id: number
   kind: string
   order: number
+  language: string
+  version: number
+  status: string
   prompt: string
   qtype: string
   options: { id: string; text: string }[] | null
@@ -70,9 +80,8 @@ export function ReviewListPage() {
     <>
       <PageHeading title="Content review" eyebrow="Reviewer workspace">Content review</PageHeading>
       <p className="mb-4">
-        Record academic reviews of the approved topics and their questions. Build team checks and independent teacher
-        reviews are kept separate. A topic counts as independently approved only when the latest independent teacher
-        review of its lesson is an approval.
+        Review the latest authored lesson version and question versions. Build-team checks cannot publish new versions;
+        only an operator-verified independent subject-teacher account can approve a version for students.
       </p>
       {loading && <Loading what="topics" />}
       {error && <ErrorMessage error={error} />}
@@ -82,6 +91,9 @@ export function ReviewListPage() {
           <thead>
             <tr>
               <th scope="col" className="text-left p-3 bg-[var(--bg-2)]">Topic</th>
+              <th scope="col" className="text-left p-3 bg-[var(--bg-2)]">Language</th>
+              <th scope="col" className="text-left p-3 bg-[var(--bg-2)]">Lesson version</th>
+              <th scope="col" className="text-left p-3 bg-[var(--bg-2)]">Lesson status</th>
               <th scope="col" className="text-left p-3 bg-[var(--bg-2)]">Questions</th>
               <th scope="col" className="text-left p-3 bg-[var(--bg-2)]">Build team reviews</th>
               <th scope="col" className="text-left p-3 bg-[var(--bg-2)]">Independent reviews</th>
@@ -90,8 +102,11 @@ export function ReviewListPage() {
           </thead>
           <tbody>
             {data.map((t) => (
-              <tr key={t.topic_id}>
-                <th scope="row" className="text-left p-3 border-t border-[var(--line-soft)]"><Link to={`/review/${t.topic_id}`}>{t.title}</Link></th>
+              <tr key={`${t.topic_id}:${t.content_language}`}>
+                <th scope="row" className="text-left p-3 border-t border-[var(--line-soft)]"><Link to={`/review/${t.topic_id}?language=${t.content_language}`}>{t.title}</Link></th>
+                <td className="p-3 border-t border-[var(--line-soft)]">{t.content_language.toUpperCase()}</td>
+                <td className="p-3 border-t border-[var(--line-soft)]">v{t.content_version}</td>
+                <td className="p-3 border-t border-[var(--line-soft)]">{t.lesson_status}</td>
                 <td className="p-3 border-t border-[var(--line-soft)]">{t.questions}</td>
                 <td className="p-3 border-t border-[var(--line-soft)]">{t.build_team_reviews}</td>
                 <td className="p-3 border-t border-[var(--line-soft)]">{t.independent_reviews}</td>
@@ -107,11 +122,13 @@ export function ReviewListPage() {
 
 export function ReviewTopicPage() {
   const { topicId } = useParams()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const language = (searchParams.get('language') ?? 'en') as 'en' | 'hi' | 'mr'
   const { user } = useAuth()
   const announce = useAnnounce()
   const isReviewer = user?.role === 'reviewer'
   const topics = useApi<TopicSummary[]>(isReviewer ? '/api/review/topics' : null)
-  const questions = useApi<RQ[]>(isReviewer ? `/api/review/topics/${topicId}/questions` : null)
+  const questions = useApi<RQ[]>(isReviewer ? `/api/review/topics/${topicId}/questions?language=${language}` : null)
   const [records, setRecords] = useState<Rec[]>([])
   const [target, setTarget] = useState('lesson')
   const [verdict, setVerdict] = useState<keyof typeof VERDICT>('approved')
@@ -124,6 +141,7 @@ export function ReviewTopicPage() {
   useEffect(() => {
     if (isReviewer) api.get<Rec[]>(`/api/review/topics/${topicId}/records`).then(setRecords).catch(() => setRecords([]))
   }, [topicId, isReviewer])
+  useEffect(() => { setTarget('lesson') }, [language])
 
   if (!isReviewer) return <NotReviewer />
   const title = topics.data?.find((t) => String(t.topic_id) === topicId)?.title ?? 'Topic'
@@ -148,6 +166,7 @@ export function ReviewTopicPage() {
       const rec = await api.post<Rec>('/api/review/records', {
         topic_id: Number(topicId),
         question_id: target === 'lesson' ? null : Number(target),
+        content_language: language,
         verdict,
         checks,
         notes,
@@ -202,6 +221,14 @@ export function ReviewTopicPage() {
         <h2 id="form-h" className="h2">Record a review</h2>
         <form onSubmit={submit} className="card atlas-review-form p-5 sm:p-7 space-y-5 max-w-3xl" noValidate>
           <div>
+            <label htmlFor="rv-language" className="label">Content language</label>
+            <select id="rv-language" value={language} onChange={(e) => setSearchParams({ language: e.target.value })} className="field">
+              <option value="en">English</option>
+              <option value="hi">Hindi</option>
+              <option value="mr">Marathi</option>
+            </select>
+          </div>
+          <div>
             <label htmlFor="rv-target" className="label">What are you reviewing?</label>
             <select id="rv-target" value={target} onChange={(e) => setTarget(e.target.value)} className="field">
               <option value="lesson">Lesson</option>
@@ -242,7 +269,7 @@ export function ReviewTopicPage() {
           <ul className="space-y-2">
             {records.map((r) => (
               <li key={r.id} className="card-soft p-4">
-                {qLabel(r.question_id)}: {VERDICT[r.verdict]} by {r.reviewer_name} ({TYPE[r.reviewer_type]}), {new Date(r.created_at).toLocaleDateString('en-IN')}.
+                {qLabel(r.question_id)}: {VERDICT[r.verdict]} by {r.reviewer_name} ({TYPE[r.reviewer_type]}), {r.question_id === null ? `${r.content_language ?? 'unknown'} lesson v${r.content_version ?? '?'}` : `question v${r.question_version ?? '?'}`}, {new Date(r.created_at).toLocaleDateString('en-IN')}.
                 {r.checks.length > 0 && <> Checks: {r.checks.map((c) => CHECKS.find(([k]) => k === c)?.[1] ?? c).join(', ')}.</>}
                 {r.notes && <> Notes: {r.notes}</>}
               </li>
