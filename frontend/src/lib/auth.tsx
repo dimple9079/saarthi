@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
 import { api, ApiError, clearMemoryToken } from './api'
 import type { User } from './types'
+import { clearAllDraftBackups } from './assessmentDraftBackup'
 
 interface AuthState {
   user: User | null
@@ -51,6 +52,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       ch.onmessage = (event: MessageEvent<{ type?: string }>) => {
         if (event.data?.type === 'logout') {
           clearMemoryToken()
+          clearAllDraftBackups()
           setSignedOut(true)
           setUser(null)
         } else if (event.data?.type === 'login') {
@@ -93,6 +95,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(async () => {
     await api.post('/api/auth/logout')
     clearMemoryToken()
+    clearAllDraftBackups()
     setSignedOut(true)
     setUser(null)
     broadcastAuth('logout')
@@ -101,6 +104,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logoutAll = useCallback(async () => {
     await api.post('/api/auth/logout-all')
     clearMemoryToken()
+    clearAllDraftBackups()
     setSignedOut(true)
     setUser(null)
     broadcastAuth('logout')

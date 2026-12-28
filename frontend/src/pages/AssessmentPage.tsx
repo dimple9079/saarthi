@@ -18,6 +18,7 @@ import {
   getAssessmentSubmissionKey,
   storeNewAssessmentSubmissionKey,
 } from '../lib/assessmentSubmission'
+import { clearDraftBackup, mergeRestoredDraft, readDraftBackup, writeDraftBackup } from '../lib/assessmentDraftBackup'
 
 const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
 
@@ -37,6 +38,9 @@ export default function AssessmentPage() {
   type DraftState = 'loading' | 'ready' | 'saving' | 'error' | 'conflict'
   const [draftStateEntry, setDraftStateEntry] = useState<{ key: string; state: DraftState }>({ key: '', state: 'loading' })
   const [draftError, setDraftError] = useState<string | null>(null)
+  // Persistent "not saved yet" notice while background saves keep failing; announced once, not on every retry.
+  const [unsavedNotice, setUnsavedNotice] = useState<string | null>(null)
+  const unsavedNoticeRef = useRef<string | null>(null)
   const [draftErrorKind, setDraftErrorKind] = useState<'restore' | 'save'>('restore')
   const [draftVersion, setDraftVersion] = useState<number | null>(null)
   const [submissionKey, setSubmissionKey] = useState<string | null>(null)
@@ -126,7 +130,7 @@ export default function AssessmentPage() {
         if (draftState === 'saving') {
           return 'Saving your assessment answers. Please try submitting again in a moment.'
         }
-        if (draftState !== 'ready') {
+        if (draftState !== 'ready' && !(draftState === 'error' && draftErrorKind === 'save')) {
           return draftError ?? 'Your saved answers are not ready yet. Restore or save the draft before submitting.'
         }
         // Single authoritative owner: submit() announces and speaks the exact outcome once.
@@ -146,11 +150,17 @@ export default function AssessmentPage() {
       .then((draft) => {
         if (!active) return
         const restored = Object.fromEntries(Object.entries(draft.answers).map(([k, v]) => [Number(k), v]))
-        setAnswers(restored)
+        // Unsaved answers kept on this device (e.g. typed while offline) are restored on top of the same version.
+        const merged = mergeRestoredDraft({ answers: restored, version: draft.version }, readDraftBackup(userId, Number(topicId)))
+        setAnswers(merged.answers)
         savedAnswersRef.current = JSON.stringify(restored)
         setDraftVersion(draft.version)
         setSubmissionKey(getAssessmentSubmissionKey(userId, Number(topicId)))
+        setDraftError(null)
         setDraftState('ready')
+        const count = Object.values(draft.answers).filter((v) => v?.trim()).length
+        if (merged.restoredUnsaved) announce('Restored answers from this device that had not been saved yet. Saving them now.')
+        else if (count) announce(`Your saved assessment draft was restored with ${count} ${count === 1 ? "answer" : "answers"}.`)
       })
       .catch((e: unknown) => {
         if (!active) return
@@ -162,6 +172,29 @@ export default function AssessmentPage() {
       })
     return () => { active = false }
   }, [topicId, dataTopicId, draftReload, reload, userId, announce, setDraftState])
+
+  // Keep a device-local copy of answers that the server has not confirmed yet.
+  useEffect(() => {
+    if (!userId || !topicId || result || draftState === 'loading') return
+    if (JSON.stringify(answers) === savedAnswersRef.current) clearDraftBackup(userId, Number(topicId))
+    else writeDraftBackup(userId, Number(topicId), answers, draftVersion)
+  }, [answers, draftState, draftVersion, result, topicId, userId])
+
+  // After a failed save (usually a dropped connection), retry when the browser is back online and every 10 s.
+  useEffect(() => {
+    if (draftState !== 'error' || draftErrorKind !== 'save') return
+    const retry = () => { setDraftError(null); setDraftState('ready') }
+    window.addEventListener('online', retry)
+    const timer = window.setTimeout(retry, 10_000)
+    return () => { window.removeEventListener('online', retry); window.clearTimeout(timer) }
+  }, [draftState, draftErrorKind, setDraftState])
+  // If restoring failed (offline when the page opened), retry automatically when the connection returns.
+  useEffect(() => {
+    if (draftState !== 'error' || draftErrorKind !== 'restore') return
+    const retry = () => setDraftReload((n) => n + 1)
+    window.addEventListener('online', retry)
+    return () => window.removeEventListener('online', retry)
+  }, [draftState, draftErrorKind])
 
   useEffect(() => {
     if (draftState !== 'ready' || !topicId || result) return
@@ -180,6 +213,9 @@ export default function AssessmentPage() {
         savedAnswersRef.current = serialized
         setDraftVersion(saved.version)
         setDraftError(null)
+        if (unsavedNoticeRef.current) announce('Your assessment answers are saved again.')
+        unsavedNoticeRef.current = null
+        setUnsavedNotice(null)
         setErr(null)
         setDraftState('ready')
       }).catch((e: unknown) => {
@@ -187,10 +223,15 @@ export default function AssessmentPage() {
         const conflict = e instanceof ApiError && e.status === 409
         const message = conflict
           ? 'This assessment draft changed in another session. Your answers are still on this screen and were not saved over it.'
-          : e instanceof Error ? e.message : 'Could not save your assessment draft.'
+          : `Your latest answers are not saved to the server yet. They are kept on this device and SAARTHI will retry automatically. ${e instanceof Error ? e.message : ''}`.trim()
         setDraftError(message)
         setDraftErrorKind('save')
-        announce(message, 'assertive')
+        if (conflict) announce(message, 'assertive')
+        else {
+          if (!unsavedNoticeRef.current) announce(message, 'assertive')
+          unsavedNoticeRef.current = message
+          setUnsavedNotice(message)
+        }
         setDraftState(conflict ? 'conflict' : 'error')
       }).finally(() => {
         saveInFlightRef.current = false
@@ -211,6 +252,9 @@ export default function AssessmentPage() {
   }
 
   const unanswered = data.questions.filter((q) => !answers[q.id]?.trim()).map((q) => data.questions.indexOf(q) + 1)
+  const saveFailedOnly = draftState === 'error' && draftErrorKind === 'save'
+  const formVisible = draftState === 'ready' || draftState === 'saving' || draftState === 'conflict' || saveFailedOnly
+  const canSubmit = draftState === 'ready' || saveFailedOnly
 
   async function submit(e?: React.FormEvent) {
     e?.preventDefault()
@@ -222,7 +266,8 @@ export default function AssessmentPage() {
       voiceSubmissionRef.current = false
       return
     }
-    if (draftState !== 'ready' || !submissionKey) {
+    // A failed background save does not block submission: the submission itself carries every answer.
+    if ((draftState !== 'ready' && !saveFailedOnly) || !submissionKey) {
       const message = draftError ?? 'Your saved answers are not ready yet. Restore or save the draft before submitting.'
       setErr(message)
       if (!tell(message, voiceSubmissionRef.current)) announce(message, 'assertive')
@@ -245,6 +290,8 @@ export default function AssessmentPage() {
       })
       setResult(r)
       setConfirmUnanswered(false)
+      clearDraftBackup(user!.id, data!.topic_id)
+      savedAnswersRef.current = JSON.stringify(answers)
       try {
         clearAssessmentSubmissionKey(user!.id, data!.topic_id)
         setSubmissionKey(null)
@@ -354,7 +401,17 @@ export default function AssessmentPage() {
           </section>
           {draftState === 'loading' && <p role="status" className="notice notice-info mb-6">Restoring your saved answers before opening the assessment.</p>}
           {draftState === 'saving' && <p role="status" className="notice notice-info mb-6">Saving your assessment answers. Submission will be available when saving finishes.</p>}
-          {(draftState === 'error' || draftState === 'conflict') && (
+          {unsavedNotice && draftState !== 'conflict' && (
+            <section aria-labelledby="unsaved-heading" className="notice notice-warn mb-6 max-w-3xl">
+              <h2 id="unsaved-heading" className="font-bold">Answers not saved to the server yet</h2>
+              <p className="my-2">{unsavedNotice}</p>
+              <button type="button" className="btn btn-outline btn-sm" aria-disabled={draftState === 'saving'}
+                onClick={() => { if (draftState === 'error') { setDraftError(null); setDraftState('ready') } }}>
+                Retry saving now
+              </button>
+            </section>
+          )}
+          {((draftState === 'error' && draftErrorKind === 'restore') || draftState === 'conflict') && (
             <section aria-labelledby="draft-recovery-heading" className="notice notice-warn mb-6 max-w-3xl">
               <h2 id="draft-recovery-heading" className="font-bold">Assessment draft needs attention</h2>
               <p role="alert" className="my-2">{draftError}</p>
@@ -381,7 +438,7 @@ export default function AssessmentPage() {
               )}
             </section>
           )}
-          {(draftState === 'ready' || draftState === 'saving') && <form ref={formRef} onSubmit={submit} noValidate aria-label={`Assessment for ${data.topic_title}`}>
+          {formVisible && <form ref={formRef} onSubmit={submit} noValidate aria-label={`Assessment for ${data.topic_title}`}>
             <ol className="space-y-6 max-w-3xl">
               {data.questions.map((q, i) => (
                 <li key={q.id} id={`assess-item-${i}`} tabIndex={-1} onFocus={cursor.onFocusItem(i)} className="card atlas-question p-5 sm:p-6">
@@ -411,7 +468,7 @@ export default function AssessmentPage() {
               </div>
             )}
             {err && <p role="alert" className="mt-3 font-semibold text-[var(--bad)]">{err}</p>}
-            <button type="submit" aria-disabled={busy || draftState !== 'ready'} data-busy={busy || draftState !== 'ready'} className="mt-6 btn btn-primary">
+            <button type="submit" aria-disabled={busy || !canSubmit} data-busy={busy || !canSubmit} className="mt-6 btn btn-primary">
               {busy ? 'Submitting…' : confirmUnanswered && unanswered.length ? 'Submit anyway' : 'Submit assessment'}
             </button>
           </form>}
