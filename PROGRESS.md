@@ -155,6 +155,11 @@ Fixed (each with a regression test):
 - Headphone mode: short interrupt commands while SAARTHI speaks.
 - Backend: per-IP registration limit, 409 instead of 500 on duplicate sign-up race, `/api/health` 503 when DB down or schema behind, test-database guard.
 
-Verified by execution (sandbox, Chromium headless, PostgreSQL): pytest 108 passed, Vitest 221 passed, Playwright 30 passed, `tsc -b` clean, lint 0 errors, Alembic single head, `alembic check` clean.
+Follow-up (same day):
+- Parser: "second option" selected D; "lesson shuru karo" searched for a topic "shuru"; "lesson jari rakho" did not resume the lesson. Fixed, with ordinal, numbered and Hindi option forms.
+- About 60 spoken page replies were English-only for Hindi/Hinglish users; they now follow the voice response language (`lib/voice/replies.ts`). Sign-in pages use the language last used on the device.
+- A test checks that every command named in spoken help is understood by the parser.
+
+Verified by execution (sandbox, Chromium headless, PostgreSQL): pytest 108 passed, Vitest 365 passed, Playwright 31 passed, `tsc -b` clean, lint 0 errors, Alembic single head, `alembic check` clean.
 
 Not verified: real microphone input and recognition accuracy, audible speech output, NVDA/JAWS, testing with blind or low-vision students, Hindi/Hinglish recognition accuracy, AI Teacher with a configured model (`llm_provider=none` in this environment). No production deployment.

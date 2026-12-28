@@ -87,7 +87,7 @@ questions), results, progress, "continue lesson", "ask teacher" with a dictated 
 - Commands are predefined intents (English, Hindi, Hinglish); this is not free natural-language understanding.
 - Limits: after about 10 silent listening rounds (1–2 minutes) voice control turns itself off and
   says so; press Alt+Shift+V again. Sign-in email and password are typed (screen reader or keyboard);
-  passwords are never spoken or dictated, by design. Some Marathi replies are not translated yet and fall back to English.
+  passwords are never spoken or dictated, by design. Spoken replies follow the voice response language (English, Hindi, Hinglish, Marathi); lesson and question content stays in the lesson language. The Marathi and Hindi wording has not been reviewed by native-speaker teachers yet.
   Without headphone mode, "pause" during narration works only between sections; Escape always stops speech.
 - If speech recognition is unavailable or the microphone is denied, SAARTHI says so and the Command box
   accepts the same commands typed.
