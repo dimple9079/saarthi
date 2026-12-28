@@ -129,6 +129,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       password,
       class_level: classLevel,
     })
+    retrySessionRef.current = false
+    signedOutRef.current = false
     setUser(u)
     setSignedOut(false)
     broadcastAuth('login')
@@ -151,6 +153,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await api.post('/api/auth/logout-all')
     clearMemoryToken()
     clearAllDraftBackups()
+    clearAllLessonPositionBackups()
+    signedOutRef.current = true
+    retrySessionRef.current = false
     setSignedOut(true)
     setUser(null)
     broadcastAuth('logout')
