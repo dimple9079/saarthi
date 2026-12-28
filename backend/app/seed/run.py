@@ -42,7 +42,7 @@ def validate_provenance(sources: list[dict]) -> bool:
     return bool(sources) and all(all(src.get(k) for k in REQUIRED_PROVENANCE) for src in sources)
 
 
-def upsert_content(db: Session, topic: Topic, language: str, body: dict, sources: list[dict], status: ContentStatus, notes: str | None) -> None:
+def upsert_content(db: Session, topic: Topic, language: str, body: dict, sources: list[dict], status: ContentStatus, notes: str | None) -> ContentStatus:
     existing = db.scalars(
         select(TopicContent).where(
             TopicContent.topic_id == topic.id, TopicContent.language == language, TopicContent.version == CONTENT_VERSION
@@ -73,11 +73,12 @@ def upsert_content(db: Session, topic: Topic, language: str, body: dict, sources
                     f"Approved lesson {topic.id}/{language}/v{CONTENT_VERSION} is immutable; "
                     "increment CONTENT_VERSION to create a new reviewable version."
                 )
-            return
+            return existing.status
         for k, v in fields.items():
             setattr(existing, k, v)
-    else:
-        db.add(TopicContent(topic_id=topic.id, language=language, version=CONTENT_VERSION, **fields))
+        return seed_status
+    db.add(TopicContent(topic_id=topic.id, language=language, version=CONTENT_VERSION, **fields))
+    return seed_status
 
 
 def upsert_questions(db: Session, topic: Topic, by_kind: dict, source_module: str) -> int:
@@ -176,8 +177,14 @@ def seed(db: Session) -> dict:
                 db.add(t)
                 db.flush()
                 counts["topics"] += 1
-                upsert_content(db, t, "en", module.TOPICS[tslug], module.SOURCES, ContentStatus.approved, meta["review_notes"].get(tslug))
-                counts["approved"] += 1
+                lesson_status = upsert_content(
+                    db, t, "en", module.TOPICS[tslug], module.SOURCES,
+                    ContentStatus.approved, meta["review_notes"].get(tslug),
+                )
+                if lesson_status == ContentStatus.approved:
+                    counts["approved"] += 1
+                elif lesson_status == ContentStatus.review:
+                    counts["in_review"] += 1
                 qmod_name = meta.get("questions_module")
                 if qmod_name:
                     qmod = importlib.import_module(f"app.seed.content.{qmod_name}")
