@@ -1,8 +1,7 @@
-"""Academic review workflow (reviewer role only).
+"""Academic review evidence with server-assigned reviewer provenance.
 
-Review records are evidence, kept separate from content status. A record's reviewer_type says
-whether it came from the build team (including automated checks) or from an independent teacher;
-only independent_teacher records count as independent academic approval.
+The client cannot grant itself independent-teacher status. Independent status is
+assigned only to accounts explicitly allowlisted by the deployment operator.
 """
 from datetime import datetime
 from typing import Literal
@@ -12,6 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.content_access import topic_ids_with_approved_content
 from app.db import get_db
 from app.deps import get_current_user
@@ -31,9 +31,20 @@ def require_reviewer(user: User = Depends(get_current_user)) -> User:
     return user
 
 
+def assigned_reviewer_type(user: User) -> ReviewerType:
+    """Resolve reviewer provenance from server configuration, never from a client claim."""
+    allowed = {
+        email.strip().casefold()
+        for email in get_settings().independent_reviewer_emails.split(",")
+        if email.strip()
+    }
+    return ReviewerType.independent_teacher if user.email.casefold() in allowed else ReviewerType.build_team
+
+
 class ReviewIn(BaseModel):
     topic_id: int
     question_id: int | None = None
+    # Kept as an explicit assertion for backwards-compatible UI; the server verifies it.
     reviewer_type: Literal["build_team", "independent_teacher"]
     verdict: Literal["approved", "changes_requested", "rejected"]
     checks: list[Literal[CHECKS]] = Field(default_factory=list, max_length=len(CHECKS))  # type: ignore[valid-type]
@@ -88,6 +99,12 @@ def topic_records(topic_id: int, db: Session = Depends(get_db), _: User = Depend
 
 @router.post("/records", response_model=ReviewOut, status_code=201)
 def create_record(data: ReviewIn, db: Session = Depends(get_db), user: User = Depends(require_reviewer)):
+    actual_type = assigned_reviewer_type(user)
+    if data.reviewer_type != actual_type.value:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "Reviewer type is assigned by the server; this account is not authorized for the requested reviewer type.",
+        )
     if data.topic_id not in topic_ids_with_approved_content(db):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Topic not found.")
     if data.question_id is not None:
@@ -98,7 +115,7 @@ def create_record(data: ReviewIn, db: Session = Depends(get_db), user: User = De
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Please explain what needs to change.")
     rec = ContentReview(
         topic_id=data.topic_id, question_id=data.question_id, reviewer_id=user.id,
-        reviewer_name=user.display_name, reviewer_type=ReviewerType(data.reviewer_type),
+        reviewer_name=user.display_name, reviewer_type=actual_type,
         verdict=ReviewVerdict(data.verdict), checks=list(data.checks), notes=data.notes.strip(),
     )
     db.add(rec)
