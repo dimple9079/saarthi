@@ -1,5 +1,3 @@
-import pytest
-
 from app.config import get_settings
 from conftest import HDR, REVIEWER
 
@@ -40,6 +38,7 @@ def test_allowlisted_reviewer_identity_is_assigned_server_side(client, monkeypat
                 "verdict": "approved",
                 "checks": ["ncert_alignment"],
             },
+            headers=HDR,
         )
         assert response.status_code == 201, response.text
         assert response.json()["reviewer_type"] == "independent_teacher"
