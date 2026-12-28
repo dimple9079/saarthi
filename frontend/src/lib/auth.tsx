@@ -1,7 +1,8 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, ApiError, clearMemoryToken } from './api'
 import type { User } from './types'
 import { clearAllDraftBackups } from './assessmentDraftBackup'
+import { clearAllLessonPositionBackups } from './lessonPositionBackup'
 
 interface AuthState {
   user: User | null
@@ -33,15 +34,50 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
   const [loading, setLoading] = useState(true)
   const [signedOut, setSignedOut] = useState(false)
+  const hasUserRef = useRef(false)
+  const signedOutRef = useRef(false)
+  const checkingSessionRef = useRef(false)
+  const retrySessionRef = useRef(false)
+  hasUserRef.current = Boolean(user)
+  signedOutRef.current = signedOut
 
   useEffect(() => {
-    api
-      .get<User>('/api/auth/me')
-      .then(setUser)
-      .catch((e) => {
-        if (!(e instanceof ApiError) || e.status !== 401) console.error(e)
-      })
-      .finally(() => setLoading(false))
+    let mounted = true
+    const checkSession = async (initial = false) => {
+      if (checkingSessionRef.current || signedOutRef.current) return
+      if (!initial && !retrySessionRef.current) return
+      checkingSessionRef.current = true
+      if (!hasUserRef.current) setLoading(true)
+      try {
+        const current = await api.get<User>('/api/auth/me')
+        if (mounted) {
+          retrySessionRef.current = false
+          setUser(current)
+          setSignedOut(false)
+        }
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 401) {
+          retrySessionRef.current = false
+          if (mounted) setUser(null)
+        } else {
+          // A transport/server failure is not proof that the saved session expired.
+          retrySessionRef.current = true
+          if (mounted) console.error(e)
+        }
+      } finally {
+        checkingSessionRef.current = false
+        if (mounted) setLoading(false)
+      }
+    }
+    const retryWhenOnline = () => { void checkSession() }
+    window.addEventListener('online', retryWhenOnline)
+    window.addEventListener('focus', retryWhenOnline)
+    void checkSession(true)
+    return () => {
+      mounted = false
+      window.removeEventListener('online', retryWhenOnline)
+      window.removeEventListener('focus', retryWhenOnline)
+    }
   }, [])
 
   useEffect(() => {
@@ -53,12 +89,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (event.data?.type === 'logout') {
           clearMemoryToken()
           clearAllDraftBackups()
+          clearAllLessonPositionBackups()
+          signedOutRef.current = true
+          retrySessionRef.current = false
           setSignedOut(true)
           setUser(null)
         } else if (event.data?.type === 'login') {
           api
             .get<User>('/api/auth/me')
             .then((u) => {
+              retrySessionRef.current = false
+              signedOutRef.current = false
               setUser(u)
               setSignedOut(false)
             })
@@ -73,6 +114,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(async (email: string, password: string) => {
     const u = await api.post<User>('/api/auth/login', { email, password })
+    retrySessionRef.current = false
+    signedOutRef.current = false
     setUser(u)
     setSignedOut(false)
     broadcastAuth('login')
@@ -96,6 +139,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await api.post('/api/auth/logout')
     clearMemoryToken()
     clearAllDraftBackups()
+    clearAllLessonPositionBackups()
+    signedOutRef.current = true
+    retrySessionRef.current = false
     setSignedOut(true)
     setUser(null)
     broadcastAuth('logout')
