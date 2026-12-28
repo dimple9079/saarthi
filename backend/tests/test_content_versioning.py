@@ -2,8 +2,9 @@ from sqlalchemy import select
 
 from app.db import SessionLocal
 from app.models import ContentStatus, Question, QuestionKind, Topic, TopicContent
+from app.seed import run as seed_run
 from app.seed.run import CONTENT_VERSION, upsert_content, upsert_questions
-from app.content_access import approved_questions
+from app.content_access import approved_content, approved_questions, latest_content, latest_questions
 
 
 def test_approved_lesson_cannot_be_overwritten_in_place():
@@ -90,3 +91,52 @@ def test_only_latest_approved_question_version_is_served():
             assert matching[0].prompt == "New reviewed version"
         finally:
             db.rollback()
+
+def test_new_seed_version_enters_review_and_does_not_replace_live_content(monkeypatch):
+    with SessionLocal() as db:
+        base_question = db.scalars(
+            select(Question).where(Question.status == ContentStatus.approved).order_by(Question.id)
+        ).first()
+        base_lesson = approved_content(db, base_question.topic_id, "en")
+        topic = db.get(Topic, base_question.topic_id)
+        original_prompt = base_question.prompt
+        monkeypatch.setattr(seed_run, "CONTENT_VERSION", base_lesson.version + 1)
+        body = {**base_lesson.body, "summary": "Version waiting for independent review"}
+        lesson_status = upsert_content(
+            db, topic, "en", body, base_lesson.sources,
+            ContentStatus.approved, "Test-only version pending review.",
+        )
+        question_payload = {
+            "slug": base_question.slug,
+            "qtype": base_question.qtype.value,
+            "prompt": f"{original_prompt} Updated version.",
+            "options": base_question.options,
+            "accepted_answers": base_question.accepted_answers,
+            "correct_option": base_question.correct_option,
+            "numeric_answer": base_question.numeric_answer,
+            "tolerance": base_question.tolerance,
+            "unit": base_question.unit,
+            "explanation": base_question.explanation,
+        }
+        upsert_questions(
+            db, topic, {base_question.kind.value: [question_payload]}, "test_version_module"
+        )
+        db.flush()
+        assert lesson_status == ContentStatus.review
+        latest_lesson = latest_content(db, topic.id, "en")
+        assert latest_lesson.version == base_lesson.version + 1
+        assert latest_lesson.status == ContentStatus.review
+        assert approved_content(db, topic.id, "en").version == base_lesson.version
+        latest_q = next(
+            q for q in latest_questions(db, topic.id, base_question.kind, "en")
+            if q.slug == base_question.slug
+        )
+        assert latest_q.version == base_question.version + 1
+        assert latest_q.status == ContentStatus.review
+        served_q = next(
+            q for q in approved_questions(db, topic.id, base_question.kind)
+            if q.slug == base_question.slug
+        )
+        assert served_q.version == base_question.version
+        db.rollback()
+
