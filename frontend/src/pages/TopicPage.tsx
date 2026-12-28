@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { PageHeading, useAnnounce } from '../lib/a11y'
 import { api, ApiError, CLASS_LABEL } from '../lib/api'
@@ -53,7 +53,7 @@ export default function TopicPage() {
   const positionSaveRef = useRef<Promise<void>>(Promise.resolve())
 
   const navigate = useNavigate()
-  function saveLessonPosition(topicId: number, sectionIndex: number) {
+  const saveLessonPosition = useCallback((topicId: number, sectionIndex: number) => {
     const userId = user?.id
     if (userId !== undefined) saveLessonPositionBackup(userId, topicId, sectionIndex)
     positionSaveRef.current = positionSaveRef.current.then(async () => {
@@ -68,7 +68,7 @@ export default function TopicPage() {
       announce(message, 'assertive')
       if (!tell(message, false)) speak(message, (user?.voice_response_language ?? 'en') as VoiceLang)
     })
-  }
+  }, [user?.id, user?.voice_response_language, announce, tell])
 
   function narrateSection(index: number) {
     if (!data) return reply('lesson_loading', voiceLanguage)
@@ -188,7 +188,7 @@ export default function TopicPage() {
     sectionRef.current = backupPosition ?? serverPosition
     setSectionIndex(sectionRef.current)
     if (backupPosition !== null) saveLessonPosition(data.id, backupPosition)
-  }, [data, user?.id])
+  }, [data, user?.id, saveLessonPosition])
   useEffect(() => {
     if (!data || user?.id === undefined) return
     const retryPendingPosition = () => {
@@ -199,7 +199,7 @@ export default function TopicPage() {
     }
     window.addEventListener('online', retryPendingPosition)
     return () => window.removeEventListener('online', retryPendingPosition)
-  }, [data, user?.id])
+  }, [data, user?.id, saveLessonPosition])
   useEffect(() => {
     if (data?.language_fallback) announce(`A reviewed ${LANG_NAME[data.requested_language]} version of this lesson is not available yet. Showing English.`)
   }, [data, announce])
