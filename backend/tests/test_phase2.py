@@ -261,6 +261,35 @@ def ask(c, question, **kw):
     return c.post("/api/ai-teacher/ask", json={"question": question, **kw}, headers=HDR)
 
 
+def test_voice_quick_explain_uses_approved_passages_for_current_topic(student):
+    tid = physics_topic("Motion graphs")
+    response = student.post(
+        "/api/ai-teacher/ask",
+        json={
+            "question": "Explain this topic simply.",
+            "topic_id": tid,
+            "explanation_language": "en",
+            "quick_explain": True,
+        },
+        headers=HDR,
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    # With the model disabled, generic wording must still retrieve the current approved topic.
+    assert body["outcome"] == "unavailable"
+    assert body["lesson_passages"]
+    assert all(p["source"]["topic_id"] == tid for p in body["lesson_passages"])
+
+
+def test_voice_quick_explain_requires_a_topic(student):
+    response = student.post(
+        "/api/ai-teacher/ask",
+        json={"question": "Explain this topic simply.", "quick_explain": True},
+        headers=HDR,
+    )
+    assert response.status_code == 422
+
+
 def test_ai_grounded_answer_with_sources(student, fake):
     r = ask(student, "What is the first equation of motion?", topic_id=physics_topic("Equations of motion"))
     body = r.json()
