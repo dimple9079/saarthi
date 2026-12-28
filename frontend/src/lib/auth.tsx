@@ -3,6 +3,7 @@ import { api, ApiError, clearMemoryToken } from './api'
 import type { User } from './types'
 import { clearAllDraftBackups } from './assessmentDraftBackup'
 import { clearAllLessonPositionBackups } from './lessonPositionBackup'
+import { clearAllAssessmentSubmissionKeys } from './assessmentSubmission'
 
 interface AuthState {
   user: User | null
@@ -90,6 +91,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           clearMemoryToken()
           clearAllDraftBackups()
           clearAllLessonPositionBackups()
+    clearAllAssessmentSubmissionKeys()
+          clearAllAssessmentSubmissionKeys()
           signedOutRef.current = true
           retrySessionRef.current = false
           setSignedOut(true)
