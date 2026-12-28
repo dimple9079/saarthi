@@ -8,7 +8,7 @@ import type { Block, TopicDetail, User } from '../lib/types'
 import { Breadcrumbs, ErrorMessage, Loading } from '../components/Status'
 import { LessonBlock, blockHeading } from '../components/LessonBlocks'
 import { ArrowLeft, ArrowRight, Check } from '../components/Icons'
-import { speak, usePageCommands, useVoice } from '../lib/voice/VoiceProvider'
+import { cancelSpeech, pauseSpeech, resumeSpeech, speak, SPEECH_EVENT, usePageCommands, useVoice } from '../lib/voice/VoiceProvider'
 import { say, type VoiceLang } from '../lib/voice/messages'
 
 const LANG_NAME: Record<string, string> = { en: 'English', hi: 'Hindi' }
@@ -41,7 +41,7 @@ export default function TopicPage() {
   const { topicId } = useParams()
   const { user, setUser } = useAuth()
   const announce = useAnnounce()
-  const { tell } = useVoice()
+  const { tell, sessionActive } = useVoice()
   const [lang, setLang] = useState<string>(user?.content_language ?? 'en')
   const { data, error, loading } = useApi<TopicDetail>(`/api/topics/${topicId}?lang=${lang}`)
   const [status, setStatus] = useState<TopicDetail['lesson_status']>(null)
@@ -64,28 +64,95 @@ export default function TopicPage() {
     if (!data) return 'The lesson is still loading.'
     const sectionIndex = Math.max(-1, Math.min(index, data.lesson.body.sections.length - 1))
     sectionRef.current = sectionIndex
+    setSectionIndex(sectionIndex)
     const text = sectionIndex < 0
       ? `${data.title}. Overview. ${data.lesson.body.summary}. ${data.lesson.body.learning_objectives.map((o: string) => o).join('. ')}`
-      : `${blockHeading(data.lesson.body.sections[sectionIndex])}. ${textForBlock(data.lesson.body.sections[sectionIndex])}`
+      : `Section ${sectionIndex + 1} of ${data.lesson.body.sections.length}: ${blockHeading(data.lesson.body.sections[sectionIndex])}. ${textForBlock(data.lesson.body.sections[sectionIndex])}`
     saveLessonPosition(data.id, sectionIndex)
     return text
   }
+
+  // Continuous lesson narration: speaks one section at a time and moves on automatically. Between sections
+  // the microphone (if a voice session is on) gets a short listening gap so "pause" or "stop" can be heard;
+  // while SAARTHI is speaking the microphone is held so it never hears its own voice.
+  const [player, setPlayer] = useState<'idle' | 'playing' | 'paused'>('idle')
+  const [sectionIndex, setSectionIndex] = useState(-1)
+  const playerRef = useRef<'idle' | 'playing' | 'paused'>('idle')
+  const gapTimer = useRef<number | undefined>(undefined)
+  const setPlayerState = (next: 'idle' | 'playing' | 'paused') => { playerRef.current = next; setPlayer(next) }
+
+  function play(index: number) {
+    if (!data) return
+    window.clearTimeout(gapTimer.current)
+    const last = data.lesson.body.sections.length - 1
+    const text = narrateSection(index)
+    setPlayerState('playing')
+    const spoke = tell(text, true, () => {
+      if (playerRef.current !== 'playing') return
+      if (sectionRef.current >= last) {
+        setPlayerState('idle')
+        const end = `End of the lesson ${data.title}. Say mark complete, start practice, or take the assessment.`
+        announce(end)
+        tell(end, true)
+        return
+      }
+      gapTimer.current = window.setTimeout(() => {
+        if (playerRef.current === 'playing') play(sectionRef.current + 1)
+      }, sessionActive() ? 2500 : 400)
+    })
+    if (!spoke) {
+      // No speech synthesis: the section text went to the live region; do not auto-advance and flood it.
+      setPlayerState('idle')
+    }
+  }
+  function pausePlayer() {
+    window.clearTimeout(gapTimer.current)
+    if (!pauseSpeech()) setPlayerState('paused')
+  }
+  function continuePlayer() {
+    if (!resumeSpeech()) play(sectionRef.current)
+    else setPlayerState('playing')
+  }
+  function stopPlayer() {
+    window.clearTimeout(gapTimer.current)
+    setPlayerState('idle')
+    cancelSpeech()
+  }
+  useEffect(() => {
+    function onSpeech(e: Event) {
+      const state = (e as CustomEvent<{ state: string }>).detail?.state
+      if (playerRef.current === 'idle') return
+      if (state === 'paused') { window.clearTimeout(gapTimer.current); setPlayerState('paused') }
+      else if (state === 'resumed') setPlayerState('playing')
+      else if (state === 'stopped' || state === 'superseded') { window.clearTimeout(gapTimer.current); setPlayerState('idle') }
+    }
+    window.addEventListener(SPEECH_EVENT, onSpeech)
+    return () => {
+      window.removeEventListener(SPEECH_EVENT, onSpeech)
+      window.clearTimeout(gapTimer.current)
+      if (playerRef.current !== 'idle') { playerRef.current = 'idle'; cancelSpeech() }
+    }
+  }, [])
+  const later = (fn: () => void) => { window.setTimeout(fn, 0); return '' }
   usePageCommands({
     next_topic: () => { if (!data?.next_topic) return 'This is the last topic in the chapter.'; navigate(`/topics/${data.next_topic.id}`); return `Opening ${data.next_topic.title}.` },
     previous_topic: () => { if (!data?.previous_topic) return 'This is the first topic in the chapter.'; navigate(`/topics/${data.previous_topic.id}`); return `Opening ${data.previous_topic.title}.` },
-    start_lesson: () => narrateSection(-1),
-    resume_lesson: () => narrateSection(sectionRef.current),
+    // Started after the command reply is handled, so the player (not the command) owns the microphone hold.
+    start_lesson: () => (data ? later(() => play(-1)) : 'The lesson is still loading.'),
+    resume_lesson: () => (data ? later(() => (playerRef.current === 'paused' ? continuePlayer() : play(sectionRef.current))) : 'The lesson is still loading.'),
     next_section: () => {
       if (!data) return 'The lesson is still loading.'
       const next = Math.min(sectionRef.current + 1, data.lesson.body.sections.length - 1)
-      return next === sectionRef.current ? 'This is the last section.' : narrateSection(next)
+      if (next === sectionRef.current) return 'This is the last section.'
+      return playerRef.current === 'idle' ? narrateSection(next) : later(() => play(next))
     },
     previous_section: () => {
       if (!data) return 'The lesson is still loading.'
       const previous = Math.max(sectionRef.current - 1, -1)
-      return previous === sectionRef.current ? 'This is the beginning of the lesson.' : narrateSection(previous)
+      if (previous === sectionRef.current) return 'This is the beginning of the lesson.'
+      return playerRef.current === 'idle' ? narrateSection(previous) : later(() => play(previous))
     },
-    repeat: () => narrateSection(sectionRef.current),
+    repeat: () => (playerRef.current === 'idle' ? narrateSection(sectionRef.current) : later(() => play(sectionRef.current))),
     mark_complete: () => {
       if (!data) return 'The lesson is still loading.'
       if (status === 'completed') return `${data.title} is already marked as completed.`
@@ -100,6 +167,7 @@ export default function TopicPage() {
     setStatus(data?.lesson_status ?? null)
     if (!data) return
     sectionRef.current = Math.max(-1, Math.min(data.lesson_section ?? -1, data.lesson.body.sections.length - 1))
+    setSectionIndex(sectionRef.current)
   }, [data])
   useEffect(() => {
     if (data?.language_fallback) announce(`A reviewed ${LANG_NAME[data.requested_language]} version of this lesson is not available yet. Showing English.`)
@@ -168,6 +236,33 @@ export default function TopicPage() {
           <li><Link className="btn btn-outline btn-sm" to={`/topics/${data.id}/formats`}>Braille file and tactile diagrams</Link></li>
         </ul>
       </nav>
+
+      <section aria-labelledby="listen-heading" className="mb-8 card-soft p-4 sm:p-5">
+        <h2 id="listen-heading" className="h3 !mb-2">Listen to this lesson</h2>
+        <p id="listen-position" className="hint mb-3">
+          {player === 'playing' ? 'Playing' : player === 'paused' ? 'Paused at' : sectionIndex >= 0 ? 'Saved position:' : 'Starts at'}{' '}
+          {sectionIndex < 0 ? 'Overview' : `section ${sectionIndex + 1} of ${body.sections.length}, ${blockHeading(body.sections[sectionIndex])}`}.
+          {' '}Voice: say start lesson, pause, resume, repeat, next section, previous section or stop. Escape also stops speech.
+        </p>
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Lesson narration controls" aria-describedby="listen-position">
+          {/* Buttons stay mounted and change label, so keyboard and screen-reader focus is never lost. */}
+          <button type="button" className="btn btn-primary btn-sm"
+            onClick={() => (player === 'idle' ? play(-1) : player === 'playing' ? pausePlayer() : continuePlayer())}>
+            {player === 'idle' ? 'Play from the start' : player === 'playing' ? 'Pause' : 'Continue'}
+          </button>
+          <button type="button" className="btn btn-outline btn-sm" aria-disabled={player === 'playing'}
+            onClick={() => { if (player !== 'playing') play(sectionIndex) }}>
+            {sectionIndex >= 0 ? `Resume from section ${sectionIndex + 1}` : 'Resume from the overview'}
+          </button>
+          <button type="button" className="btn btn-outline btn-sm" aria-disabled={sectionIndex < 0}
+            onClick={() => { if (sectionIndex >= 0) play(sectionIndex - 1) }}>Previous section</button>
+          <button type="button" className="btn btn-outline btn-sm" onClick={() => play(sectionIndex)}>Repeat section</button>
+          <button type="button" className="btn btn-outline btn-sm" aria-disabled={sectionIndex >= body.sections.length - 1}
+            onClick={() => { if (sectionIndex < body.sections.length - 1) play(sectionIndex + 1) }}>Next section</button>
+          <button type="button" className="btn btn-outline btn-sm" aria-disabled={player === 'idle'}
+            onClick={() => { if (player !== 'idle') stopPlayer() }}>Stop</button>
+        </div>
+      </section>
 
       <div className={`subject-${data.subject_slug} grid gap-10 lg:grid-cols-[15rem_minmax(0,1fr)]`}>
         <aside className="lg:sticky lg:top-6 lg:self-start space-y-5">

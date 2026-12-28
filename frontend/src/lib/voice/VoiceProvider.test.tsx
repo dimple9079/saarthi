@@ -2,7 +2,7 @@ import { act, cleanup, render } from '@testing-library/react'
 import { useEffect } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
-import { VoiceProvider, pickSubjectClass, speak, usePageCommands, useVoice } from './VoiceProvider'
+import { SPEECH_EVENT, VoiceProvider, cancelSpeech, hasPausedSpeech, pauseSpeech, pickSubjectClass, resumeSpeech, speak, usePageCommands, useVoice } from './VoiceProvider'
 
 vi.mock('../auth', () => ({
   useAuth: () => ({
@@ -369,6 +369,58 @@ describe('VoiceProvider recognition lifecycle', () => {
       expect(heading).toBe('Acceleration')
     } finally {
       main.remove()
+    }
+  })
+
+  it('pauses at the chunk being spoken and resumes from that chunk, then runs the completion callback', () => {
+    const spoken: string[] = []
+    class FakeUtterance {
+      lang = ''
+      text: string
+      onstart: (() => void) | null = null
+      onend: (() => void) | null = null
+      onerror: (() => void) | null = null
+      constructor(t: string) { this.text = t }
+    }
+    const queue: FakeUtterance[] = []
+    const prevUtterance = (globalThis as { SpeechSynthesisUtterance?: unknown }).SpeechSynthesisUtterance
+    Object.defineProperty(globalThis, 'SpeechSynthesisUtterance', { configurable: true, value: FakeUtterance })
+    const synth = {
+      speaking: false, paused: false,
+      cancel: vi.fn(() => { queue.length = 0; synth.speaking = false }),
+      speak: vi.fn((u: FakeUtterance) => { synth.speaking = true; queue.push(u); spoken.push(u.text) }),
+    }
+    Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: synth })
+    const events: string[] = []
+    const onEvent = (e: Event) => events.push((e as CustomEvent<{ state: string }>).detail.state)
+    window.addEventListener(SPEECH_EVENT, onEvent)
+    try {
+      const done = vi.fn()
+      const text = Array.from({ length: 4 }, (_, i) => `Sentence ${i} ${'word '.repeat(40)}`).join(' ')
+      expect(speak(text, 'en', done)).toBe(true)
+      const parts = spoken.length
+      expect(parts).toBeGreaterThan(1)
+      act(() => { queue[0].onstart?.(); queue[0].onend?.(); queue[1].onstart?.() })
+      expect(pauseSpeech()).toBe(true)
+      expect(hasPausedSpeech()).toBe(true)
+      expect(done).not.toHaveBeenCalled()
+      spoken.length = 0
+      expect(resumeSpeech()).toBe(true)
+      // Resumes at the second chunk, not from the beginning.
+      expect(spoken).toHaveLength(parts - 1)
+      expect(hasPausedSpeech()).toBe(false)
+      act(() => { queue.at(-1)?.onend?.() })
+      expect(done).toHaveBeenCalledOnce()
+      expect(events).toEqual(['paused', 'resumed'])
+      expect(pauseSpeech()).toBe(false)
+      speak('Short', 'en')
+      act(() => { pauseSpeech() })
+      cancelSpeech()
+      expect(hasPausedSpeech()).toBe(false)
+      expect(resumeSpeech()).toBe(false)
+    } finally {
+      window.removeEventListener(SPEECH_EVENT, onEvent)
+      Object.defineProperty(globalThis, 'SpeechSynthesisUtterance', { configurable: true, value: prevUtterance })
     }
   })
 

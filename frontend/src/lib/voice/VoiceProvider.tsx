@@ -30,7 +30,9 @@ interface VoiceCtx {
   stopListening: () => void
   toggleSession: () => void
   /** Speak an asynchronous result (feedback, score, AI answer) when a voice session is active (or when forced). */
-  tell: (text: string, forceSpeak?: boolean) => boolean
+  tell: (text: string, forceSpeak?: boolean, onDone?: () => void) => boolean
+  /** True while a voice session is listening (used to leave a short listening gap between narrated sections). */
+  sessionActive: () => boolean
 }
 const Ctx = createContext<VoiceCtx>({
   run: async () => '',
@@ -42,6 +44,7 @@ const Ctx = createContext<VoiceCtx>({
   stopListening: () => {},
   toggleSession: () => {},
   tell: () => false,
+  sessionActive: () => false,
 })
 export const useVoice = () => useContext(Ctx)
 
@@ -64,6 +67,21 @@ let activeSpeechGen = 0
 let activeFallbackTimer: ReturnType<typeof setTimeout> | undefined
 let activeExtraTimer: ReturnType<typeof setTimeout> | undefined
 
+/** The utterance sequence currently being spoken, tracked per chunk so it can be paused and resumed reliably. */
+interface SpeechJob { parts: string[]; index: number; lang: VoiceLang; onDone?: () => void }
+let activeJob: SpeechJob | null = null
+let pausedJob: SpeechJob | null = null
+
+/**
+ * Window event fired when speech is stopped, paused or superseded, so long-running narration (lesson player)
+ * can update its state. detail.state is 'stopped' | 'paused' | 'resumed' | 'superseded'.
+ */
+export const SPEECH_EVENT = 'saarthi:speech'
+type SpeechEventState = 'stopped' | 'paused' | 'resumed' | 'superseded'
+function emitSpeech(state: SpeechEventState) {
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(SPEECH_EVENT, { detail: { state } }))
+}
+
 function clearSpeechTimers() {
   if (activeFallbackTimer !== undefined) {
     window.clearTimeout(activeFallbackTimer)
@@ -78,38 +96,86 @@ function clearSpeechTimers() {
 export function cancelSpeech() {
   activeSpeechGen += 1
   clearSpeechTimers()
+  activeJob = null
+  pausedJob = null
   const synth = typeof window !== 'undefined' ? window.speechSynthesis : undefined
   synth?.cancel()
+  emitSpeech('stopped')
+}
+
+/**
+ * Pause the current speech at the chunk being spoken. Chrome's speechSynthesis.pause() is unreliable for long
+ * text, so the remaining chunks are kept and re-spoken on resume. Returns false when nothing is being spoken.
+ */
+export function pauseSpeech(): boolean {
+  const job = activeJob
+  if (!job) return false
+  activeJob = null
+  activeSpeechGen += 1
+  clearSpeechTimers()
+  pausedJob = { ...job, parts: job.parts.slice(job.index), index: 0 }
+  window.speechSynthesis?.cancel()
+  emitSpeech('paused')
+  return true
+}
+
+export function hasPausedSpeech() {
+  return pausedJob !== null
+}
+
+/** Resume speech paused with pauseSpeech(). `after` runs once the resumed speech finishes. */
+export function resumeSpeech(after?: () => void): boolean {
+  const job = pausedJob
+  if (!job) return false
+  pausedJob = null
+  const onDone = () => { job.onDone?.(); after?.() }
+  const ok = speakParts(job.parts, job.lang, onDone)
+  if (ok) emitSpeech('resumed')
+  return ok
+}
+
+function chunkText(text: string) {
+  return text.match(/.{1,180}(\s|$)|\S+/gs) ?? [text]
 }
 
 /** Speak a response with browser speech synthesis. Long text is chunked and guarded by a generation token. */
 export function speak(text: string, lang: VoiceLang, onDone?: () => void) {
+  return speakParts(chunkText(text), lang, onDone)
+}
+
+function speakParts(parts: string[], lang: VoiceLang, onDone?: () => void) {
   const synth = typeof window !== 'undefined' ? window.speechSynthesis : undefined
   if (!synth || typeof SpeechSynthesisUtterance === 'undefined') return false
+  const superseded = activeJob !== null
   const gen = ++activeSpeechGen
   clearSpeechTimers()
   synth.cancel()
+  const job: SpeechJob = { parts, index: 0, lang, onDone }
+  activeJob = job
+  if (superseded) emitSpeech('superseded')
   let finished = false
   const finish = () => {
     if (finished || gen !== activeSpeechGen) return
     finished = true
     clearSpeechTimers()
+    if (activeJob === job) activeJob = null
     onDone?.()
   }
+  const length = parts.reduce((n, p) => n + p.length, 0)
   // Some browsers never fire onend, which would otherwise leave the microphone held indefinitely.
   if (onDone) {
     activeFallbackTimer = window.setTimeout(() => {
       if (gen !== activeSpeechGen) return
       if (!synth.speaking) finish()
       else activeExtraTimer = window.setTimeout(finish, 60_000)
-    }, Math.max(3000, text.length * 90))
+    }, Math.max(3000, length * 90))
   }
-  const parts = text.match(/.{1,180}(\s|$)|\S+/gs) ?? [text]
   try {
     parts.forEach((part, i) => {
       const u = new SpeechSynthesisUtterance(part)
       u.lang = SPEECH_LANG[lang]
-      if (i === parts.length - 1 && onDone) {
+      u.onstart = () => { if (activeJob === job) job.index = i }
+      if (i === parts.length - 1) {
         u.onend = finish
         u.onerror = finish
       }
@@ -118,6 +184,7 @@ export function speak(text: string, lang: VoiceLang, onDone?: () => void) {
   } catch {
     activeSpeechGen += 1
     clearSpeechTimers()
+    if (activeJob === job) activeJob = null
     return false
   }
   return true
@@ -243,14 +310,14 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const [voiceState, setVoiceState] = useState<VoiceState>('idle')
   const [voiceError, setVoiceError] = useState<string | null>(null)
 
-  useEffect(() => { headingIdxRef.current = -1 }, [location.pathname])
+  useEffect(() => { headingIdxRef.current = -1; pausedJob = null }, [location.pathname])
 
   const register = useCallback((h: Handlers) => {
     handlers.current = h
     return () => { if (handlers.current === h) handlers.current = {} }
   }, [])
 
-  const tell = useCallback((text: string, forceSpeak = false) => {
+  const tell = useCallback((text: string, forceSpeak = false, onDone?: () => void) => {
     if (!text.trim()) return false
     const s = sessionRef.current
     const active = Boolean(s?.active)
@@ -259,6 +326,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     if (s?.active) s.hold('speaking')
     const spoke = speak(text, lang, () => {
       if (s?.active) s.release()
+      onDone?.()
     })
     if (!spoke) {
       announce(text)
@@ -266,6 +334,8 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     }
     return spoke
   }, [announce])
+
+  const sessionActive = useCallback(() => Boolean(sessionRef.current?.active), [])
 
   const stopListening = useCallback(() => {
     cancelSpeech()
@@ -456,8 +526,36 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       }
       case 'no': pending.current = null; reply = waiting ? say('cancelled', lang) : say('nothing_to_confirm', lang); break
       case 'stop_speaking': cancelSpeech(); sessionRef.current?.release(); announce(say('stopped', lang)); return say('stopped', lang)
-      case 'pause_speaking': if (synth?.speaking) { synth.pause(); sessionRef.current?.release(); announce(say('paused', lang)); return say('paused', lang) } reply = say('nothing_to_repeat', lang); break
-      case 'resume_speaking': if (synth?.paused) { sessionRef.current?.hold('speaking'); synth.resume(); return '' } reply = say('nothing_to_repeat', lang); break
+      case 'pause_speaking': {
+        if (pauseSpeech() || (synth?.speaking && (synth.pause(), true))) {
+          sessionRef.current?.release()
+          announce(say('paused', lang))
+          return say('paused', lang)
+        }
+        // Between narrated sections nothing is speaking; tell the lesson player to stay paused.
+        emitSpeech('paused')
+        reply = handlers.current.resume_lesson ? say('paused', lang) : say('nothing_to_repeat', lang)
+        break
+      }
+      case 'resume_speaking': {
+        const s = sessionRef.current
+        if (hasPausedSpeech()) {
+          if (s?.active) s.hold('speaking')
+          resumeSpeech(() => { if (s?.active) s.release() })
+          return ''
+        }
+        if (synth?.paused) {
+          if (s?.active) s.hold('speaking')
+          synth.resume()
+          // Release the microphone once the resumed utterance actually finishes.
+          const wait = () => { if (synth.speaking) window.setTimeout(wait, 500); else if (s?.active) s.release() }
+          window.setTimeout(wait, 500)
+          return ''
+        }
+        const h = handlers.current.resume_lesson
+        reply = h ? (h() || '') : say('nothing_to_repeat', lang)
+        break
+      }
       case 'dashboard': go('/', 'dashboard'); break
       case 'settings': go('/settings', 'settings'); break
       case 'progress': {
@@ -672,5 +770,5 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     previousUser.current = user
   }, [stopListening, user])
 
-  return <Ctx.Provider value={{ run, register, listening, voiceState, voiceError, startListening, stopListening, toggleSession, tell }}>{children}</Ctx.Provider>
+  return <Ctx.Provider value={{ run, register, listening, voiceState, voiceError, startListening, stopListening, toggleSession, tell, sessionActive }}>{children}</Ctx.Provider>
 }
