@@ -166,4 +166,56 @@ describe('VoiceSession', () => {
     expect(made).toHaveLength(1)
     expect(stops).toHaveBeenCalledWith('user')
   })
+
+  describe('headphone-mode interrupts while speaking', () => {
+    const result = (t: string) => ({ resultIndex: 0, results: [Object.assign([{ transcript: t, isFinal: true }], { isFinal: true })] })
+
+    it('does not listen during speech unless interrupts are enabled', () => {
+      const s = createSession({ interrupt: { enabled: () => false, accept: () => true, onInterrupt: vi.fn() } })
+      s.start()
+      s.hold('speaking', true)
+      expect(made).toHaveLength(1)
+      expect(made[0].abort).toHaveBeenCalled()
+      expect(s.interruptListening).toBe(false)
+    })
+
+    it('passes only accepted commands through while held, then stops the interrupt listener', () => {
+      const onInterrupt = vi.fn()
+      const s = createSession({ interrupt: { enabled: () => true, accept: (t) => t === 'stop', onInterrupt } })
+      s.start()
+      s.hold('speaking', true)
+      expect(made).toHaveLength(2)
+      expect(s.interruptListening).toBe(true)
+      last().onresult?.(result('the lesson text heard from the speaker'))
+      expect(onInterrupt).not.toHaveBeenCalled()
+      expect(texts).not.toHaveBeenCalled()
+      last().onresult?.(result('stop'))
+      expect(onInterrupt).toHaveBeenCalledWith('stop')
+      expect(s.interruptListening).toBe(false)
+      expect(texts).not.toHaveBeenCalled()
+    })
+
+    it('keeps the interrupt listener alive across recognition ends and drops it on release', () => {
+      const s = createSession({ interrupt: { enabled: () => true, accept: () => true, onInterrupt: vi.fn() } })
+      s.start()
+      s.hold('speaking', true)
+      const first = last()
+      first.onend?.()
+      vi.advanceTimersByTime(300)
+      expect(made).toHaveLength(3)
+      s.release()
+      expect(last().abort).toHaveBeenCalled()
+      expect(s.interruptListening).toBe(false)
+      vi.advanceTimersByTime(400)
+      // Normal listening resumes after the release cooldown.
+      expect(made).toHaveLength(4)
+    })
+
+    it('a processing hold (not speech) never opens the interrupt listener', () => {
+      const s = createSession({ interrupt: { enabled: () => true, accept: () => true, onInterrupt: vi.fn() } })
+      s.start()
+      s.hold('processing')
+      expect(made).toHaveLength(1)
+    })
+  })
 })

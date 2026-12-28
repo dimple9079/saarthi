@@ -38,6 +38,7 @@ export type Intent =
   | { type: 'no' }
   | { type: 'stop_speaking' }
   | { type: 'stop_listening' }
+  | { type: 'headphone_mode'; on: boolean }
   | { type: 'read_page' }
   | { type: 'read_options' }
   | { type: 'next_heading' }
@@ -116,6 +117,10 @@ export function parseCommand(raw: string): Intent {
   if (t.split(' ').length <= 3) {
     if (has(t, ['yes', 'yeah', 'yep', 'confirm', 'haan', 'han', 'haa', 'haanji', 'haan ji', 'ji haan', 'theek hai', 'thik hai', 'होय', 'हो', 'हाँ', 'हां', 'हाँ जी', 'जी हाँ', 'ठीक है'])) return { type: 'yes' }
     if (has(t, ['no', 'nope', 'cancel', 'nahi', 'nahin', 'mat karo', 'नाही', 'नहीं', 'ना', 'रद्द'])) return { type: 'no' }
+  }
+  if (has(t, ['headphone', 'headphones', 'हेडफोन', 'हेडफ़ोन'])) {
+    if (has(t, ['off', 'band', 'disable', 'बंद'])) return { type: 'headphone_mode', on: false }
+    if (has(t, ['on', 'chalu', 'shuru', 'enable', 'चालू', 'शुरू'])) return { type: 'headphone_mode', on: true }
   }
   if (has(t, ['stop listening', 'end voice session', 'end session', 'sunna band karo', 'सुनना बंद करो', 'ऐकणे बंद करा'])) return { type: 'stop_listening' }
   if (has(t, ['sign out of all devices', 'log out of all devices', 'logout all devices', 'logout all', 'sign out all', 'sabhi device se log out', 'सभी डिवाइस से लॉग आउट', 'सर्व उपकरणांवरून साइन आउट'])) return { type: 'logout_all' }

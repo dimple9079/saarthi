@@ -65,6 +65,12 @@ export interface VoiceSessionOptions {
   silenceStopMs?: number
   releaseDelayMs?: number
   restartDelayMs?: number
+  /**
+   * Opt-in barge-in ("headphone mode"). While held for speech, recognition keeps running and a transcript is
+   * passed to onInterrupt only when accept() says it is an allowed interrupt command. Off unless enabled()
+   * returns true, because with loudspeakers the microphone can hear SAARTHI's own voice.
+   */
+  interrupt?: { enabled: () => boolean; accept: (transcript: string) => boolean; onInterrupt: (transcript: string) => void }
 }
 
 export class VoiceSession {
@@ -78,6 +84,8 @@ export class VoiceSession {
   private timer: ReturnType<typeof setTimeout> | undefined
   private silenceTimer: ReturnType<typeof setTimeout> | undefined
   private lastTranscript: { key: string; at: number } | null = null
+  private interruptRec: Recognition | null = null
+  private interruptTimer: ReturnType<typeof setTimeout> | undefined
   private readonly o: VoiceSessionOptions
 
   constructor(options: VoiceSessionOptions) {
@@ -119,22 +127,76 @@ export class VoiceSession {
     this.held = false
     this.generation += 1
     this.drop()
+    this.dropInterrupt()
     this.setState(STOP_TO_STATE[reason])
     this.o.onStop(reason)
   }
 
   /** Pause recognition (e.g. while SAARTHI is speaking or processing a command) to prevent mic echo. */
-  hold(nextState: VoiceState = 'paused') {
+  hold(nextState: VoiceState = 'paused', interruptible = false) {
     if (!this.active) return
     this.held = true
     this.generation += 1
     this.drop()
     this.setState(nextState)
+    if (interruptible && this.o.interrupt?.enabled()) this.listenForInterrupt(this.generation)
+    else this.dropInterrupt()
+  }
+
+  /** True while an interrupt-only recogniser is running during speech (headphone mode). */
+  get interruptListening(): boolean {
+    return this.interruptRec !== null
+  }
+
+  private dropInterrupt() {
+    if (this.interruptTimer !== undefined) { clearTimeout(this.interruptTimer); this.interruptTimer = undefined }
+    const current = this.interruptRec
+    this.interruptRec = null
+    try { current?.abort() } catch { /* already ended */ }
+  }
+
+  private listenForInterrupt(gen: number, tries = 0) {
+    this.dropInterrupt()
+    if (!this.active || !this.held || this.generation !== gen) return
+    let r: Recognition
+    try { r = this.o.create() } catch { return }
+    r.lang = this.o.lang()
+    r.continuous = true
+    r.interimResults = false
+    r.maxAlternatives = 1
+    this.interruptRec = r
+    r.onresult = (event) => {
+      if (this.interruptRec !== r || this.generation !== gen || !this.held) return
+      if (!event.results?.length) return
+      const index = Math.min(Math.max(event.resultIndex ?? 0, 0), event.results.length - 1)
+      const result = event.results[index]?.[0]
+      const transcript = result?.transcript?.trim()
+      if (!transcript || result?.isFinal === false) return
+      if (!this.o.interrupt?.accept(transcript)) return
+      this.dropInterrupt()
+      this.lastTranscript = { key: this.o.dedupeKey ? this.o.dedupeKey(transcript.toLocaleLowerCase()) : transcript.toLocaleLowerCase(), at: Date.now() }
+      this.o.interrupt.onInterrupt(transcript)
+    }
+    r.onerror = (event) => {
+      if (this.interruptRec !== r) return
+      const fatal = FATAL_ERRORS[event.error]
+      if (fatal) { this.dropInterrupt(); this.stop(fatal) }
+    }
+    r.onend = () => {
+      if (this.interruptRec !== r) return
+      this.interruptRec = null
+      // Chrome ends continuous recognition after silence; keep the interrupt listener alive while speaking.
+      if (this.active && this.held && this.generation === gen && tries < 50) {
+        this.interruptTimer = setTimeout(() => this.listenForInterrupt(gen, tries + 1), 250)
+      }
+    }
+    try { r.start() } catch { this.interruptRec = null }
   }
 
   /** Resume recognition after TTS or command handling completes, with a brief cooldown to avoid trailing echo. */
   release() {
     if (!this.active || !this.held) return
+    this.dropInterrupt()
     this.held = false
     this.setState('recovering')
     this.later(this.o.releaseDelayMs ?? 300)

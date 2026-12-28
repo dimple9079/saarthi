@@ -8,7 +8,7 @@ type Key =
   | 'stopped' | 'paused' | 'resumed' | 'nothing_to_repeat' | 'auth_help' | 'permission_notice'
   | 'question_captured' | 'question_submitting' | 'field_focused'
   | 'confirm_signin' | 'confirm_register'
-  | 'answer_heard' | 'answer_entered' | 'answer_discarded' | 'answer_no_active'
+  | 'headphone_on' | 'headphone_off' | 'answer_heard' | 'answer_entered' | 'answer_discarded' | 'answer_no_active'
   | 'answer_nothing_pending' | 'answer_question_missing' | 'answer_help' | 'lesson_help' | 'teacher_help'
   | 'session_ended' | 'session_silence' | 'confirm_logout' | 'logged_out' | 'confirm_logout_all' | 'logged_out_all' | 'no_headings'
 
@@ -99,6 +99,16 @@ const M: Record<Key, Record<ExistingVoiceLang, (x?: string) => string>> = {
     en: () => 'Do you want to create this account now? Say yes to continue, or no to cancel.',
     hi: () => 'क्या आप अभी यह खाता बनाना चाहते हैं? आगे बढ़ने के लिए हाँ, या रद्द करने के लिए नहीं बोलिए।',
     hinglish: () => 'Kya aap abhi account banana chahte hain? Aage badhne ke liye haan boliye, ya cancel ke liye nahi.',
+  },
+  headphone_on: {
+    en: () => 'Headphone mode is on. While I am speaking you can say stop, pause, repeat, or next section to interrupt me. Use headphones, otherwise the microphone may hear my voice.',
+    hi: () => 'हेडफोन मोड चालू है। मेरे बोलते समय आप रुको, बंद करो, दोबारा या अगला अनुभाग बोलकर मुझे रोक सकते हैं। हेडफोन लगाइए, वरना माइक्रोफोन मेरी आवाज़ सुन सकता है।',
+    hinglish: () => 'Headphone mode on hai. Mere bolte waqt aap ruko, band karo, dobara ya next section bolkar mujhe rok sakte hain. Headphones lagaiye, warna mic meri awaaz sun sakta hai.',
+  },
+  headphone_off: {
+    en: () => 'Headphone mode is off. Say pause or stop in the short gap after I finish speaking, or press Escape.',
+    hi: () => 'हेडफोन मोड बंद है। मेरे बोलने के बाद के छोटे अंतराल में रुको या बंद करो बोलें, या Escape दबाएँ।',
+    hinglish: () => 'Headphone mode off hai. Mere bolne ke baad chhote gap mein ruko ya band karo boliye, ya Escape dabaiye.',
   },
   answer_heard: {
     en: (x) => `I heard ${x}. Say yes or confirm answer to enter it, say correct answer is followed by your correction, or say no to cancel.`,

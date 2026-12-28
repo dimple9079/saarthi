@@ -1,10 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { PageHeading, useAnnounce } from '../lib/a11y'
 import { api, ApiError } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import type { User } from '../lib/types'
 import { speechRecognitionAvailable, usePageCommands } from '../lib/voice/VoiceProvider'
+import { HEADPHONE_EVENT, getHeadphoneMode, setHeadphoneMode } from '../lib/voice/headphoneMode'
 
 type Field = 'content_language' | 'explanation_language' | 'voice_command_language' | 'voice_response_language'
 
@@ -27,6 +28,12 @@ export default function SettingsPage() {
   const announce = useAnnounce()
   const [saving, setSaving] = useState<Field | null>(null)
   const [signingOutAll, setSigningOutAll] = useState(false)
+  const [headphones, setHeadphones] = useState(getHeadphoneMode)
+  useEffect(() => {
+    const sync = () => setHeadphones(getHeadphoneMode())
+    window.addEventListener(HEADPHONE_EVENT, sync)
+    return () => window.removeEventListener(HEADPHONE_EVENT, sync)
+  }, [])
 
   async function handleLogoutAll() {
     if (signingOutAll) return
@@ -102,6 +109,22 @@ export default function SettingsPage() {
           <li>Speech: "stop" or "bas" stops speaking, "pause" or "ruko" pauses, "resume" or "jari rakho" continues, "repeat" or "dobara" repeats the last reply.</li>
           <li>Anywhere: "dashboard", "wapas jao", "help".</li>
         </ul>
+      </section>
+      <section aria-labelledby="interrupt-heading" className="mt-6 card-soft p-5 sm:p-7">
+        <h2 id="interrupt-heading" className="h2">Interrupting SAARTHI by voice</h2>
+        <label className="option mt-2">
+          <input type="checkbox" checked={headphones} aria-describedby="headphone-hint"
+            onChange={(e) => {
+              setHeadphoneMode(e.target.checked)
+              announce(e.target.checked ? 'Headphone mode on. You can say stop, pause, repeat or next section while SAARTHI is speaking.' : 'Headphone mode off.')
+            }} />
+          <span>Headphone mode: let me say stop, pause, repeat or next section while SAARTHI is speaking</span>
+        </label>
+        <p id="headphone-hint" className="hint mt-2">
+          Use this only with headphones or earphones. With loudspeakers the microphone can hear SAARTHI's own voice. When it is off,
+          the microphone is closed while SAARTHI speaks; say pause or stop in the short gap after it finishes, or press Escape at any time.
+          This choice is saved on this device only. You can also say "headphone mode on" or "headphone mode off".
+        </p>
       </section>
       <section aria-labelledby="voice-privacy-heading" className="mt-6 card-soft p-5 sm:p-7">
         <h2 id="voice-privacy-heading" className="h2">Voice and privacy</h2>

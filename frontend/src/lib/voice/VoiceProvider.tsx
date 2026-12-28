@@ -7,6 +7,7 @@ import type { ProgressSummary, User } from '../types'
 import { matchTopics, parseCommand, type Intent } from './intents'
 import { say, SPEECH_LANG, type VoiceLang } from './messages'
 import { VoiceSession, type Recognition, type StopReason, type VoiceState } from './session'
+import { INTERRUPT_INTENTS, getHeadphoneMode, setHeadphoneMode } from './headphoneMode'
 
 export type PageAction =
   | 'next_question' | 'previous_question' | 'repeat' | 'read_options' | 'check_answer' | 'submit' | 'next_topic' | 'previous_topic'
@@ -323,7 +324,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     const active = Boolean(s?.active)
     if (!active && !forceSpeak) return false
     const lang = responseLangRef.current
-    if (s?.active) s.hold('speaking')
+    if (s?.active) s.hold('speaking', true)
     const spoke = speak(text, lang, () => {
       if (s?.active) s.release()
       onDone?.()
@@ -393,6 +394,11 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
             }
           })
       },
+      interrupt: {
+        enabled: getHeadphoneMode,
+        accept: (transcript) => transcript.trim().split(/\s+/).length <= 4 && INTERRUPT_INTENTS.has(parseCommand(transcript).type),
+        onInterrupt: (transcript) => { void runRef.current(transcript, true) },
+      },
       onError: (reason) => {
         announce(say(STOP_KEY[reason], responseLangRef.current), 'assertive')
       },
@@ -448,6 +454,11 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     if (intent.type !== 'yes' && intent.type !== 'no') pending.current = null
 
     switch (intent.type) {
+      case 'headphone_mode': {
+        setHeadphoneMode(intent.on)
+        reply = say(intent.on ? 'headphone_on' : 'headphone_off', lang)
+        break
+      }
       case 'stop_listening': {
         const msg = say('session_ended', lang)
         stopListening()
@@ -759,7 +770,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       lastReply.current = reply
       // Spoken commands get a spoken reply; typed commands rely on the live region (and the user's screen reader).
       if (viaSpeech) {
-        if (s?.active) s.hold()
+        if (s?.active) s.hold('speaking', true)
         if (!speak(reply, lang, () => { if (s?.active) s.release() })) {
           announce(reply)
           if (s?.active) s.release()

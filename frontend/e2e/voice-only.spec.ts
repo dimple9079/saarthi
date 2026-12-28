@@ -49,7 +49,7 @@ async function fakeVoice(page: Page) {
         if (current !== u) return
         spoken.push(u.text)
         u.onstart?.()
-        timer = window.setTimeout(() => { if (current !== u) return; current = null; u.onend?.(); next() }, 60)
+        timer = window.setTimeout(() => { if (current !== u) return; current = null; u.onend?.(); next() }, Number(w.__ttsMs ?? 60))
       }, 5)
     }
     Object.defineProperty(window, 'speechSynthesis', {
@@ -160,4 +160,48 @@ test('voice only: lesson, practice, assessment and progress without touching the
 
   // Nothing was clicked: the journey above ran on voice alone. Keep the transcript for diagnosis.
   test.info().annotations.push({ type: 'spoken', description: (await allSpoken(page)).slice(0, 4000) })
+})
+
+test('headphone mode: "ruko" interrupts SAARTHI while it is speaking, and is off by default', async ({ page }) => {
+  test.setTimeout(120_000)
+  await fakeVoice(page)
+  const email = `e2e.bargein.${Date.now()}@example.com`
+  expect((await page.request.post('/api/auth/register', { data: { email, password: 'e2e-password-1', display_name: 'Barge In', class_level: 11 }, headers: HDR })).status()).toBe(201)
+  await page.goto('/')
+  await expect(page.getByRole('heading', { level: 1, name: /Welcome/ })).toBeVisible()
+  await page.keyboard.press('Alt+Shift+V')
+  await say(page, 'open position and displacement', /Opening Position and displacement/i)
+  const hear = (t: string) => page.evaluate((x) => (window as unknown as { __hear: (t: string) => boolean }).__hear(x), t)
+  const position = page.locator('#listen-position')
+
+  // Off by default: while a long section is being spoken the microphone is closed, so "ruko" is not heard.
+  await page.evaluate(() => { (window as unknown as Record<string, unknown>).__ttsMs = 4000 })
+  await say(page, 'start lesson', /Overview/i)
+  await expect(position).toContainText('Playing')
+  await page.waitForTimeout(400)
+  expect(await hear('ruko')).toBe(false)
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('group', { name: 'Lesson narration controls' }).getByRole('button', { name: 'Play from the start' })).toBeVisible()
+
+  // Turn it on by voice; the reply warns that headphones are needed.
+  await page.evaluate(() => { (window as unknown as Record<string, unknown>).__ttsMs = 60 })
+  await say(page, 'headphone mode on', /Headphone mode is on.*headphones/i)
+  await page.evaluate(() => { (window as unknown as Record<string, unknown>).__ttsMs = 4000 })
+  await say(page, 'start lesson', /Overview/i)
+  await expect(position).toContainText('Playing')
+  // Narration that the microphone picks up is ignored; only a short interrupt command acts.
+  await expect.poll(() => hear('to describe motion along a straight line we choose an origin')).toBe(true)
+  await expect(position).toContainText('Playing')
+  await expect.poll(() => hear('ruko')).toBe(true)
+  await expect(position).toContainText('Paused at')
+  await expect(page.getByRole('group', { name: 'Lesson narration controls' }).getByRole('button', { name: 'Continue' })).toBeVisible()
+
+  // The setting is visible and operable on the Settings page too.
+  await page.evaluate(() => { (window as unknown as Record<string, unknown>).__ttsMs = 60 })
+  await page.keyboard.press('Escape')
+  await say(page, 'settings', /settings/i)
+  const box = page.getByRole('checkbox', { name: /Headphone mode/ })
+  await expect(box).toBeChecked()
+  await say(page, 'headphone mode band karo', /Headphone mode is off/i)
+  await expect(box).not.toBeChecked()
 })

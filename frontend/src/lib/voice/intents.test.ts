@@ -158,3 +158,12 @@ describe('ambiguous topic requests', () => {
   })
 })
 
+describe('headphone mode commands', () => {
+  it('turns headphone mode on and off in English, Hinglish and Hindi without being read as stop', () => {
+    expect(parseCommand('headphone mode on')).toEqual({ type: 'headphone_mode', on: true })
+    expect(parseCommand('headphone mode chalu karo')).toEqual({ type: 'headphone_mode', on: true })
+    expect(parseCommand('headphone mode band karo')).toEqual({ type: 'headphone_mode', on: false })
+    expect(parseCommand('हेडफोन मोड बंद करो')).toEqual({ type: 'headphone_mode', on: false })
+    expect(parseCommand('band karo')).toEqual({ type: 'stop_speaking' })
+  })
+})
