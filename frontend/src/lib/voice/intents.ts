@@ -21,7 +21,7 @@ export type Intent =
   | { type: 'assessment' }
   | { type: 'ask_teacher' }
   | { type: 'progress' }
-  | { type: 'explain_simple'; language: 'en' | 'hi' }
+  | { type: 'explain_simple'; language?: 'en' | 'hi' | 'hinglish' }
   | { type: 'edit_answer' }
   | { type: 'send_question' }
   | { type: 'dictate_question'; question: string }
@@ -164,7 +164,12 @@ export function parseCommand(raw: string): Intent {
   if (
     (has(t, ['explain', 'samjhao', 'samjhaao', 'समझाओ', 'समझाइए', 'समझा दो']) || t.includes('simple hindi'))
     && has(t, ['simple', 'simply', 'aasaan', 'asan', 'सरल', 'आसान', 'hindi', 'हिंदी'])
-  ) return { type: 'explain_simple', language: has(t, ['hindi', 'हिंदी']) ? 'hi' : 'en' }
+  ) {
+    const language = has(t, ['hindi', 'हिंदी']) ? 'hi'
+      : has(t, ['hinglish']) ? 'hinglish'
+        : has(t, ['english', 'अंग्रेज़ी', 'अंग्रेजी']) ? 'en' : undefined
+    return { type: 'explain_simple', ...(language ? { language } : {}) }
+  }
   if (has(t, ['check', 'jaancho', 'jancho', 'तपासा', 'जाँचो', 'जांचो', 'चेक']) && !has(t, SUBJECTS.chemistry)) return { type: 'check_answer' }
   if (has(t, ['ask now', 'send question', 'send it', 'sawal bhejo', 'प्रश्न भेजो', 'सवाल भेजो'])) return { type: 'send_question' }
 
