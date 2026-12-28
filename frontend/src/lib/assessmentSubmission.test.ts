@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   clearAssessmentSubmissionKey,
+  clearAllAssessmentSubmissionKeys,
   getAssessmentSubmissionKey,
   storeNewAssessmentSubmissionKey,
 } from './assessmentSubmission'
 
 describe('assessment submission keys', () => {
-  beforeEach(() => localStorage.clear())
+  beforeEach(() => { localStorage.clear(); clearAllAssessmentSubmissionKeys() })
   afterEach(() => vi.restoreAllMocks())
 
   it('reuses a persisted key for safe retries and refreshes', () => {
