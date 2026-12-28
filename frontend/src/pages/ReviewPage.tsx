@@ -128,9 +128,10 @@ export function ReviewTopicPage() {
   const { user } = useAuth()
   const announce = useAnnounce()
   const isReviewer = user?.role === 'reviewer'
-  const topics = useApi<TopicSummary[]>(isReviewer ? '/api/review/topics' : null)
-  const questions = useApi<RQ[]>(isReviewer ? `/api/review/topics/${topicId}/questions?language=${language}` : null)
+  const topics = useApi<TopicSummary[]>(isReviewer ? `/api/review/topics?refresh=${reloadKey}` : null)
+  const questions = useApi<RQ[]>(isReviewer ? `/api/review/topics/${topicId}/questions?language=${language}&refresh=${reloadKey}` : null)
   const [records, setRecords] = useState<Rec[]>([])
+  const [reloadKey, setReloadKey] = useState(0)
   const [target, setTarget] = useState('lesson')
   const [verdict, setVerdict] = useState<keyof typeof VERDICT>('approved')
   const [checks, setChecks] = useState<string[]>([])
@@ -173,6 +174,7 @@ export function ReviewTopicPage() {
         notes,
       })
       setRecords((r) => [...r, rec])
+      setReloadKey((key) => key + 1)
       setNotes('')
       setChecks([])
       announce(`Review saved: ${qLabel(rec.question_id)}, ${VERDICT[rec.verdict]}, ${TYPE[rec.reviewer_type]}.`)
