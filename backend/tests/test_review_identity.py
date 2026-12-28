@@ -42,5 +42,27 @@ def test_allowlisted_reviewer_identity_is_assigned_server_side(client, monkeypat
         )
         assert response.status_code == 201, response.text
         assert response.json()["reviewer_type"] == "independent_teacher"
+        assert response.json()["content_language"] == "en"
+        assert response.json()["content_version"] == 1
+        assert response.json()["content_id"] is not None
     finally:
         get_settings.cache_clear()
+
+def test_question_review_records_exact_question_version(client):
+    assert client.post("/api/auth/login", json=REVIEWER, headers=HDR).status_code == 200
+    topic = client.get("/api/review/topics").json()[0]
+    questions = client.get(f"/api/review/topics/{topic['topic_id']}/questions").json()
+    question = questions[0]
+    response = client.post(
+        "/api/review/records",
+        json={
+            "topic_id": topic["topic_id"],
+            "question_id": question["id"],
+            "verdict": "approved",
+            "checks": ["answer_key"],
+        },
+        headers=HDR,
+    )
+    assert response.status_code == 201, response.text
+    assert response.json()["question_version"] == 1
+    assert response.json()["content_id"] is None
