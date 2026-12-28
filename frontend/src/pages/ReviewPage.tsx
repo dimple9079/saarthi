@@ -114,7 +114,6 @@ export function ReviewTopicPage() {
   const questions = useApi<RQ[]>(isReviewer ? `/api/review/topics/${topicId}/questions` : null)
   const [records, setRecords] = useState<Rec[]>([])
   const [target, setTarget] = useState('lesson')
-  const [rtype, setRtype] = useState<'build_team' | 'independent_teacher'>('build_team')
   const [verdict, setVerdict] = useState<keyof typeof VERDICT>('approved')
   const [checks, setChecks] = useState<string[]>([])
   const [notes, setNotes] = useState('')
@@ -149,7 +148,6 @@ export function ReviewTopicPage() {
       const rec = await api.post<Rec>('/api/review/records', {
         topic_id: Number(topicId),
         question_id: target === 'lesson' ? null : Number(target),
-        reviewer_type: rtype,
         verdict,
         checks,
         notes,
@@ -210,12 +208,7 @@ export function ReviewTopicPage() {
               {questions.data?.map((q) => <option key={q.id} value={q.id}>{qLabel(q.id)}</option>)}
             </select>
           </div>
-          <fieldset>
-            <legend className="font-bold mb-2">Reviewer type</legend>
-            {(Object.keys(TYPE) as (keyof typeof TYPE)[]).map((k) => (
-              <label key={k} className="option mb-2"><input type="radio" name="rtype" value={k} checked={rtype === k} onChange={() => setRtype(k)} /> {TYPE[k]}</label>
-            ))}
-          </fieldset>
+          <p className="hint">Reviewer provenance is assigned by the server from the signed-in account. Independent-teacher status cannot be selected here.</p>
           <fieldset>
             <legend className="font-bold mb-2">Verdict</legend>
             {(Object.keys(VERDICT) as (keyof typeof VERDICT)[]).map((k) => (
