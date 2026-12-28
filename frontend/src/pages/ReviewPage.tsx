@@ -86,8 +86,8 @@ export function ReviewListPage() {
       {loading && <Loading what="topics" />}
       {error && <ErrorMessage error={error} />}
       {data && (
-        <div className="table-wrap atlas-review-table" tabIndex={0} role="region" aria-label="Topics awaiting review"><table className="w-full border-collapse">
-          <caption className="text-left font-semibold p-3">{data.length} topics, {data.reduce((a, t) => a + t.questions, 0)} questions</caption>
+        <div className="table-wrap atlas-review-table" tabIndex={0} role="region" aria-label="Lesson versions available for review"><table className="w-full border-collapse">
+          <caption className="text-left font-semibold p-3">{data.length} lesson versions, {data.reduce((a, t) => a + t.questions, 0)} latest questions</caption>
           <thead>
             <tr>
               <th scope="col" className="text-left p-3 bg-[var(--bg-2)]">Topic</th>
