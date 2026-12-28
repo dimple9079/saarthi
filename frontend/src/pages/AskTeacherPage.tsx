@@ -27,7 +27,9 @@ export default function AskTeacherPage() {
   const topic = useApi<PracticeSet>(topicId ? `/api/topics/${topicId}/practice` : null)
   const status = useApi<{ configured: boolean }>('/api/ai-teacher/status')
   const voiceExplainRequest = searchParams.get('voice_explain') === '1' ? searchParams.get('request') : null
-  const voiceExplainLanguage = searchParams.get('language') === 'hi' ? 'hi' : 'en'
+  const requestedVoiceExplainLanguage = searchParams.get('language')
+  const voiceExplainLanguage = requestedVoiceExplainLanguage === 'hi' || requestedVoiceExplainLanguage === 'hinglish'
+    ? requestedVoiceExplainLanguage : 'en'
   const [question, setQuestion] = useState(voiceExplainRequest ? 'Explain this topic simply.' : '')
   const [lang, setLang] = useState<string>(voiceExplainRequest ? voiceExplainLanguage : user?.explanation_language ?? 'en')
   const [busy, setBusy] = useState(false)
@@ -115,6 +117,7 @@ export default function AskTeacherPage() {
     try {
       const r = await api.post<AskResult>('/api/ai-teacher/ask', {
         question: q, explanation_language: lang, topic_id: topicId ? Number(topicId) : null,
+        quick_explain: Boolean(voiceExplainRequest),
       })
       setAsked(q)
       setResult(r)
