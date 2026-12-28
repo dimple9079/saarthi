@@ -53,14 +53,18 @@ def topic_has_approved_content(db: Session, topic_id: int) -> bool:
 
 
 def approved_questions(db: Session, topic_id: int, kind) -> list:
+    """Return only the latest approved version of each logical question."""
     from app.models import Question
 
     stmt = (
         select(Question)
         .where(Question.topic_id == topic_id, Question.kind == kind, Question.status == ContentStatus.approved)
-        .order_by(Question.order)
+        .order_by(Question.order, Question.version.desc(), Question.id.desc())
     )
-    return list(db.scalars(stmt).all())
+    latest: dict[tuple[str, str], Question] = {}
+    for question in db.scalars(stmt).all():
+        latest.setdefault((question.slug, question.language), question)
+    return sorted(latest.values(), key=lambda q: (q.order, q.id))
 
 
 def approved_corpus(db: Session, language: str = "en") -> list[TopicContent]:
