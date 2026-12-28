@@ -97,7 +97,8 @@ def review_topics(db: Session = Depends(get_db), _: User = Depends(require_revie
         )
         out.append(TopicReviewSummary(
             topic_id=tid, title=topic.title, questions=nq,
-            build_team_reviews=len(recs) - len(indep), independent_reviews=len(indep),
+            build_team_reviews=sum(r.reviewer_type == ReviewerType.build_team for r in recs),
+            independent_reviews=len(indep),
             independently_approved=bool(latest_lesson and latest_lesson.verdict == ReviewVerdict.approved),
         ))
     return out
