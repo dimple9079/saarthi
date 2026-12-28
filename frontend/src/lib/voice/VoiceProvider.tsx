@@ -623,8 +623,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
         reply = explanationLanguage === 'hi'
           ? 'इस पाठ को सरल हिंदी में समझाने के लिए AI Teacher से पूछ रही हूँ।'
           : explanationLanguage === 'hinglish' ? 'AI Teacher se is lesson ko simple Hinglish mein samjhane ko keh rahe hain.'
-            : explanationLanguage === 'mr' ? 'AI शिक्षकांना हा धडा सोप्या भाषेत समजावून सांगायला सांगत आहे.'
-              : 'Asking the AI Teacher to explain this lesson simply.'
+            : 'Asking the AI Teacher to explain this lesson simply.'
         break
       }
       case 'set_language': {
