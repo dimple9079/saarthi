@@ -14,8 +14,13 @@ def test_reviewer_cannot_self_claim_independent_teacher(reviewer):
             "checks": ["ncert_alignment"],
         },
     )
-    assert response.status_code == 403
-    assert "assigned by the server" in response.json()["detail"]
+    assert response.status_code == 201
+    assert response.json()["reviewer_type"] == "build_team"
+    summary = next(
+        item for item in reviewer.get("/api/review/topics").json()
+        if item["topic_id"] == topic["topic_id"]
+    )
+    assert summary["independently_approved"] is False
 
 
 def test_allowlisted_reviewer_identity_is_assigned_server_side(reviewer, monkeypatch):
