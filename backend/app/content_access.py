@@ -67,9 +67,18 @@ def count_approved_topics(db: Session) -> int:
 
 
 def topic_has_approved_content(db: Session, topic_id: int) -> bool:
-    stmt = select(TopicContent.id).where(
-        TopicContent.topic_id == topic_id, TopicContent.status == ContentStatus.approved
-    ).limit(1)
+    """Student access gate: approved lesson content AND a chapter published to students."""
+    stmt = (
+        select(TopicContent.id)
+        .join(Topic, Topic.id == TopicContent.topic_id)
+        .join(Chapter, Chapter.id == Topic.chapter_id)
+        .where(
+            TopicContent.topic_id == topic_id,
+            TopicContent.status == ContentStatus.approved,
+            Chapter.availability == Availability.available,
+        )
+        .limit(1)
+    )
     return db.scalar(stmt) is not None
 
 
