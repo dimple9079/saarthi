@@ -324,6 +324,11 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const topics = useRef<AvailableTopic[] | null>(null)
   const pathRef = useRef(location.pathname)
   pathRef.current = location.pathname
+  // Keep the originating class/subject while a selected chapter is open, so chapter
+  // commands continue to resolve against the same syllabus context after navigation.
+  const chapterSubjectRef = useRef<{ classLevel: string; subject: string } | null>(null)
+  const subjectRoute = location.pathname.match(/^\/class\/(11|12)\/(physics|chemistry|biology|mathematics)$/)
+  if (subjectRoute) chapterSubjectRef.current = { classLevel: subjectRoute[1], subject: subjectRoute[2] }
   // A consequential action (assessment submission) waiting for a spoken or typed "yes".
   const pending = useRef<{ action: PageAction; path: string; expires: number; prompt: string } | null>(null)
   const lastReply = useRef('')
@@ -734,7 +739,11 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       }
       case 'list_chapters': case 'open_chapter_number': {
         const subjectMatch = pathRef.current.match(/^\/class\/(11|12)\/(physics|chemistry|biology|mathematics)$/)
-        if (!subjectMatch) {
+        const chapterRoute = pathRef.current.match(/^\/chapters\/\d+$/)
+        const subjectContext = subjectMatch
+          ? { classLevel: subjectMatch[1], subject: subjectMatch[2] }
+          : chapterRoute ? chapterSubjectRef.current : null
+        if (!subjectContext) {
           reply = lang === 'hi' ? 'पहले कक्षा और विषय खोलिए, फिर अध्यायों की सूची माँगिए।'
             : lang === 'mr' ? 'आधी वर्ग आणि विषय उघडा, मग प्रकरणांची यादी विचारा.'
               : lang === 'hinglish' ? 'Pehle class aur subject kholiye, phir chapters ki list maangiye.'
@@ -742,7 +751,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
           break
         }
         try {
-          const curriculum = await api.get<SubjectChapters>(`/api/curriculum/${subjectMatch[1]}/${subjectMatch[2]}`)
+          const curriculum = await api.get<SubjectChapters>(`/api/curriculum/${subjectContext.classLevel}/${subjectContext.subject}`)
           const chapters = curriculum.chapters.filter((chapter) => chapter.availability === 'available')
           if (intent.type === 'open_chapter_number') {
             const selected = curriculum.chapters.find((chapter) => chapter.number === intent.index)
