@@ -85,11 +85,11 @@ const QUESTION = ['question', 'sawal', 'sawaal', 'savaal', 'prashn', 'prashna', 
 const TOPIC = ['topic', 'lesson', 'paath', 'टॉपिक', 'पाठ', 'विषय', 'धडा']
 const OPEN = ['open', 'go to', 'show', 'kholo', 'khol do', 'dikhao', 'chalo', 'le chalo', 'jao', 'उघडा', 'उघड', 'दाखवा', 'खोलो', 'दिखाओ', 'चलो', 'जाओ', 'पर जाओ']
 const TOPIC_INDEX: Record<string, number> = {
-  '1': 1, '2': 2, '3': 3, '4': 4,
-  one: 1, first: 1, two: 2, second: 2, three: 3, third: 3, four: 4, fourth: 4,
-  ek: 1, pehla: 1, pahla: 1, pehli: 1, pahli: 1, do: 2, dusra: 2, doosra: 2, dusri: 2, teesra: 3, tisra: 3, chautha: 4, chotha: 4,
-  एक: 1, पहला: 1, पहली: 1, पहले: 1, दो: 2, दूसरा: 2, दूसरी: 2, दूसरे: 2, तीन: 3, तीसरा: 3, तीसरी: 3, चौथा: 4, चौथी: 4,
-  पहिला: 1, पहिली: 1, दुसरा: 2, दुसरी: 2, तिसरा: 3, तिसरी: 3,
+  '1': 1, '2': 2, '3': 3, '4': 4, '5': 5,
+  one: 1, first: 1, two: 2, second: 2, three: 3, third: 3, four: 4, fourth: 4, five: 5, fifth: 5,
+  ek: 1, pehla: 1, pahla: 1, pehli: 1, pahli: 1, do: 2, dusra: 2, doosra: 2, dusri: 2, teesra: 3, tisra: 3, chautha: 4, chotha: 4, paanch: 5, panch: 5, pachwa: 5, paanchwa: 5,
+  एक: 1, पहला: 1, पहली: 1, पहले: 1, दो: 2, दूसरा: 2, दूसरी: 2, दूसरे: 2, तीन: 3, तीसरा: 3, तीसरी: 3, चौथा: 4, चौथी: 4, पाँच: 5, पांच: 5, पाँचवाँ: 5, पाँचवा: 5, पाँचवी: 5, पांचवा: 5,
+  पहिला: 1, पहिली: 1, दुसरा: 2, दुसरी: 2, तिसरा: 3, तिसरी: 3, पाच: 5, पाचवा: 5,
 }
 const TOPIC_WORD = '(?:topic|lesson|टॉपिक|टॉपिक्स|पाठ|विषय|धडा|धडे)'
 
