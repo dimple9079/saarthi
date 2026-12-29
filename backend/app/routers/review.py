@@ -12,12 +12,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.content_access import latest_content, latest_questions
+from app.content_access import approved_content, approved_questions, latest_content, latest_questions
 from app.db import get_db
 from app.deps import get_current_user
-from app.models import ContentReview, ContentStatus, Question, QuestionKind, ReviewerType, ReviewVerdict, Role, Topic, TopicContent, User
+from app.models import Availability, Chapter, ContentReview, ContentStatus, Question, QuestionKind, ReviewerType, ReviewVerdict, Role, Topic, TopicContent, User
 
 router = APIRouter(prefix="/api/review", tags=["review"])
+
+REVIEW_GATED_CHAPTERS = {"current-electricity", "straight-lines", "chemical-bonding-and-molecular-structure", "cell-the-unit-of-life"}
 
 CHECKS = (
     "ncert_alignment", "terminology", "calculations", "units", "equations",
@@ -29,6 +31,28 @@ def require_reviewer(user: User = Depends(get_current_user)) -> User:
     if user.role != Role.reviewer:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Reviewer access only.")
     return user
+
+
+def _refresh_under_development_chapter(db: Session, topic_id: int) -> None:
+    """Publish a new showcase chapter only after every lesson and both question sets are approved."""
+    topic = db.get(Topic, topic_id)
+    if topic is None:
+        return
+    chapter = db.get(Chapter, topic.chapter_id)
+    if chapter is None or chapter.slug not in REVIEW_GATED_CHAPTERS:
+        return
+    topics = db.scalars(select(Topic).where(Topic.chapter_id == chapter.id)).all()
+    complete = bool(topics)
+    for item in topics:
+        has_lesson = approved_content(db, item.id, "en") is not None
+        has_practice = bool(approved_questions(db, item.id, QuestionKind.practice))
+        has_assessment = bool(approved_questions(db, item.id, QuestionKind.assessment))
+        if not (has_lesson and has_practice and has_assessment):
+            complete = False
+            break
+    chapter.availability = Availability.available if complete else Availability.under_development
+    for item in topics:
+        item.availability = Availability.available if complete else Availability.under_development
 
 
 def assigned_reviewer_type(user: User) -> ReviewerType:
@@ -185,6 +209,7 @@ def create_record(data: ReviewIn, db: Session = Depends(get_db), user: User = De
         verdict=ReviewVerdict(data.verdict), checks=list(data.checks), notes=data.notes.strip(),
     )
     db.add(rec)
+    _refresh_under_development_chapter(db, data.topic_id)
     db.commit()
     return ReviewOut.model_validate(rec, from_attributes=True)
 
