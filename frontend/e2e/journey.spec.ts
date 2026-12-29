@@ -188,7 +188,7 @@ test('keyboard-only practice, assessment submission, results and formats page', 
   await (await tabTo(page, /Class XII Biology/)).press('Enter')
   await (await tabTo(page, /Organisms and Populations/)).press('Enter')
   await (await tabTo(page, "Population attributes and growth curves")).press('Enter')
-  await expect(page.getByRole('heading', { level: 1, name: /monohybrid/ })).toBeFocused()
+  await expect(page.getByRole('heading', { level: 1, name: /Population attributes and growth curves/ })).toBeFocused()
 
   // Visible focus indicator: a focused link has a 3px outline (not colour alone).
   const link = await tabTo(page, /Practice questions/)
