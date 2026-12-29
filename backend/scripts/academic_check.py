@@ -80,7 +80,7 @@ EXPECTED = {
     "five-x2-at-2": (10 * 2, None, "d(5x²)/dx = 10x at x=2"),
     "quadratic-at-1": (2 * 1 + 4, None, "d(x²+4x)/dx = 2x+4 at x=1"),
     "tangent-x2-at-4": (2 * 4, None, "slope = 2x at x=4"),
-    "constant-derivative": (0, None, "derivative of a constant"),
+    "sqrt-approx-410": (2 + 0.1 / 4, None, "differential estimate near x=4"),
     "stationary-x-cubic": (2, None, "3x(x−2)=0"),
     "f-at-zero": (2, None, "f(0)=0−0+2"),
     "f-at-two": (2**3 - 3 * 2**2 + 2, None, "f(2)=8−12+2"),
