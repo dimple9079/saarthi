@@ -91,9 +91,9 @@ T_INTERACTIONS = lesson(
             ["Stable", 33, 34, 33],
             ["Declining", 20, 45, 35]
         ], "Expanding: 40, 40, 20 percent. Stable: 33, 34, 33 percent. Declining: 20, 45, 35 percent. These are schematic teaching examples, not measured population data."),
-        example("Classifying an interaction", "A bird eats ticks from the body of a large mammal. The bird gains food and the mammal loses parasites. Classify the interaction.", [
-            "The bird receives food, so it benefits.",
-            "The mammal has fewer parasites, so it also benefits.",
+        example("Classifying mutualism", "A bee obtains nectar from a flower while transferring pollen between flowers of the same species. Classify the interaction.", [
+            "The bee obtains food in the form of nectar, so it benefits.",
+            "The flowering plant receives pollination, which supports reproduction, so it benefits.",
             "Both partners benefit, which is represented by plus and plus."
         ], "This is mutualism, represented by + / +."),
         note("tip", "For a spoken age-pyramid description, identify the three age groups first, then compare the width or percentage of each group. Do not rely on colour alone."),
