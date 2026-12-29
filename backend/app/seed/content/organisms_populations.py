@@ -1,5 +1,5 @@
 """Class XII Biology: Organisms and Populations. Accessible descriptions of ecological graphs and diagrams."""
-from app.seed.blocks import definition, example, graph, key_points, lesson, note, table, text
+from app.seed.blocks import definition, equation, example, graph, key_points, lesson, note, table, text
 
 T_POPULATION = lesson(
     "A population is a group of individuals of the same species living in a defined area. Population size changes through births, deaths, immigration and emigration. Growth curves show how resources affect population growth.",
