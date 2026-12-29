@@ -6,7 +6,7 @@ APPROVED content can ever be returned. Do not query TopicContent directly elsewh
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models import ContentStatus, TopicContent
+from app.models import Availability, Chapter, ContentStatus, Topic, TopicContent
 
 
 def approved_content(db: Session, topic_id: int, language: str) -> TopicContent | None:
@@ -45,13 +45,23 @@ def approved_languages(db: Session, topic_id: int) -> list[str]:
 
 
 def topic_ids_with_approved_content(db: Session) -> set[int]:
-    stmt = select(TopicContent.topic_id).where(TopicContent.status == ContentStatus.approved).distinct()
+    """Approved topics belonging to chapters currently published in the student curriculum."""
+    stmt = (
+        select(TopicContent.topic_id)
+        .join(Topic, Topic.id == TopicContent.topic_id)
+        .join(Chapter, Chapter.id == Topic.chapter_id)
+        .where(TopicContent.status == ContentStatus.approved, Chapter.availability == Availability.available)
+        .distinct()
+    )
     return set(db.scalars(stmt).all())
 
 
 def count_approved_topics(db: Session) -> int:
-    stmt = select(func.count(func.distinct(TopicContent.topic_id))).where(
-        TopicContent.status == ContentStatus.approved
+    stmt = (
+        select(func.count(func.distinct(TopicContent.topic_id)))
+        .join(Topic, Topic.id == TopicContent.topic_id)
+        .join(Chapter, Chapter.id == Topic.chapter_id)
+        .where(TopicContent.status == ContentStatus.approved, Chapter.availability == Availability.available)
     )
     return db.scalar(stmt) or 0
 
@@ -101,7 +111,13 @@ def approved_corpus(db: Session, language: str = "en") -> list[TopicContent]:
     """All latest approved lesson versions in a language: the ONLY material AI retrieval may use."""
     rows = db.scalars(
         select(TopicContent)
-        .where(TopicContent.language == language, TopicContent.status == ContentStatus.approved)
+        .join(Topic, Topic.id == TopicContent.topic_id)
+        .join(Chapter, Chapter.id == Topic.chapter_id)
+        .where(
+            TopicContent.language == language,
+            TopicContent.status == ContentStatus.approved,
+            Chapter.availability == Availability.available,
+        )
         .order_by(TopicContent.topic_id, TopicContent.version.desc())
     ).all()
     latest: dict[int, TopicContent] = {}

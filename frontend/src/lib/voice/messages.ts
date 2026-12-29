@@ -30,9 +30,9 @@ const M: Record<Key, Record<ExistingVoiceLang, (x?: string) => string>> = {
     hinglish: (x) => `${x} is page par available nahi hai.`,
   },
   help: {
-    en: () => 'You can say: open a subject or topic, start or resume the lesson, next or previous section, start practice or assessment, next or previous question, choose option A, my answer is, confirm answer, correct answer is, change answer, cancel answer, check answer, repeat, submit, explain this topic simply, tell me my progress, ask the teacher, dashboard, go back, or help.',
-    hi: () => 'आप बोल सकते हैं: विषय या टॉपिक खोलो, पाठ पढ़ो या जारी रखो, अगला या पिछला अनुभाग, अभ्यास या टेस्ट शुरू करो, अगला या पिछला प्रश्न, विकल्प ए चुनो, मेरा जवाब है, जवाब पक्का, जवाब बदलो, जवाब रद्द, जाँचो, दोबारा, जमा करो, इस पाठ को सरल हिंदी में समझाओ, मेरी प्रगति बताओ, शिक्षक से पूछो, डैशबोर्ड, वापस, या मदद।',
-    hinglish: () => 'Aap bol sakte hain: subject ya topic kholo, lesson start ya resume karo, next ya previous section, practice ya assessment start karo, next ya previous question, option A choose karo, my answer is, confirm answer, correct answer is, change answer, cancel answer, check answer, repeat, submit, explain this topic simply, meri progress batao, teacher se poocho, dashboard, go back, ya help.',
+    en: () => 'You can say: open a subject or topic, list topics, open topic number two, start or resume the lesson, next or previous section, start practice or assessment, next or previous question, choose option A, my answer is, confirm answer, correct answer is, change answer, cancel answer, check answer, repeat, submit, explain this topic simply, tell me my progress, ask the teacher, dashboard, go back, or help.',
+    hi: () => 'आप बोल सकते हैं: विषय या टॉपिक खोलो, विषयों की सूची बताओ, दूसरा टॉपिक खोलो, पाठ पढ़ो या जारी रखो, अगला या पिछला अनुभाग, अभ्यास या टेस्ट शुरू करो, अगला या पिछला प्रश्न, विकल्प ए चुनो, मेरा जवाब है, जवाब पक्का, जवाब बदलो, जवाब रद्द, जाँचो, दोबारा, जमा करो, इस पाठ को सरल हिंदी में समझाओ, मेरी प्रगति बताओ, शिक्षक से पूछो, डैशबोर्ड, वापस, या मदद।',
+    hinglish: () => 'Aap bol sakte hain: subject ya topic kholo, topics batao, open topic number two, lesson start ya resume karo, next ya previous section, practice ya assessment start karo, next ya previous question, option A choose karo, my answer is, confirm answer, correct answer is, change answer, cancel answer, check answer, repeat, submit, explain this topic simply, meri progress batao, teacher se poocho, dashboard, go back, ya help.',
   },
   auth_help: {
     en: () => 'You can say focus name, focus email, focus password, focus class, create account, sign in, or help. For your security, enter passwords with your screen reader, keyboard, or password manager. Never speak a password.',
@@ -212,7 +212,7 @@ const MR: Partial<Record<Key, (x?: string) => string>> = {
   not_understood: () => 'माफ करा, तुमची आज्ञा समजली नाही. मदतीसाठी मदत म्हणा.',
   topic_not_found: (x) => `${x} शी जुळणारा उपलब्ध धडा सापडला नाही.`,
   not_here: (x) => `${x} या पानावर उपलब्ध नाही.`,
-  help: () => 'तुम्ही विषय किंवा धडा उघडा, पुढचा किंवा मागचा प्रश्न, उत्तर सांगा, उत्तर निश्चित करा, उत्तर बदला, उत्तर रद्द करा, प्रगती सांगा, धडा सोप्या भाषेत समजावून सांगा, शिक्षकांना विचारा, मागे जा किंवा मदत असे म्हणू शकता.',
+  help: () => 'तुम्ही विषय किंवा धडा उघडा, धड्यांची यादी सांगा, दुसरा धडा उघडा, पुढचा किंवा मागचा प्रश्न, उत्तर सांगा, उत्तर निश्चित करा, उत्तर बदला, उत्तर रद्द करा, प्रगती सांगा, धडा सोप्या भाषेत समजावून सांगा, शिक्षकांना विचारा, मागे जा किंवा मदत असे म्हणू शकता.',
   auth_help: () => 'नाव, ईमेल, पासवर्ड किंवा वर्गाच्या जागेवर जा, खाते तयार करा किंवा साइन इन असे म्हणा. सुरक्षिततेसाठी पासवर्ड स्क्रीन रीडर, कीबोर्ड किंवा पासवर्ड व्यवस्थापक वापरून भरा. पासवर्ड बोलू नका.',
   permission_notice: () => 'आवाज ओळखण्यासाठी ब्राउझरला मायक्रोफोनची परवानगी आवश्यक आहे. ब्राउझर आवाज सेवा वापरू शकतो. पासवर्ड बोलू नका.',
   question_captured: () => 'प्रश्न लिहिला आहे. AI शिक्षकांना विचारण्यासाठी प्रश्न पाठवा असे म्हणा.',

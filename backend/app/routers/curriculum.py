@@ -42,11 +42,13 @@ def _topic_availability(topic: Topic, approved_ids: set[int]) -> str:
 
 
 def _chapter_availability(ch: Chapter, approved_ids: set[int]) -> str:
+    # An explicitly archived/coming-soon chapter stays out of the active showcase even if
+    # an older approved lesson remains in the database. Content is retained, not deleted.
+    if ch.availability != Availability.available:
+        return ch.availability.value
     if any(t.id in approved_ids for t in ch.topics):
         return Availability.available.value
-    if ch.availability == Availability.available:
-        return Availability.under_development.value
-    return ch.availability.value
+    return Availability.under_development.value
 
 
 def _progress_map(db: Session, user: User) -> dict[int, str]:
@@ -64,7 +66,7 @@ def _chapter_brief(ch: Chapter, approved_ids: set[int], progress: dict[int, str]
         textbook_reference=ch.textbook_reference,
         availability=_chapter_availability(ch, approved_ids),
         topic_count=len(ch.topics),
-        available_topic_count=sum(1 for t in ch.topics if t.id in approved_ids),
+        available_topic_count=sum(1 for t in ch.topics if ch.availability == Availability.available and t.id in approved_ids),
         completed_topic_count=sum(1 for t in ch.topics if progress.get(t.id) == "completed"),
     )
 
@@ -172,7 +174,9 @@ def available_topics(db: Session = Depends(get_db), user: User = Depends(require
     """Topics with approved content, used to resolve spoken or typed 'open topic' commands."""
     ids = topic_ids_with_approved_content(db)
     topics = db.scalars(
-        select(Topic).where(Topic.id.in_(ids)).options(selectinload(Topic.chapter).selectinload(Chapter.subject)).order_by(Topic.id)
+        select(Topic).join(Chapter, Topic.chapter_id == Chapter.id).where(
+            Topic.id.in_(ids), Chapter.availability == Availability.available
+        ).options(selectinload(Topic.chapter).selectinload(Chapter.subject)).order_by(Topic.id)
     ).all()
     return [
         AvailableTopic(id=t.id, title=t.title, title_hi=t.title_hi, chapter_id=t.chapter_id, chapter_title=t.chapter.title,

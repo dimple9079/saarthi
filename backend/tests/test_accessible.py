@@ -14,7 +14,7 @@ from app.tactile.graphics import _fit, topic_graphics
 
 pytestmark = pytest.mark.skipif(not louis.available(), reason="liblouis (lou_translate) is not installed")
 
-SUBJECTS = ["physics", "biology", "maths", "chemistry"]
+SUBJECTS = ["physics", "biology", "maths", "chemistry", "applications_derivatives", "chemical_kinetics", "organisms_populations"]
 
 
 def all_topics():
@@ -82,7 +82,7 @@ def test_every_topic_has_tactile_template_without_layout_warnings():
             root = ET.fromstring(g.svg())
             assert root.get("role") == "img"
             assert root.get("width") == "297mm" and root.get("height") == "210mm"
-    assert total == 19
+    assert total == 27
 
 
 def _topic_id(slug):
@@ -114,22 +114,22 @@ def test_braille_api_json_and_brf(student):
 
 
 def test_braille_api_hindi_unapproved_returns_404(student):
-    tid = _topic_id("monohybrid-cross")
+    tid = _topic_id("population-growth-and-attributes")
     r = student.get(f"/api/topics/{tid}/braille", params={"lang": "hi"})
     assert r.status_code == 404
 
 
 def test_tactile_api(student):
-    tid = _topic_id("electrochemical-cells")
+    tid = _topic_id("rate-laws-and-graphs")
     r = student.get(f"/api/topics/{tid}/tactile")
     assert r.status_code == 200
     data = r.json()
     assert "not been produced" in data["verification"]
     ids = [g["id"] for g in data["graphics"]]
-    assert "daniell-cell" in ids
-    r = student.get(f"/api/topics/{tid}/tactile/daniell-cell")
+    assert "rate-laws-and-graphs-graph-1" in ids
+    r = student.get(f"/api/topics/{tid}/tactile/rate-laws-and-graphs-graph-1")
     assert r.status_code == 200 and r.headers["content-type"].startswith("image/svg+xml")
     assert student.get(f"/api/topics/{tid}/tactile/not-a-graphic").status_code == 404
     if data["production"]["pdf_available"]:
-        r = student.get(f"/api/topics/{tid}/tactile/daniell-cell", params={"format": "pdf"})
+        r = student.get(f"/api/topics/{tid}/tactile/rate-laws-and-graphs-graph-1", params={"format": "pdf"})
         assert r.status_code == 200 and r.content[:4] == b"%PDF"

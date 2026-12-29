@@ -12,7 +12,7 @@ import sys
 from sqlalchemy import select
 
 from app.db import SessionLocal
-from app.models import ContentStatus, Question, QuestionType, Topic
+from app.models import Availability, Chapter, ContentStatus, Question, QuestionType, Topic
 
 g = 10.0
 E = {"Zn": -0.76, "Cu": 0.34, "Ag": 0.80, "H": 0.0}
@@ -75,6 +75,24 @@ EXPECTED = {
     "gamete-types": (2**2, "kinds", "2ⁿ, n = 2"),
     "round-yellow-1600": (1600 * 9 / 16, "seeds", "9/16"),
     "round-green-1600": (1600 * 3 / 16, "seeds", "3/16"),
+    "derivative-square-at-3": (2 * 3, None, "d(x²)/dx = 2x at x=3"),
+    "cubic-derivative-at-2": (3 * 2**2, None, "d(x³)/dx = 3x² at x=2"),
+    "five-x2-at-2": (10 * 2, None, "d(5x²)/dx = 10x at x=2"),
+    "quadratic-at-1": (2 * 1 + 4, None, "d(x²+4x)/dx = 2x+4 at x=1"),
+    "tangent-x2-at-4": (2 * 4, None, "slope = 2x at x=4"),
+    "constant-derivative": (0, None, "derivative of a constant"),
+    "stationary-x-cubic": (2, None, "3x(x−2)=0"),
+    "f-at-zero": (2, None, "f(0)=0−0+2"),
+    "f-at-two": (2**3 - 3 * 2**2 + 2, None, "f(2)=8−12+2"),
+    "zero-order-k": ((0.80 - 0.60) / 10, "mol L⁻¹ s⁻¹", "(0.80−0.60)/10"),
+    "first-order-half-life": (0.693 / 0.0693, "min", "0.693/k"),
+    "first-order-k-from-slope": (0.04, "s⁻¹", "absolute value of first-order plot slope"),
+    "zero-order-half-life": (0.60 / (2 * 0.03), "min", "[A]0/(2k)"),
+    "activation-energy-from-slope": (6000 * 8.314 / 1000, "kJ mol⁻¹", "|slope| × R"),
+    "ln-ratio-arrhenius": (50000 / 8.314 * (1 / 300 - 1 / 310), None, "Ea/R × (1/T1−1/T2)"),
+    "activation-from-slope-2": (4000 * 8.314 / 1000, "kJ mol⁻¹", "|slope| × R"),
+    "population-balance": (500 + 80 - 30 + 20 - 10, "individuals", "N + births − deaths + immigration − emigration"),
+    "population-growth-net": (120 - 45, "individuals", "births − deaths"),
 }
 
 HARD_TO_SPEAK = re.compile(r"[²³⁺⁻₂₃|]")
@@ -87,7 +105,12 @@ def main() -> int:
     with SessionLocal() as db:
         qs = db.execute(
             select(Question, Topic).join(Topic, Topic.id == Question.topic_id)
-            .where(Question.status == ContentStatus.approved, Question.language == "en")
+            .join(Chapter, Chapter.id == Topic.chapter_id)
+            .where(
+                Question.status == ContentStatus.approved,
+                Question.language == "en",
+                Chapter.availability == Availability.available,
+            )
             .order_by(Topic.id, Question.kind, Question.order)
         ).all()
         for q, t in qs:

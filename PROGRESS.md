@@ -163,3 +163,15 @@ Follow-up (same day):
 Verified by execution (sandbox, Chromium headless, PostgreSQL): pytest 108 passed, Vitest 365 passed, Playwright 31 passed, `tsc -b` clean, lint 0 errors, Alembic single head, `alembic check` clean.
 
 Not verified: real microphone input and recognition accuracy, audible speech output, NVDA/JAWS, testing with blind or low-vision students, Hindi/Hinglish recognition accuracy, AI Teacher with a configured model (`llm_provider=none` in this environment). No production deployment.
+
+
+## Graph-rich showcase chapter update (29 Dec 2026)
+
+- Added a separate feature branch `feat/graph-rich-chapters`; the production/default branch was not modified.
+- Active showcase selection is now one chapter per subject: Physics XI — Motion in a Straight Line (existing); Mathematics XII — Applications of Derivatives; Chemistry XII — Chemical Kinetics; Biology XII — Organisms and Populations.
+- Added two structured lesson topics for each of the three new chapters. Lessons include accessible equation/definition/table/worked-example blocks and graph blocks with axis labels, units, shape descriptions, key points, interpretation and numeric data tables.
+- Added 3 practice and 5 assessment questions per new topic (48 questions total across the six new topics). Added independent numeric-answer calculations to `scripts/academic_check.py`.
+- Retained the previous Maths, Chemistry and Biology chapter content and question rows in the database. Their chapters are marked not active by the curriculum seed; student curriculum, available-topic discovery, progress totals and AI retrieval now scope to chapters explicitly marked available. No database was seeded or migrated by this branch work.
+- Updated API and browser test expectations for the four active chapters, topic names, progress and tactile graph downloads.
+- Improved tactile graph axis placement to support negative x/y coordinates, needed for the derivative curve. The Biology age-profile tactile graph uses numeric x/y points; the three age profiles are also presented in a comparison table.
+- Not verified in this environment: Python imports, backend tests, frontend tests/build, Playwright/axe, tactile SVG generation on the new graph blocks, live database seeding, deployed app behaviour, subject-expert review. The content is build-team authored and still requires independent teacher review. The branch is not merged or deployed.
