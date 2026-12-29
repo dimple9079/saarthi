@@ -38,6 +38,12 @@ def test_nemeth_golden(expr, expected):
     assert unsupported == []
 
 
+def test_nemeth_parenthesized_ascii_exponent_is_supported():
+    braille, unsupported = nemeth.translate("e^(−Ea/RT)", switch=False)
+    assert unsupported == []
+    assert "⠘" in braille
+
+
 def test_nemeth_prime_uses_dot_three():
     for mark in ("'", "′"):
         braille, unsupported = nemeth.translate(f"f{mark}(x)", switch=False)
