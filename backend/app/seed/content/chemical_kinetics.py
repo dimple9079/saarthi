@@ -114,5 +114,5 @@ T_ARRHENIUS = lesson(
 TOPICS = {"rate-laws-and-graphs": T_RATE_LAWS, "arrhenius-and-activation-energy": T_ARRHENIUS}
 SOURCES = [
     {"title": "Chemistry Part I, Class XII, Chemical Kinetics", "publisher": "NCERT", "detail": "Curriculum alignment reference; SAARTHI explanations and worked examples are original.", "url": "https://ncert.nic.in/textbook.php"},
-    {"title": "CBSE Senior Secondary Curriculum 2026-27, Chemistry", "publisher": "CBSE", "detail": "Syllabus scope reference.", "url": "https://cbseacademic.nic.in/curriculum_2026.html"}
+    {"title": "CBSE Senior Secondary Curriculum 2026-27, Chemistry", "publisher": "CBSE", "detail": "Syllabus scope reference: reaction rate, factors, integrated rate equations, temperature dependence and collision theory.", "url": "https://cbseacademic.nic.in/web_material/CurriculumMain27/SecPart2/Chemistry_SecP2_2026-27.pdf"}
 ]
