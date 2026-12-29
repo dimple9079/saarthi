@@ -42,6 +42,7 @@ OPERATION = {"+": cell("346"), "−": cell("36"), "-": cell("36"), "×": cell("4
 COMPARISON = {"=": cell("46") + cell("13"), "→": cell("1246") + cell("135")}
 GROUPING = {"(": cell("12356"), ")": cell("23456"), "[": cell("4") + cell("12356"), "]": cell("4") + cell("23456"), "|": cell("1256")}
 PUNCT = {";": cell("456") + cell("23"), ".": cell("456") + cell("256"), ",": cell("6"), ":": cell("456") + cell("25")}
+PRIME = cell("3")  # Nemeth prime/apostrophe: dot 3, unspaced from its quantity.
 GREEK = {"Δ": cell("46") + cell("6") + cell("145")}
 FRACTIONS = {"½": cell("1456") + DIGITS["1"] + cell("34") + DIGITS["2"] + cell("3456")}
 SUP = {"²": "2", "³": "3", "¹": "1", "⁺": "+", "⁻": "−", "ⁿ": "n", "°": "°"}
@@ -157,6 +158,10 @@ def translate(expr: str, switch: bool = True) -> tuple[str, list[str]]:
                 i += 2
                 continue
             out.append(GROUPING[ch])
+            i += 1
+            continue
+        if ch in ("'", "′"):
+            out.append(PRIME)
             i += 1
             continue
         if ch in PUNCT:
