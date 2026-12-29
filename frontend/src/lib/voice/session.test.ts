@@ -100,6 +100,18 @@ describe('VoiceSession', () => {
     expect(stops).toHaveBeenLastCalledWith('mic_network')
   })
 
+  it('keeps an explicitly started voice session active through prolonged silence by default', () => {
+    const s = createSession()
+    s.start()
+    for (let i = 0; i < 15; i++) {
+      last().onend?.()
+      vi.advanceTimersByTime(500)
+    }
+    expect(stops).not.toHaveBeenCalled()
+    expect(s.active).toBe(true)
+    expect(made).toHaveLength(16)
+  })
+
   it('stops after repeated silent endings', () => {
     const s = createSession({ maxSilentEnds: 10 })
     s.start()
