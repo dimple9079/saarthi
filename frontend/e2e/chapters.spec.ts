@@ -11,7 +11,7 @@ async function axe(page: Page, label: string) {
 const CHAPTERS = [
   { subject: 'Class XI Physics', chapter: /Motion in a Straight Line/, topics: ['Position and displacement', 'Speed and velocity', 'Acceleration', 'Equations of motion', 'Motion graphs'] },
   { subject: 'Class XII Biology', chapter: /Organisms and Populations/, topics: ['Population attributes and growth curves', 'Species interactions and age structure'] },
-  { subject: 'Class XII Mathematics', chapter: /Application of Derivatives/, topics: ['Rates of change and tangent slope', 'Increasing, decreasing and extrema'] },
+  { subject: 'Class XII Mathematics', chapter: /Applications of Derivatives/, topics: ['Rates of change and tangent slope', 'Increasing, decreasing and extrema'] },
   { subject: 'Class XII Chemistry', chapter: /Chemical Kinetics/, topics: ['Rate laws, integrated equations and graphs', 'Arrhenius equation and activation energy'] },
 ]
 
