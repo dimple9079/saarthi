@@ -25,7 +25,7 @@ T_RATES = lesson(
             "Substitute r equals 5 centimetres and dr by dt equals 2 centimetres per second.",
             "dA by dt equals 2 times pi times 5 times 2, which is 20 pi square centimetres per second."
         ], "The area is increasing at 20 pi square centimetres per second, approximately 62.83 square centimetres per second."),
-        graph("Tangent slope on a rising curve", ("Input x", "unit"), ("Function value f(x)", "unit"), "A smooth increasing curve. At x equals 2, a tangent rises 3 units vertically for every 1 unit horizontally.", [
+        graph("Tangent slope on a rising curve", ("Input x", "unit"), ("Function value f(x)", "unit"), "A smooth increasing curve. At x equals 2, a tangent rises 4 units vertically for every 1 unit horizontally.", [
             "At x equals 1, f(x) equals 1.",
             "At x equals 2, f(x) equals 4.",
             "At x equals 3, f(x) equals 9.",
