@@ -123,7 +123,6 @@ def _fit(points, curved: bool = False):
 
 
 def graph_tactile(gid: str, topic_slug: str, block: dict, area: bool = False, objective: str = "") -> Tactile:
-    cols = block["data_table"]["columns"]
     pts = [(float(r[0]), float(r[1])) for r in block["data_table"]["rows"]]
     xs = [p[0] for p in pts]
     ys = [p[1] for p in pts]
@@ -140,8 +139,8 @@ def graph_tactile(gid: str, topic_slug: str, block: dict, area: bool = False, ob
         ymax = ymin + ystep
     xt = sorted(set(xs))
 
-    x_title = f"{block['x_axis']['label']} ({cols[0].split('(')[-1].rstrip(')')})"
-    y_title = f"{block['y_axis']['label']} ({cols[1].split('(')[-1].rstrip(')')})"
+    x_title = f"{block['x_axis']['label']} ({block['x_axis']['unit']})"
+    y_title = f"{block['y_axis']['label']} ({block['y_axis']['unit']})"
     yticks = [ymin + i * ystep for i in range(int(round((ymax - ymin) / ystep)) + 1)]
     fmt = lambda v: str(int(v)) if float(v).is_integer() else str(v)  # noqa: E731
     texts = [block["title"], x_title, y_title] + [fmt(v) for v in xt] + [fmt(v) for v in yticks]
