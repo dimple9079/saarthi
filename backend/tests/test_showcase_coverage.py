@@ -45,3 +45,19 @@ def test_every_showcase_topic_has_accessible_lesson_and_practice_and_assessment(
             assert body["sections"]
             assert question_module.QUESTIONS[slug]["practice"]
             assert question_module.QUESTIONS[slug]["assessment"]
+
+def test_new_chapters_include_nonvisual_graph_or_diagram_representations():
+    visual_types = {
+        ("physics", 12, "Current Electricity"): "graph",
+        ("mathematics", 11, "Straight Lines"): "graph",
+        ("chemistry", 11, "Chemical Bonding and Molecular Structure"): "table",
+        ("biology", 11, "Cell: The Unit of Life"): "table",
+    }
+    for key, required_type in visual_types.items():
+        meta = SHOWCASE[key]
+        module = import_module(f"app.seed.content.{meta['module']}")
+        assert any(
+            section.get("type") == required_type
+            for body in module.TOPICS.values()
+            for section in body["sections"]
+        )
