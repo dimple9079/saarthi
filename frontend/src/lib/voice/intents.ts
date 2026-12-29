@@ -201,7 +201,7 @@ export function parseCommand(raw: string): Intent {
 
   const asksForSubjectList = t.includes('list subjects') || t.includes('show subjects')
     || t.includes('available subjects') || t.includes('what subjects') || t.includes('subjects batao')
-    || t.includes('subject list') || t.includes('विषयों की सूची') || t.includes('विषय बताओ')
+    || t.includes('subject list') || t.includes('विषयों के नाम') || t.includes('सभी विषय बताओ') || t.includes('विषय बताओ')
     || t.includes('विषय सांगा') || t.includes('विषयांची यादी') || t.includes('विषय सूची')
   if (asksForSubjectList || t === 'subjects' || t === 'विषय') return { type: 'list_subjects' }
 
