@@ -92,10 +92,16 @@ def _title(sheet: Sheet, title: str, br: str, sub: str = "", sub_br: str = "") -
 
 
 def _nice_step(span: float, max_ticks: int = 6) -> float:
-    for s in (1, 2, 5, 10, 20, 25, 50, 100):
-        if span / s <= max_ticks - 1:
-            return s
-    return span / (max_ticks - 1)
+    """Choose a 1-2-5 × 10^n tick interval, including useful sub-unit intervals."""
+    if span <= 0:
+        return 1.0
+    raw = span / max(1, max_ticks - 1)
+    magnitude = 10 ** math.floor(math.log10(raw))
+    for factor in (1, 2, 5, 10):
+        step = factor * magnitude
+        if span / step <= max_ticks - 1:
+            return step
+    return 10 * magnitude
 
 
 def _fit(points, curved: bool = False):
@@ -130,10 +136,11 @@ def graph_tactile(gid: str, topic_slug: str, block: dict, area: bool = False, ob
     xspan = xmax - xmin
     if xspan <= 0:
         raise ValueError(f"Tactile graph {gid} needs at least two distinct x values.")
-    ymin = min(0.0, min(ys))
-    ystep = _nice_step(max(ys) - ymin)
-    ymax = math.ceil(max(ys) / ystep) * ystep
-    if ymax == max(ys):
+    raw_ymin, raw_ymax = min(0.0, min(ys)), max(0.0, max(ys))
+    ystep = _nice_step(raw_ymax - raw_ymin)
+    ymin = math.floor(raw_ymin / ystep) * ystep
+    ymax = math.ceil(raw_ymax / ystep) * ystep
+    if math.isclose(ymax, raw_ymax):
         ymax += ystep  # headroom so the top point is not on the edge
     if ymax <= ymin:
         ymax = ymin + ystep
@@ -141,8 +148,10 @@ def graph_tactile(gid: str, topic_slug: str, block: dict, area: bool = False, ob
 
     x_title = f"{block['x_axis']['label']} ({block['x_axis']['unit']})"
     y_title = f"{block['y_axis']['label']} ({block['y_axis']['unit']})"
-    yticks = [ymin + i * ystep for i in range(int(round((ymax - ymin) / ystep)) + 1)]
-    fmt = lambda v: str(int(v)) if float(v).is_integer() else str(v)  # noqa: E731
+    yticks = [round(ymin + i * ystep, 10) for i in range(int(round((ymax - ymin) / ystep)) + 1)]
+    def fmt(v):
+        value = round(float(v), 10)
+        return str(int(value)) if value.is_integer() else f"{value:g}"
     texts = [block["title"], x_title, y_title] + [fmt(v) for v in xt] + [fmt(v) for v in yticks]
     br = braille_labels(texts)
     title_br, xt_br, yt_br = br[0], br[1], br[2]
