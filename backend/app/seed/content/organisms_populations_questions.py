@@ -12,7 +12,7 @@ QUESTIONS = {
    mcq("carrying-capacity", "In logistic growth, K represents:", ["Birth rate", "Carrying capacity", "Death rate", "Initial population"], 1, "K is the carrying capacity, the population size the environment can sustain under the stated conditions."),
    mcq("exponential-assumption", "Exponential population growth is most likely under which idealised condition?", ["Resources are unlimited", "Resources are severely limited", "Population is at carrying capacity", "All births stop"], 0, "The exponential model assumes effectively unlimited resources and favourable conditions."),
    num("population-growth-net", "A population has 120 births and 45 deaths during one year, with no migration. What is the net increase?", 75, "individuals", "Net increase equals births minus deaths: 120 minus 45 equals 75.", tolerance=0),
-   mcq("migration-response", "Which response involves moving temporarily to a more favourable area during harsh conditions?", ["Conform", "Migrate", "Regulate", "Suspend"], 1, "Migration is movement to a more favourable area when conditions become unfavourable."),
+   mcq("population-density", "Which is an appropriate measure of population density?", ["Number of individuals per square kilometre", "Number of species in a food web", "Average body temperature", "Length of one organism"], 0, "Population density measures individuals or biomass per unit area or volume."),
    mcq("logistic-at-k", "At carrying capacity K in the ideal logistic model, the net population growth rate is:", ["Maximum", "Zero", "Negative infinity", "Equal to K"], 1, "At N equals K, the factor K minus N is zero, so dN by dt equals zero.")
   ]
  },
