@@ -249,7 +249,9 @@ export class VoiceSession {
     r.maxAlternatives = 1
 
     const maxRetries = this.o.maxRetries ?? 5
-    const maxSilentEnds = this.o.maxSilentEnds ?? 10
+    // A voice session is explicitly started by the learner; silence alone must not end it.
+    // Keep the old bounded behaviour available for callers that opt in via maxSilentEnds.
+    const maxSilentEnds = this.o.maxSilentEnds ?? Number.POSITIVE_INFINITY
     const watchdogMs = this.o.watchdogMs ?? 20_000
     const silenceStopMs = this.o.silenceStopMs ?? 10_000
     let heard = false
