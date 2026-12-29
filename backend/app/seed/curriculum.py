@@ -1,6 +1,5 @@
-"""Curriculum structure: chapter lists follow the rationalised NCERT textbooks (2023-24 onward),
-which the CBSE senior secondary curriculum continues to prescribe. Only the four showcase
-chapters have topics with content; everything else is structure only (coming soon)."""
+"""Rationalised NCERT/CBSE curriculum structure and selected showcase chapters.
+New showcase chapters enter under-development until an independent subject review approves them."""
 
 SUBJECTS = [
     ("physics", "Physics", "भौतिकी", 1),
@@ -121,5 +120,63 @@ SHOWCASE = {
         "review_notes": {},
     },
 }
+
+
+    ("physics", 12, "Current Electricity"): {
+        "title_hi": "विद्युत धारा",
+        "unit_label": "Unit II: Current Electricity",
+        "textbook_reference": "NCERT Physics, Class XII, Current Electricity",
+        "summary": "Electric current, drift velocity, Ohm's law, resistivity and circuit laws, with spoken interpretations of current-voltage graphs and circuit relationships.",
+        "module": "current_electricity",
+        "questions_module": "current_electricity_questions",
+        "requires_independent_review": True,
+        "topics": [
+            ("current-and-ohms-law", "Electric current and Ohm's law", "विद्युत धारा और ओम का नियम"),
+            ("resistance-and-resistivity", "Resistance, resistivity and temperature", "प्रतिरोध, प्रतिरोधकता और तापमान"),
+        ],
+        "review_notes": {},
+    },
+    ("mathematics", 11, "Straight Lines"): {
+        "title_hi": "सरल रेखाएँ",
+        "unit_label": "Unit II: Algebra and Coordinate Geometry",
+        "textbook_reference": "NCERT Mathematics, Class XI, Straight Lines",
+        "summary": "Slope, angle of inclination, line equations and intercepts, taught through coordinate descriptions and accessible graph data.",
+        "module": "straight_lines",
+        "questions_module": "straight_lines_questions",
+        "requires_independent_review": True,
+        "topics": [
+            ("slope-and-inclination", "Slope and angle of inclination", "ढाल और झुकाव कोण"),
+            ("equations-and-intercepts", "Equations and intercepts of a line", "रेखा के समीकरण और अंतःखंड"),
+        ],
+        "review_notes": {},
+    },
+    ("chemistry", 11, "Chemical Bonding and Molecular Structure"): {
+        "title_hi": "रासायनिक बंधन और आणविक संरचना",
+        "unit_label": "Unit IV: Chemical Bonding and Molecular Structure",
+        "textbook_reference": "NCERT Chemistry, Class XI, Chemical Bonding and Molecular Structure",
+        "summary": "Lewis structures, the octet rule, VSEPR shapes, bond polarity and molecular geometry with structured, spoken diagram descriptions.",
+        "module": "chemical_bonding",
+        "questions_module": "chemical_bonding_questions",
+        "requires_independent_review": True,
+        "topics": [
+            ("lewis-structures-and-octet", "Lewis structures and the octet rule", "लुईस संरचनाएँ और अष्टक नियम"),
+            ("vsepr-and-molecular-shapes", "VSEPR theory and molecular shapes", "VSEPR सिद्धांत और अणुओं की आकृतियाँ"),
+        ],
+        "review_notes": {},
+    },
+    ("biology", 11, "Cell: The Unit of Life"): {
+        "title_hi": "कोशिका: जीवन की इकाई",
+        "unit_label": "Unit III: Cell Structure and Function",
+        "textbook_reference": "NCERT Biology, Class XI, Cell: The Unit of Life",
+        "summary": "Cell theory, prokaryotic and eukaryotic organisation, membrane-bound organelles and their functions, with accessible spatial descriptions.",
+        "module": "cell_unit",
+        "questions_module": "cell_unit_questions",
+        "requires_independent_review": True,
+        "topics": [
+            ("cell-theory-and-cell-types", "Cell theory and cell types", "कोशिका सिद्धांत और कोशिका के प्रकार"),
+            ("organelles-and-functions", "Cell organelles and their functions", "कोशिकांग और उनके कार्य"),
+        ],
+        "review_notes": {},
+    },
 
 SYLLABUS_SESSION = "2026-27"
