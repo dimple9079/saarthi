@@ -65,3 +65,45 @@ def test_new_chapters_include_nonvisual_graph_or_diagram_representations():
 
 def test_straight_lines_uses_the_official_cbse_unit_label():
     assert SHOWCASE[("mathematics", 11, "Straight Lines")]["unit_label"] == "Unit III: Coordinate Geometry"
+
+
+def test_review_gated_chapter_publishes_only_after_every_topic_is_ready():
+    from sqlalchemy import select
+
+    from app.content_access import topic_has_approved_content
+    from app.db import SessionLocal
+    from app.models import Availability, Chapter, ContentStatus, Question, QuestionKind, Topic, TopicContent
+    from app.routers.review import _refresh_under_development_chapter
+
+    with SessionLocal() as db:
+        chapter = db.scalars(select(Chapter).where(Chapter.slug == "current-electricity")).one()
+        topics = db.scalars(select(Topic).where(Topic.chapter_id == chapter.id).order_by(Topic.order)).all()
+        topic_ids = [topic.id for topic in topics]
+        lessons = db.scalars(
+            select(TopicContent).where(TopicContent.topic_id.in_(topic_ids), TopicContent.language == "en")
+        ).all()
+        questions = db.scalars(
+            select(Question).where(Question.topic_id.in_(topic_ids), Question.language == "en")
+        ).all()
+        assert chapter.availability == Availability.under_development
+        assert len(topics) == 2 and len(lessons) == 2
+        assert all(row.status == ContentStatus.review for row in lessons + questions)
+
+        # One fully reviewed topic must not expose a partially reviewed chapter.
+        lessons[0].status = ContentStatus.approved
+        for kind in (QuestionKind.practice, QuestionKind.assessment):
+            next(q for q in questions if q.topic_id == topics[0].id and q.kind == kind).status = ContentStatus.approved
+        db.flush()
+        _refresh_under_development_chapter(db, topics[0].id)
+        assert chapter.availability == Availability.under_development
+        assert not topic_has_approved_content(db, topics[0].id)
+
+        # Only after every lesson and both question sets exist as approved does the chapter publish.
+        for row in lessons + questions:
+            row.status = ContentStatus.approved
+        db.flush()
+        _refresh_under_development_chapter(db, topics[0].id)
+        assert chapter.availability == Availability.available
+        assert all(topic.availability == Availability.available for topic in topics)
+        assert all(topic_has_approved_content(db, topic.id) for topic in topics)
+        db.rollback()
