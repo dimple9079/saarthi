@@ -75,10 +75,8 @@ T_INTERACTIONS = lesson(
             ["Mutualism", "+ / +", "Lichen: alga and fungus benefit each other"],
             ["Competition", "− / −", "Two species compete for the same limited resource"],
             ["Predation", "+ / −", "A tiger captures and eats a deer"],
-            ["Parasitism", "+ / −", "A tapeworm obtains nutrients from its host"],
-            ["Commensalism", "+ / 0", "An orchid grows on a mango tree without harming it"],
-            ["Amensalism", "− / 0", "One species is inhibited while the other is unaffected"]
-        ], "Plus means benefit, minus means harm, and zero means no significant effect. Mutualism benefits both; competition harms both; commensalism benefits one without affecting the other."),
+            ["Parasitism", "+ / −", "A tapeworm obtains nutrients from its host"]
+        ], "Plus means benefit and minus means harm. Mutualism benefits both partners; competition negatively affects both; in predation and parasitism one partner benefits while the other is harmed."),
         text("Reading an age pyramid", "An age pyramid groups a population into pre-reproductive, reproductive and post-reproductive individuals. A broad base indicates many young individuals; a narrow base indicates fewer young individuals."),
         graph("Expanding population age profile", ("Age group index (1 to 3)", "group"), ("Population share", "percent"), "A three-bar profile represented as points: pre-reproductive is 40 percent, reproductive is 40 percent, and post-reproductive is 20 percent.", [
             "Age group 1, pre-reproductive: 40 percent.",
