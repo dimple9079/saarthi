@@ -18,6 +18,7 @@ export type Intent =
   | { type: 'open_subject'; subject: SubjectSlug; classLevel: 11 | 12 | null }
   | { type: 'open_topic'; query: string }
   | { type: 'list_topics' }
+  | { type: 'list_subjects' }
   | { type: 'open_topic_number'; index: number }
   | { type: 'practice' }
   | { type: 'assessment' }
@@ -197,6 +198,12 @@ export function parseCommand(raw: string): Intent {
 
   const topicIndex = topicIndexFrom(t)
   if (topicIndex !== null) return { type: 'open_topic_number', index: topicIndex }
+
+  const asksForSubjectList = t.includes('list subjects') || t.includes('show subjects')
+    || t.includes('available subjects') || t.includes('what subjects') || t.includes('subjects batao')
+    || t.includes('subject list') || t.includes('विषयों की सूची') || t.includes('विषय बताओ')
+    || t.includes('विषय सांगा') || t.includes('विषयांची यादी') || t.includes('विषय सूची')
+  if (asksForSubjectList || t === 'subjects' || t === 'विषय') return { type: 'list_subjects' }
 
   const pluralTopic = has(t, ['topics', 'टॉपिक्स', 'धडे'])
   const asksForTopicList = t.includes('topic list') || t.includes('list topics') || t.includes('show topics')
