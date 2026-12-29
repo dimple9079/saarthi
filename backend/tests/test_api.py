@@ -98,7 +98,7 @@ def test_all_eleven_topics_load_content(student):
     showcase = [
         (11, "physics", "Motion in a Straight Line", 5),
         (12, "biology", "Organisms and Populations", 2),
-        (12, "mathematics", "Application of Derivatives", 2),
+        (12, "mathematics", "Applications of Derivatives", 2),
         (12, "chemistry", "Chemical Kinetics", 2),
     ]
     total = 0
