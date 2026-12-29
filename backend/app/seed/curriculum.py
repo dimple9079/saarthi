@@ -138,7 +138,7 @@ SHOWCASE.update({
     },
     ("mathematics", 11, "Straight Lines"): {
         "title_hi": "सरल रेखाएँ",
-        "unit_label": "Unit II: Algebra and Coordinate Geometry",
+        "unit_label": "Unit III: Coordinate Geometry",
         "textbook_reference": "NCERT Mathematics, Class XI, Straight Lines",
         "summary": "Slope, angle of inclination, line equations and intercepts, taught through coordinate descriptions and accessible graph data.",
         "module": "straight_lines",
