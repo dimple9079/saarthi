@@ -158,7 +158,12 @@ def seed(db: Session) -> dict:
             ch.number, ch.title, ch.syllabus_session = number, title, SYLLABUS_SESSION
             meta = SHOWCASE.get((subj, level, title))
             requires_independent_review = bool(meta and meta.get("requires_independent_review"))
-            ch.availability = (Availability.under_development if requires_independent_review else Availability.available) if meta else Availability.coming_soon
+            if meta:
+                # Never unpublish a chapter that has already passed its independent review.
+                if not requires_independent_review or ch.availability != Availability.available:
+                    ch.availability = Availability.under_development if requires_independent_review else Availability.available
+            else:
+                ch.availability = Availability.coming_soon
             if meta:
                 ch.title_hi = meta["title_hi"]
                 ch.unit_label = meta["unit_label"]
@@ -174,7 +179,12 @@ def seed(db: Session) -> dict:
                 t = db.scalars(select(Topic).where(Topic.chapter_id == ch.id, Topic.slug == tslug)).first() or Topic(
                     chapter_id=ch.id, slug=tslug
                 )
-                t.order, t.title, t.title_hi, t.availability = order, ttitle, ttitle_hi, (Availability.under_development if requires_independent_review else Availability.available)
+                t.order, t.title, t.title_hi = order, ttitle, ttitle_hi
+                t.availability = (
+                    Availability.available
+                    if not requires_independent_review or ch.availability == Availability.available
+                    else Availability.under_development
+                )
                 db.add(t)
                 db.flush()
                 counts["topics"] += 1
