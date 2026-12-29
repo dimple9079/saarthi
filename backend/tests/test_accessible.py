@@ -14,11 +14,23 @@ from app.tactile.graphics import _fit, topic_graphics
 
 pytestmark = pytest.mark.skipif(not louis.available(), reason="liblouis (lou_translate) is not installed")
 
-SUBJECTS = ["physics", "biology", "maths", "chemistry", "applications_derivatives", "chemical_kinetics", "organisms_populations"]
+BRAILLE_SUBJECTS = [
+    "physics", "biology", "maths", "chemistry", "applications_derivatives", "chemical_kinetics",
+    "organisms_populations", "current_electricity", "straight_lines", "chemical_bonding", "cell_unit",
+]
+TACTILE_SUBJECTS = [
+    "physics", "biology", "maths", "chemistry", "applications_derivatives", "chemical_kinetics",
+    "organisms_populations", "current_electricity", "straight_lines",
+]
 
 
 def all_topics():
-    for m in SUBJECTS:
+    for m in BRAILLE_SUBJECTS:
+        yield from importlib.import_module(f"app.seed.content.{m}").TOPICS.items()
+
+
+def all_tactile_topics():
+    for m in TACTILE_SUBJECTS:
         yield from importlib.import_module(f"app.seed.content.{m}").TOPICS.items()
 
 
@@ -85,7 +97,7 @@ def test_quadratic_only_when_lesson_says_curve():
 
 def test_every_topic_has_tactile_template_without_layout_warnings():
     total = 0
-    for slug, body in all_topics():
+    for slug, body in all_tactile_topics():
         graphics = topic_graphics(slug, body)
         assert graphics, f"no tactile template for {slug}"
         for g in graphics:
@@ -95,7 +107,7 @@ def test_every_topic_has_tactile_template_without_layout_warnings():
             root = ET.fromstring(g.svg())
             assert root.get("role") == "img"
             assert root.get("width") == "297mm" and root.get("height") == "210mm"
-    assert total == 27
+    assert total == 30
 
 
 def _topic_id(slug):
