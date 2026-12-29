@@ -58,6 +58,8 @@ export default function AssessmentPage() {
     [draftRequestKey],
   )
   const resultRef = useRef<HTMLHeadingElement>(null)
+  const resultReviewIndex = useRef(-1)
+  const resultReviewRefs = useRef<Array<HTMLLIElement | null>>([])
   const warnRef = useRef<HTMLDivElement>(null)
   // The unanswered warning is focused (tabIndex -1) as a named group rather than role="alert": with both, Orca read it three times;
   // as a plain div, Orca read nothing on focus. Verified in Orca 2026-12-23.
@@ -84,6 +86,23 @@ export default function AssessmentPage() {
     return question ? `${status} ${spokenQuestionText(question, index + 1, voiceLanguage)} ${currentAnswerSummary(question)}`.trim() : status
   }
 
+  function moveResultReview(direction: -1 | 1) {
+    if (!result?.review.length) return reply('already_submitted', voiceLanguage)
+    const next = Math.max(0, Math.min(result.review.length - 1, resultReviewIndex.current + direction))
+    resultReviewIndex.current = next
+    const item = result.review[next]
+    resultReviewRefs.current[next]?.focus()
+    return `Question ${next + 1} of ${result.review.length}. ${item.is_correct ? 'Correct.' : 'Not correct.'} ${item.prompt}. Your answer: ${item.your_answer}. Correct answer: ${item.correct_answer}. Explanation: ${item.explanation}`
+  }
+
+  function repeatResultReview() {
+    if (!result?.review.length) return resultRef.current?.parentElement?.innerText ?? resultRef.current?.innerText ?? ''
+    const index = Math.max(0, resultReviewIndex.current)
+    const item = result.review[index]
+    resultReviewIndex.current = index
+    return `Question ${index + 1} of ${result.review.length}. ${item.is_correct ? 'Correct.' : 'Not correct.'} ${item.prompt}. Your answer: ${item.your_answer}. Correct answer: ${item.correct_answer}. Explanation: ${item.explanation}`
+  }
+
   function proposeVoiceAnswer(value: string, optionOnly: boolean) {
     const index = cursor.currentIndex()
     cursor.focus(index)
@@ -91,10 +110,10 @@ export default function AssessmentPage() {
   }
 
   usePageCommands({
-    next_question: () => result ? reply('already_submitted', voiceLanguage) : voiceAnswers.pending
+    next_question: () => result ? moveResultReview(1) : voiceAnswers.pending
       ? reply('pending_answer_first', voiceLanguage, voiceAnswers.pending.questionNumber)
       : readCurrentQuestion(cursor.next()),
-    previous_question: () => result ? reply('already_submitted', voiceLanguage) : voiceAnswers.pending
+    previous_question: () => result ? moveResultReview(-1) : voiceAnswers.pending
       ? reply('pending_answer_first', voiceLanguage, voiceAnswers.pending.questionNumber)
       : readCurrentQuestion(cursor.previous()),
     read_options: () => {
@@ -103,7 +122,7 @@ export default function AssessmentPage() {
       const question = data?.questions[index]
       return question ? spokenOptionsText(question, index + 1, voiceLanguage) : say('answer_no_active', voiceLanguage)
     },
-    repeat: () => result ? resultRef.current?.parentElement?.innerText ?? resultRef.current?.innerText ?? '' : voiceAnswers.pending
+    repeat: () => result ? repeatResultReview() : voiceAnswers.pending
       ? reply('heard_pending', voiceLanguage, voiceAnswers.pending.spoken, voiceAnswers.pending.questionNumber)
       : (() => {
         const index = cursor.currentIndex()
@@ -149,7 +168,13 @@ export default function AssessmentPage() {
     } : {}),
   })
 
-  useEffect(() => { if (result) resultRef.current?.focus() }, [result])
+  useEffect(() => {
+    if (result) {
+      resultReviewIndex.current = -1
+      resultReviewRefs.current = []
+      resultRef.current?.focus()
+    }
+  }, [result])
   useEffect(() => { if (confirmUnanswered) warnRef.current?.focus() }, [confirmUnanswered])
   useEffect(() => {
     if (!topicId || !dataTopicId || !userId) return
@@ -386,7 +411,7 @@ export default function AssessmentPage() {
           <h3 className="h3">Review of each question</h3>
           <ol className="space-y-4">
             {result.review.map((r, i) => (
-              <li key={r.question_id} className={`notice ${r.is_correct ? 'notice-ok' : 'notice-bad'}`} data-reveal>
+              <li key={r.question_id} ref={(el) => { resultReviewRefs.current[i] = el }} tabIndex={-1} aria-label={`Question ${i + 1} result`} className={`notice ${r.is_correct ? 'notice-ok' : 'notice-bad'}`} data-reveal>
                 <p className="font-bold">Question {i + 1}: {r.is_correct ? 'Correct.' : 'Not correct.'}</p>
                 <p>{r.prompt}</p>
                 <p>Your answer: {r.your_answer}.</p>
