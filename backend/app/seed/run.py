@@ -1,4 +1,4 @@
-"""Idempotent seed: curriculum structure, approved showcase content and demo accounts.
+"""Idempotent seed: curriculum structure, approved and review-gated showcase content, and demo accounts.
 
 Run: python -m app.seed.run
 """
@@ -113,7 +113,7 @@ def upsert_questions(db: Session, topic: Topic, by_kind: dict, source_module: st
                 "tolerance": q.get("tolerance"),
                 "unit": q.get("unit"),
                 "explanation": q["explanation"],
-                "source_note": "Original SAARTHI question aligned to the approved lesson for this topic.",
+                "source_note": "Original SAARTHI question aligned to the lesson for this topic.",
             }
             if existing and existing.status == ContentStatus.approved:
                 changed = [name for name, value in desired.items() if getattr(existing, name) != value]
