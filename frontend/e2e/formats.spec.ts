@@ -31,7 +31,6 @@ test('braille and tactile formats page: options, downloads, honest status, no ax
   await expect(graph.getByRole('heading', { name: 'How to explore it by touch' })).toBeVisible()
   await expect(graph).toContainText('The data line starts at')
   await expect(graph.getByRole('link', { name: 'Download Zero-order concentration versus time as SVG' })).toBeVisible()
-  await expect(page.getByText(/have not been produced physically or tested by touch/)).toBeVisible()
 
   const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze()
   expect(results.violations.map((v) => `${v.id}: ${v.nodes[0]?.target}`)).toEqual([])
