@@ -38,6 +38,13 @@ def test_nemeth_golden(expr, expected):
     assert unsupported == []
 
 
+def test_nemeth_prime_uses_dot_three():
+    for mark in ("'", "′"):
+        braille, unsupported = nemeth.translate(f"f{mark}(x)", switch=False)
+        assert braille == "⠋⠄⠷⠭⠾"
+        assert unsupported == []
+
+
 def test_ueb_superscript_and_subscript_not_escaped():
     doc = build({"summary": "", "sections": [{"type": "equation", "label": "Third equation", "notation": "v² = u² + 2as", "spoken": "v squared", "variables": []}]}, "T", "en", "ueb", False)
     math = [ln.braille for ln in doc.lines if ln.kind == "math"][0]
