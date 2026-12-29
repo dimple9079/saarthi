@@ -81,7 +81,7 @@ def upsert_content(db: Session, topic: Topic, language: str, body: dict, sources
     return seed_status
 
 
-def upsert_questions(db: Session, topic: Topic, by_kind: dict, source_module: str) -> int:
+def upsert_questions(db: Session, topic: Topic, by_kind: dict, source_module: str, requires_independent_review: bool = False) -> int:
     n = 0
     for kind, items in by_kind.items():
         for order, q in enumerate(items, start=1):
@@ -130,7 +130,7 @@ def upsert_questions(db: Session, topic: Topic, by_kind: dict, source_module: st
             )
             for name, value in desired.items():
                 setattr(row, name, value)
-            row.status = ContentStatus.review if CONTENT_VERSION > 1 else ContentStatus.approved
+            row.status = ContentStatus.review if (CONTENT_VERSION > 1 or requires_independent_review) else ContentStatus.approved
             db.add(row)
             n += 1
     return n
@@ -157,7 +157,8 @@ def seed(db: Session) -> dict:
             ).first() or Chapter(subject_id=subjects[subj].id, class_level=level, slug=slug)
             ch.number, ch.title, ch.syllabus_session = number, title, SYLLABUS_SESSION
             meta = SHOWCASE.get((subj, level, title))
-            ch.availability = Availability.available if meta else Availability.coming_soon
+            requires_independent_review = bool(meta and meta.get("requires_independent_review"))
+            ch.availability = (Availability.under_development if requires_independent_review else Availability.available) if meta else Availability.coming_soon
             if meta:
                 ch.title_hi = meta["title_hi"]
                 ch.unit_label = meta["unit_label"]
@@ -173,13 +174,14 @@ def seed(db: Session) -> dict:
                 t = db.scalars(select(Topic).where(Topic.chapter_id == ch.id, Topic.slug == tslug)).first() or Topic(
                     chapter_id=ch.id, slug=tslug
                 )
-                t.order, t.title, t.title_hi, t.availability = order, ttitle, ttitle_hi, Availability.available
+                t.order, t.title, t.title_hi, t.availability = order, ttitle, ttitle_hi, (Availability.under_development if requires_independent_review else Availability.available)
                 db.add(t)
                 db.flush()
                 counts["topics"] += 1
+                requested_status = ContentStatus.review if requires_independent_review else ContentStatus.approved
                 lesson_status = upsert_content(
                     db, t, "en", module.TOPICS[tslug], module.SOURCES,
-                    ContentStatus.approved, meta["review_notes"].get(tslug),
+                    requested_status, meta["review_notes"].get(tslug),
                 )
                 if lesson_status == ContentStatus.approved:
                     counts["approved"] += 1
@@ -188,7 +190,7 @@ def seed(db: Session) -> dict:
                 qmod_name = meta.get("questions_module")
                 if qmod_name:
                     qmod = importlib.import_module(f"app.seed.content.{qmod_name}")
-                    counts["questions"] = counts.get("questions", 0) + upsert_questions(db, t, qmod.QUESTIONS.get(tslug, {}), qmod_name)
+                    counts["questions"] = counts.get("questions", 0) + upsert_questions(db, t, qmod.QUESTIONS.get(tslug, {}), qmod_name, requires_independent_review)
                 if tslug == "position-and-displacement":
                     upsert_content(
                         db, t, "hi", module.T_POSITION_HI_DRAFT, module.SOURCES, ContentStatus.review,
