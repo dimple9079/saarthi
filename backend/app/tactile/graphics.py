@@ -175,7 +175,7 @@ def graph_tactile(gid: str, topic_slug: str, block: dict, area: bool = False, ob
     s.line(axis_x, top, axis_x, bottom, "axis")  # vertical axis at x=0 when visible
     for v, b in zip(xt, xtick_br):
         s.line(X(v), axis_y, X(v), axis_y + 3, "secondary")
-        _label(s, X(v), bottom + 6, fmt(v), b, "center")
+        _label(s, X(v), bottom + 7, fmt(v), b, "center")
     for v, b in zip(yticks, ytick_br):
         s.line(axis_x - 3, Y(v), axis_x, Y(v), "secondary")
         if v == 0 and any(abs(x) < 1e-9 for x in xt):
