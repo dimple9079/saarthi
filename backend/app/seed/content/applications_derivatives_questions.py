@@ -27,7 +27,7 @@ QUESTIONS = {
    num("f-at-two", "For f(x) = x cubed minus 3x squared plus 2, what is the local minimum value at x equals 2?", -2, "", "Substitute x equals 2: 8 minus 12 plus 2 equals minus 2.", tolerance=0),
    mcq("decreasing-interval", "For f prime equals 3x(x minus 2), on which interval is the function decreasing?", ["x less than 0", "0 less than x less than 2", "x greater than 2", "All real x"], 1, "Between 0 and 2, x is positive and x minus 2 is negative, so the derivative is negative."),
    mcq("stationary-not-extremum", "If f prime equals zero at a point, what can we conclude immediately?", ["It must be a local maximum", "It must be a local minimum", "It is a stationary point; more checking is needed", "The function is undefined"], 2, "A zero derivative identifies a stationary point, but a sign test is needed to decide whether it is an extremum."),
-   mcq("minimum-sign-change", "Which derivative sign change indicates a local minimum?", ["Positive to negative", "Negative to positive", "Positive to positive", "Negative to negative"], 1, "A negative-to-positive change means the function first decreases and then increases, giving a local minimum.")
+   mcq("second-derivative-minimum", "At a stationary point, if the second derivative is positive, what does the second derivative test indicate?", ["Local maximum", "Local minimum", "Always an inflection point", "The function is undefined"], 1, "If f prime is zero and f double prime is positive, the curve is locally concave up and has a local minimum.")
   ]
  }
 }
