@@ -103,6 +103,7 @@ def test_review_gated_chapter_publishes_only_after_every_topic_is_ready():
             row.status = ContentStatus.approved
         db.flush()
         _refresh_under_development_chapter(db, topics[0].id)
+        db.flush()
         assert chapter.availability == Availability.available
         assert all(topic.availability == Availability.available for topic in topics)
         assert all(topic_has_approved_content(db, topic.id) for topic in topics)
