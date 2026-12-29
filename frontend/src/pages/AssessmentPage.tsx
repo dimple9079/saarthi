@@ -96,10 +96,12 @@ export default function AssessmentPage() {
   }
 
   function repeatResultReview() {
-    if (!result?.review.length) return resultRef.current?.parentElement?.innerText ?? resultRef.current?.innerText ?? ''
-    const index = Math.max(0, resultReviewIndex.current)
+    if (!result) return ''
+    if (resultReviewIndex.current < 0 || !result.review.length) {
+      return `Your result: ${result.score} out of ${result.total}. ${result.percent} percent. ${result.passed ? 'You passed.' : 'You did not pass.'} There are ${result.review.length} questions to review. Say next question to begin.`
+    }
+    const index = resultReviewIndex.current
     const item = result.review[index]
-    resultReviewIndex.current = index
     return `Question ${index + 1} of ${result.review.length}. ${item.is_correct ? 'Correct.' : 'Not correct.'} ${item.prompt}. Your answer: ${item.your_answer}. Correct answer: ${item.correct_answer}. Explanation: ${item.explanation}`
   }
 
