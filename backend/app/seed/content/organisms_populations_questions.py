@@ -20,7 +20,7 @@ QUESTIONS = {
   "practice": [
    mcq("mutualism-sign", "What signs represent mutualism?", ["Plus / plus", "Minus / minus", "Plus / zero", "Plus / minus"], 0, "In mutualism both interacting species benefit, so the signs are plus and plus."),
    mcq("commensalism-sign", "What signs represent commensalism?", ["Minus / minus", "Plus / zero", "Plus / plus", "Minus / zero"], 1, "In commensalism one species benefits and the other is not significantly affected."),
-   mcq("desert-adaptation", "Which is an adaptation that helps many desert plants reduce water loss?", ["Thin cuticle and large exposed leaves", "Thick cuticle and reduced leaves", "No roots", "Permanent open stomata at midday"], 1, "A thick cuticle and reduced leaf area help reduce water loss in dry environments.")
+   mcq("expanding-age-pyramid", "An expanding population generally has which age-structure pattern?", ["Narrow pre-reproductive base", "Broad pre-reproductive base", "No young individuals", "Only post-reproductive individuals"], 1, "A broad pre-reproductive base means a large proportion of young individuals and potential future growth.")
   ],
   "assessment": [
    mcq("competition-sign", "Competition between two species is represented by:", ["Plus / plus", "Minus / minus", "Plus / zero", "Minus / zero"], 1, "Both species are negatively affected when they compete for a limited resource."),
