@@ -26,16 +26,26 @@ T_POPULATION = lesson(
         equation("Logistic population growth", "dN/dt = rN (K − N) / K", "Rate of change of population size equals r N multiplied by K minus N, divided by K.", [
             {"symbol": "K", "spoken": "K", "meaning": "carrying capacity of the environment"}
         ], "As N approaches K, the factor K minus N approaches zero and net population growth slows."),
-        graph("Exponential and logistic population growth", ("Time", "relative time units"), ("Population size N", "individuals"), "The exponential curve is J-shaped and keeps rising. The logistic curve is S-shaped: it rises rapidly, then slows and levels near carrying capacity K.", [
-            "Both curves begin at the same small population size.",
-            "The exponential curve continues upward without a fixed upper limit in the idealised model.",
-            "The logistic curve slows as population size approaches K.",
-            "At carrying capacity K, the logistic curve levels off."
+        graph("Exponential population growth: J-shaped curve", ("Time", "relative time units"), ("Population size N", "individuals"), "A J-shaped curve that keeps rising as population size grows exponentially.", [
+            "At time 0, population size is 10.",
+            "At time 1, population size is 20.",
+            "At time 2, population size is 40.",
+            "At time 5, population size is 320."
         ], [
-            "Exponential growth assumes effectively unlimited resources.",
-            "Logistic growth includes environmental resistance and limited resources.",
-            "The carrying capacity is the maximum population size the environment can sustain over time under the stated conditions."
-        ], (["Time", "Exponential N", "Logistic N"], [[0, 10, 10], [1, 20, 18], [2, 40, 30], [3, 80, 48], [4, 160, 65], [5, 320, 75]])),
+            "The curve becomes progressively steeper.",
+            "The idealised model assumes effectively unlimited resources.",
+            "There is no fixed upper limit in the exponential model."
+        ], (["Time", "Population size N"], [[0, 10], [1, 20], [2, 40], [3, 80], [4, 160], [5, 320]])),
+        graph("Logistic population growth: S-shaped curve", ("Time", "relative time units"), ("Population size N", "individuals"), "An S-shaped curve rises rapidly at first, then slows and levels near carrying capacity K.", [
+            "At time 0, population size is 10.",
+            "At time 2, population size is 30.",
+            "At time 4, population size is 65.",
+            "At time 5, population size is 75 and is approaching carrying capacity K of about 80."
+        ], [
+            "Growth slows as population size approaches K.",
+            "The model includes environmental resistance and limited resources.",
+            "Carrying capacity is the maximum population size the environment can sustain over time under the stated conditions."
+        ], (["Time", "Population size N"], [[0, 10], [1, 18], [2, 30], [3, 48], [4, 65], [5, 75]])),
         example("Population change over one year", "A population begins with 500 individuals. During one year, 80 births, 30 deaths, 20 individuals immigrating and 10 emigrating are recorded. Find the population at the end of the year.", [
             "Start with 500 individuals.",
             "Add births: 500 plus 80 equals 580.",
