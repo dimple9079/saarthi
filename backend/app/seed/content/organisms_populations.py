@@ -70,15 +70,19 @@ T_INTERACTIONS = lesson(
             ["Amensalism", "− / 0", "One species is inhibited while the other is unaffected"]
         ], "Plus means benefit, minus means harm, and zero means no significant effect. Mutualism benefits both; competition harms both; commensalism benefits one without affecting the other."),
         text("Reading an age pyramid", "An age pyramid groups a population into pre-reproductive, reproductive and post-reproductive individuals. A broad base indicates many young individuals; a narrow base indicates fewer young individuals."),
-        graph("Schematic age-structure profiles", ("Population share", "percent of population"), ("Age group", "life-stage category"), "Three verbal profiles: expanding has a broad pre-reproductive base; stable has similar proportions in younger and middle groups; declining has a narrower pre-reproductive base than the reproductive group.", [
-            "Expanding: pre-reproductive 40 percent, reproductive ื40 percent, post-reproductive 20 percent.",
-            "Stable: pre-reproductive 33 percent, reproductive 34 percent, post-reproductive 33 percent.",
-            "Declining: pre-reproductive 20 percent, reproductive 45 percent, post-reproductive 35 percent."
+        graph("Expanding population age profile", ("Age group index (1 to 3)", "group"), ("Population share", "percent"), "A three-bar profile represented as points: pre-reproductive is 40 percent, reproductive is 40 percent, and post-reproductive is 20 percent.", [
+            "Age group 1, pre-reproductive: 40 percent.",
+            "Age group 2, reproductive: 40 percent.",
+            "Age group 3, post-reproductive: 20 percent."
         ], [
-            "A broad young-age base suggests potential population growth.",
-            "A roughly balanced age structure suggests a stable population.",
-            "A narrow young-age base suggests a declining population if the pattern persists."
-        ], (["Profile", "Pre-reproductive (%)", "Reproductive (%)", "Post-reproductive (%)"], [["Expanding", 40, 40, 20], ["Stable", 33, 34, 33], ["Declining", 20, 45, 35]])),
+            "The pre-reproductive group forms a broad base.",
+            "The profile suggests an expanding population when the pattern persists."
+        ], (["Age group index (1 to 3)", "Population share (%)"], [[1, 40], [2, 40], [3, 20]])),
+        table("Comparing age-structure profiles", ["Profile", "Pre-reproductive (%)", "Reproductive (%)", "Post-reproductive (%)"], [
+            ["Expanding", 40, 40, 20],
+            ["Stable", 33, 34, 33],
+            ["Declining", 20, 45, 35]
+        ], "Expanding: 40, 40, 20 percent. Stable: 33, 34, 33 percent. Declining: 20, 45, 35 percent. These are schematic teaching examples, not measured population data."),
         example("Classifying an interaction", "A bird eats ticks from the body of a large mammal. The bird gains food and the mammal loses parasites. Classify the interaction.", [
             "The bird receives food, so it benefits.",
             "The mammal has fewer parasites, so it also benefits.",
