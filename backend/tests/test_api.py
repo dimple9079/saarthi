@@ -97,9 +97,9 @@ def test_navigation_class_subject_chapter_topic(student):
 def test_all_eleven_topics_load_content(student):
     showcase = [
         (11, "physics", "Motion in a Straight Line", 5),
-        (12, "biology", "Principles of Inheritance and Variation", 2),
-        (12, "mathematics", "Matrices and Determinants", 2),
-        (12, "chemistry", "Electrochemistry", 2),
+        (12, "biology", "Organisms and Populations", 2),
+        (12, "mathematics", "Application of Derivatives", 2),
+        (12, "chemistry", "Chemical Kinetics", 2),
     ]
     total = 0
     for level, subj, title, n in showcase:
