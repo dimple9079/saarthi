@@ -14,7 +14,7 @@ T_RATES = lesson(
     ],
     [
         definition("Derivative as rate of change", "If y depends on x, the derivative dy by dx measures the instantaneous rate at which y changes when x changes. It is the limit of the average rate of change over a shrinking interval."),
-        equation("Derivative from first principles", "f′(x) = lim(h→0) [f(x+h) − f(x)] / h", "f prime of x equals the limit as h tends to zero of f of x plus h minus f of x, divided by h.", [
+        equation("Derivative from first principles", "f'(x) = lim(h→0) [f(x+h) − f(x)] / h", "f prime of x equals the limit as h tends to zero of f of x plus h minus f of x, divided by h.", [
             var("f′(x)", "f prime of x", "instantaneous rate of change of f with respect to x"),
             var("h", "h", "a small change in x")
         ], "The derivative is defined where this limit exists."),
