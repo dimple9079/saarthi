@@ -49,7 +49,8 @@ T_MONOTONIC = lesson(
     [
         "Use the sign of the first derivative to identify increasing and decreasing intervals.",
         "Find stationary points by solving f prime of x equals zero.",
-        "Apply the first derivative test for local maxima and minima.",
+        "Apply the first derivative test and second derivative test for local maxima and minima.",
+        "Distinguish local extrema from absolute extrema on a closed interval.",
         "Interpret turning points from a graph and a sign chart."
     ],
     [
