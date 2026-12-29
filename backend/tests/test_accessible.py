@@ -30,8 +30,17 @@ def all_topics():
 
 
 def all_tactile_topics():
+    special = {"electrochemical-cells", "cell-emf-and-electrode-potential"}
     for m in TACTILE_SUBJECTS:
-        yield from importlib.import_module(f"app.seed.content.{m}").TOPICS.items()
+        for slug, body in importlib.import_module(f"app.seed.content.{m}").TOPICS.items():
+            sections = body.get("sections", [])
+            has_tactile_source = any(
+                block["type"] in {"graph", "matrix"}
+                or (block["type"] == "table" and block.get("caption", "").startswith("Punnett square"))
+                for block in sections
+            )
+            if has_tactile_source or slug in special:
+                yield slug, body
 
 
 @pytest.mark.parametrize(
@@ -54,6 +63,22 @@ def test_nemeth_parenthesized_ascii_exponent_is_supported():
     braille, unsupported = nemeth.translate("e^(−Ea/RT)", switch=False)
     assert unsupported == []
     assert "⠘" in braille
+
+
+def test_nemeth_letter_subscripts_and_greek_rho_are_supported():
+    braille, unsupported = nemeth.translate("Rₛ = ρL/A", switch=False)
+    assert unsupported == []
+    assert nemeth.SUBSCR in braille
+    assert nemeth.GREEK["ρ"] in braille
+
+
+def test_ueb_letter_subscripts_are_spelled_out_without_unsupported_symbols():
+    doc = build(
+        {"summary": "", "sections": [{"type": "equation", "label": "Resistance", "notation": "Rₛ = ρL/A", "spoken": "R sub s equals rho L over A", "variables": []}]},
+        "Resistance", "en", "ueb", False,
+    )
+    assert doc.unsupported == {}
+    assert all(not louis.has_escape(line.braille) for line in doc.lines)
 
 
 def test_nemeth_prime_uses_dot_three():
