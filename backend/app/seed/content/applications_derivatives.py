@@ -10,8 +10,6 @@ T_RATES = lesson(
         "Interpret a derivative as an instantaneous rate of change.",
         "Use derivatives to calculate related rates in simple contexts.",
         "Explain the geometric meaning of a derivative as the slope of a tangent.",
-        "Find equations of tangents and normals at a point on a curve.",
-        "Use differentials for simple approximations.",
         "Read a function and its derivative from a labelled graph."
     ],
     [
@@ -37,31 +35,6 @@ T_RATES = lesson(
             "The tangent slope at x equals 2 is positive and equals 4.",
             "The slope describes the instantaneous rate of change, not the average change across the whole curve."
         ], (["x", "f(x)"], [[1, 1], [2, 4], [3, 9]])),
-        equation("Tangent at x equals a", "y − f(a) = f'(a)(x − a)", "y minus f of a equals f prime of a multiplied by x minus a.", [
-            var("f'(a)", "f prime of a", "slope of the tangent at x equals a"),
-            var("a", "a", "x-coordinate of the point")
-        ], "The tangent passes through the point (a, f(a))."),
-        equation("Normal at x equals a", "y − f(a) = −1/f'(a) (x − a)", "y minus f of a equals negative one divided by f prime of a, multiplied by x minus a.", [
-            var("−1/f'(a)", "minus one over f prime of a", "slope of the normal")
-        ], "This formula applies when the tangent slope is non-zero. The normal is perpendicular to the tangent."),
-        example("Tangent and normal to y equals x squared", "Find the tangent and normal at x equals 2 on y equals x squared.", [
-            "The point is (2, 4), because 2 squared equals 4.",
-            "Differentiate: dy by dx equals 2x. At x equals 2, the tangent slope is 4.",
-            "Tangent: y minus 4 equals 4 times (x minus 2), so y equals 4x minus 4.",
-            "Normal slope is minus one quarter.",
-            "Normal: y minus 4 equals minus one quarter times (x minus 2)."
-        ], "Tangent: y equals 4x minus 4. Normal: y minus 4 equals minus one quarter times x minus 2."),
-        equation("Differential approximation", "Δy approximately f'(x) Δx", "Delta y is approximately f prime of x multiplied by delta x.", [
-            var("Δx", "delta x", "small change in x"),
-            var("Δy", "delta y", "approximate change in the function value")
-        ], "For a sufficiently small change in x, the differential gives a first-order approximation to the change in y."),
-        example("Approximating square root of 4.1", "Use differentials to estimate the square root of 4.1.", [
-            "Take f(x) equals square root of x, and choose x equals 4 because its square root is 2.",
-            "The derivative is f prime of x equals 1 divided by 2 square root of x.",
-            "At x equals 4, the derivative is 1/4. The change in x is 0.1.",
-            "Approximate change in y equals 1/4 times 0.1, which is 0.025.",
-            "Estimated square root of 4.1 equals 2 plus 0.025, which is 2.025."
-        ], "The differential estimate is 2.025. The actual value is close to this estimate."),
         note("common_mistake", "The derivative f prime of x is a rate or slope. It is not the same as the function value f of x."),
         key_points(
             "Derivative is the limit of average rate of change as the interval shrinks to zero.",
@@ -117,5 +90,5 @@ T_MONOTONIC = lesson(
 TOPICS = {"rates-of-change": T_RATES, "increasing-decreasing-extrema": T_MONOTONIC}
 SOURCES = [
     {"title": "Mathematics Part I, Class XII, Applications of Derivatives", "publisher": "NCERT", "detail": "Curriculum alignment reference; SAARTHI explanations and worked examples are original.", "url": "https://ncert.nic.in/textbook.php"},
-    {"title": "CBSE Senior Secondary Curriculum 2026-27, Mathematics", "publisher": "CBSE", "detail": "Syllabus scope reference.", "url": "https://cbseacademic.nic.in/curriculum_2026.html"}
+    {"title": "CBSE Senior Secondary Curriculum 2026-27, Mathematics", "publisher": "CBSE", "detail": "Syllabus scope reference: rates of change, increasing/decreasing functions, maxima and minima.", "url": "https://cbseacademic.nic.in/web_material/CurriculumMain27/SecPart2/Maths_SecP2_2026-27.pdf"}
 ]
