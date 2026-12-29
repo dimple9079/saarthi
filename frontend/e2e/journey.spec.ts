@@ -114,9 +114,9 @@ test('all 11 showcase topics render approved content with no axe violations', as
   await keyboardLogin(page, DEMO.email, DEMO.password)
   const chapters = [
     ['/class/11/physics', /Motion in a Straight Line/, 5],
-    ['/class/12/biology', /Principles of Inheritance and Variation/, 2],
-    ['/class/12/mathematics', /Matrices and Determinants/, 2],
-    ['/class/12/chemistry', /Electrochemistry/, 2],
+    ['/class/12/biology', /Organisms and Populations/, 2],
+    ['/class/12/mathematics', /Application of Derivatives/, 2],
+    ['/class/12/chemistry', /Chemical Kinetics/, 2],
   ] as const
   let count = 0
   for (const [path, chapter, n] of chapters) {
@@ -157,15 +157,15 @@ test('progress persists after sign out and sign in', async ({ page, request }) =
   await keyboardLogin(page, email, 'e2e-password-1')
   await expect(page.getByText('You have not opened any lessons yet.')).toBeVisible()
   await page.getByRole('link', { name: /Class XII Biology/ }).click()
-  await page.getByRole('link', { name: /Principles of Inheritance/ }).click()
-  await page.getByRole('link', { name: "Mendel's monohybrid cross" }).click()
+  await page.getByRole('link', { name: /Organisms and Populations/ }).click()
+  await page.getByRole('link', { name: "Population attributes and growth curves" }).click()
   await page.getByRole('button', { name: 'Mark this lesson as completed' }).press('Enter')
   await expect(page.getByTestId('announcer')).toContainText('marked as completed')
   await page.getByRole('button', { name: 'Sign out' }).click()
   await expect(page).toHaveURL(/\/login$/)
   await keyboardLogin(page, email, 'e2e-password-1')
   await expect(page.getByText(/You have completed 1 of 11 available topics/)).toBeVisible()
-  await expect(page.getByRole('listitem').filter({ hasText: "Mendel's monohybrid cross" })).toContainText('Completed.')
+  await expect(page.getByRole('listitem').filter({ hasText: "Population attributes and growth curves" })).toContainText('Completed.')
 })
 
 /** Tab until an element matching role+name has focus. */
@@ -186,8 +186,8 @@ test('keyboard-only practice, assessment submission, results and formats page', 
   await keyboardLogin(page, email, 'e2e-password-1')
 
   await (await tabTo(page, /Class XII Biology/)).press('Enter')
-  await (await tabTo(page, /Principles of Inheritance/)).press('Enter')
-  await (await tabTo(page, "Mendel's monohybrid cross")).press('Enter')
+  await (await tabTo(page, /Organisms and Populations/)).press('Enter')
+  await (await tabTo(page, "Population attributes and growth curves")).press('Enter')
   await expect(page.getByRole('heading', { level: 1, name: /monohybrid/ })).toBeFocused()
 
   // Visible focus indicator: a focused link has a 3px outline (not colour alone).
@@ -219,8 +219,8 @@ test('keyboard-only practice, assessment submission, results and formats page', 
   // Formats page reachable by keyboard; radio options operable with arrow keys.
   await page.goto('/')
   await (await tabTo(page, /Class XII Biology/)).press('Enter')
-  await (await tabTo(page, /Principles of Inheritance/)).press('Enter')
-  await (await tabTo(page, 'Dihybrid cross')).press('Enter')
+  await (await tabTo(page, /Organisms and Populations/)).press('Enter')
+  await (await tabTo(page, 'Species interactions and age structure')).press('Enter')
   await (await tabTo(page, 'Braille file and tactile diagrams')).press('Enter')
   await expect(page.getByRole('heading', { level: 1, name: /Braille and tactile formats/ })).toBeFocused()
   await (await tabToRole(page, 'radio', /Unified English Braille technical/)).press('ArrowDown')
