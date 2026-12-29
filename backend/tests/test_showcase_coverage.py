@@ -61,3 +61,7 @@ def test_new_chapters_include_nonvisual_graph_or_diagram_representations():
             for body in module.TOPICS.values()
             for section in body["sections"]
         )
+
+
+def test_straight_lines_uses_the_official_cbse_unit_label():
+    assert SHOWCASE[("mathematics", 11, "Straight Lines")]["unit_label"] == "Unit III: Coordinate Geometry"
