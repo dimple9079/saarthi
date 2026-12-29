@@ -32,5 +32,5 @@ T_VSEPR = lesson(
 TOPICS = {"lewis-structures-and-octet": T_LEWIS, "vsepr-and-molecular-shapes": T_VSEPR}
 SOURCES = [
  {"title": "Chemistry Textbook for Class XI, chapter Chemical Bonding and Molecular Structure", "publisher": "NCERT", "detail": "Official textbook portal; chapter concepts and terminology. SAARTHI explanations are original.", "url": "https://ncert.nic.in/textbook.php"},
- {"title": "Senior Secondary Curriculum 2026-27, Chemistry", "publisher": "CBSE", "detail": "Curriculum alignment reference.", "url": "https://cbseacademic.nic.in/curriculum_2027.html"},
+ {"title": "Senior Secondary Curriculum 2026-27, Chemistry", "publisher": "CBSE", "detail": "Curriculum alignment reference.", "url": "https://cbseacademic.nic.in/web_material/CurriculumMain27/SecPart2/Chemistry_SecP2_2026-27.pdf"},
 ]
