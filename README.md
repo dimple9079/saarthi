@@ -57,7 +57,7 @@ Before running backend tests, inspect the test fixture and confirm its effective
 
 ## Showcase chapters
 
-The active showcase has one graph-rich chapter per subject: Class XI Physics — Motion in a Straight Line; Class XII Mathematics — Application of Derivatives; Class XII Chemistry — Chemical Kinetics; and Class XII Biology — Organisms and Populations. The lessons include structured graph data, spoken interpretations, worked examples, practice and assessments. Older showcase lesson records are retained in the database but are no longer listed as active chapters.
+The active showcase has one graph-rich chapter per subject: Class XI Physics — Motion in a Straight Line; Class XII Mathematics — Applications of Derivatives; Class XII Chemistry — Chemical Kinetics; and Class XII Biology — Organisms and Populations. The lessons include structured graph data, spoken interpretations, worked examples, practice and assessments. Older showcase lesson records are retained in the database but are no longer listed as active chapters.
 
 ## Content approval rule
 
