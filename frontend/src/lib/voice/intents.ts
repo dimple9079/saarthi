@@ -201,7 +201,7 @@ export function parseCommand(raw: string): Intent {
   const pluralTopic = has(t, ['topics', 'टॉपिक्स', 'धडे'])
   const asksForTopicList = t.includes('topic list') || t.includes('list topics') || t.includes('show topics')
     || t.includes('read topics') || t.includes('available topics') || t.includes('टॉपिक सूची')
-    || t.includes('विषय सूची') || t.includes('धड्यांची यादी')
+    || t.includes('विषय सूची') || t.includes('विषयों की सूची') || t.includes('धड्यांची यादी')
     || (pluralTopic && has(t, ['list', 'show', 'read', 'available', 'batao', 'bataye', 'sunao', 'dikhao', 'बताओ', 'बताइए', 'सुनाओ', 'दिखाओ', 'सांगा', 'वाचा', ...OPEN]))
   if (asksForTopicList || t === 'topics' || t === 'टॉपिक्स' || t === 'धडे') return { type: 'list_topics' }
 
