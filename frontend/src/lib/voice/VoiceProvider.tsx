@@ -324,11 +324,6 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const topics = useRef<AvailableTopic[] | null>(null)
   const pathRef = useRef(location.pathname)
   pathRef.current = location.pathname
-  // Keep the originating class/subject while a selected chapter is open, so chapter
-  // commands continue to resolve against the same syllabus context after navigation.
-  const chapterSubjectRef = useRef<{ classLevel: string; subject: string } | null>(null)
-  const subjectRoute = location.pathname.match(/^\/class\/(11|12)\/(physics|chemistry|biology|mathematics)$/)
-  if (subjectRoute) chapterSubjectRef.current = { classLevel: subjectRoute[1], subject: subjectRoute[2] }
   // A consequential action (assessment submission) waiting for a spoken or typed "yes".
   const pending = useRef<{ action: PageAction; path: string; expires: number; prompt: string } | null>(null)
   const lastReply = useRef('')
@@ -739,10 +734,28 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       }
       case 'list_chapters': case 'open_chapter_number': {
         const subjectMatch = pathRef.current.match(/^\/class\/(11|12)\/(physics|chemistry|biology|mathematics)$/)
-        const chapterRoute = pathRef.current.match(/^\/chapters\/\d+$/)
-        const subjectContext = subjectMatch
+        const chapterRoute = pathRef.current.match(/^\/chapters\/(\d+)$/)
+        const topicRoute = pathRef.current.match(/^\/topics\/(\d+)(?:\/|$)/)
+        let subjectContext: { classLevel: string; subject: string } | null = subjectMatch
           ? { classLevel: subjectMatch[1], subject: subjectMatch[2] }
-          : chapterRoute ? chapterSubjectRef.current : null
+          : null
+        // Resolve from approved topic metadata so this also works after refresh/deep-link
+        // and from topic, practice, assessment, or AI Teacher routes.
+        if (!subjectContext && (chapterRoute || topicRoute)) {
+          try {
+            if (!topics.current) topics.current = await api.get<AvailableTopic[]>('/api/available-topics')
+            const chapterId = chapterRoute
+              ? Number(chapterRoute[1])
+              : topics.current.find((topic) => topic.id === Number(topicRoute![1]))?.chapter_id
+            const contextTopic = topics.current.find((topic) => topic.chapter_id === chapterId)
+            if (contextTopic) {
+              subjectContext = { classLevel: String(contextTopic.class_level), subject: contextTopic.subject_slug }
+            }
+          } catch (e) {
+            reply = e instanceof ApiError ? e.message : pageReply('topics_failed', lang)
+            break
+          }
+        }
         if (!subjectContext) {
           reply = lang === 'hi' ? 'पहले कक्षा और विषय खोलिए, फिर अध्यायों की सूची माँगिए।'
             : lang === 'mr' ? 'आधी वर्ग आणि विषय उघडा, मग प्रकरणांची यादी विचारा.'
