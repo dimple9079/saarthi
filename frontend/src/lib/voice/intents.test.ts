@@ -29,6 +29,8 @@ const cases: [string, ReturnType<typeof parseCommand>['type'], Record<string, un
   ['open topic number two', 'open_topic_number', { index: 2 }],
   ['second topic kholo', 'open_topic_number', { index: 2 }],
   ['topic number 3 kholo', 'open_topic_number', { index: 3 }],
+  ['open topic number five', 'open_topic_number', { index: 5 }],
+  ['पाँचवाँ टॉपिक खोलो', 'open_topic_number', { index: 5 }],
   ['दूसरा टॉपिक खोलो', 'open_topic_number', { index: 2 }],
   ['दुसरा धडा उघडा', 'open_topic_number', { index: 2 }],
   ['focus email', 'focus_email'],
