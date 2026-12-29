@@ -106,6 +106,11 @@ test('voice only: lesson, practice, assessment and progress without touching the
   await say(page, 'topics', /5 topics[\s\S]*1\. Position and displacement/i)
   await say(page, 'open topic 1', /Opening Position and displacement/i)
   await expect(page.getByRole('heading', { level: 1, name: /Position and displacement/ })).toBeVisible()
+  // Chapter navigation must remain available from a topic route, not only the chapter page.
+  await say(page, 'open chapter 2', /Opening chapter 2: Motion in a Straight Line/i)
+  await expect(page.getByRole('heading', { level: 1, name: /Motion in a Straight Line/ })).toBeVisible()
+  await say(page, 'open topic 1', /Opening Position and displacement/i)
+  await expect(page.getByRole('heading', { level: 1, name: /Position and displacement/ })).toBeVisible()
 
   // Lesson by voice: start, pause between sections, resume, stop.
   await say(page, 'start lesson', /Overview/i)
