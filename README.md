@@ -55,6 +55,10 @@ The backend fixture refuses to run unless the database name ends in `_test`.
 
 Before running backend tests, inspect the test fixture and confirm its effective database target is a disposable, isolated test database. The backend fixture resets the schema; never point it at a development database with user data or at production. If the target cannot be confirmed, do not run the backend suite.
 
+## Showcase chapters
+
+The active showcase has one graph-rich chapter per subject: Class XI Physics — Motion in a Straight Line; Class XII Mathematics — Application of Derivatives; Class XII Chemistry — Chemical Kinetics; and Class XII Biology — Organisms and Populations. The lessons include structured graph data, spoken interpretations, worked examples, practice and assessments. Older showcase lesson records are retained in the database but are no longer listed as active chapters.
+
 ## Content approval rule
 
 Lessons are stored as versioned `topic_contents` rows per topic and language, with an approval status (draft, review, approved) and source references. All student-facing reads go through `backend/app/content_access.py`, which returns approved rows only. Seed content without complete source information cannot be marked approved. Seed lessons are original explanations aligned to NCERT and the CBSE syllabus. They have been checked by the build team; independent teacher review has not happened yet.
