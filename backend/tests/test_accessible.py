@@ -114,13 +114,13 @@ def test_braille_api_json_and_brf(student):
 
 
 def test_braille_api_hindi_unapproved_returns_404(student):
-    tid = _topic_id("monohybrid-cross")
+    tid = _topic_id("population-growth-and-attributes")
     r = student.get(f"/api/topics/{tid}/braille", params={"lang": "hi"})
     assert r.status_code == 404
 
 
 def test_tactile_api(student):
-    tid = _topic_id("electrochemical-cells")
+    tid = _topic_id("rate-laws-and-graphs")
     r = student.get(f"/api/topics/{tid}/tactile")
     assert r.status_code == 200
     data = r.json()
