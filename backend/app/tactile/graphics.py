@@ -162,14 +162,15 @@ def graph_tactile(gid: str, topic_slug: str, block: dict, area: bool = False, ob
     ty = _title(s, block["title"], title_br)
     left = MARGIN + max(Sheet.braille_width(b) for b in ytick_br) + 8
     right = s.w - MARGIN - 10
-    top = ty + LINE_H + 8
+    label_y = ty + 6
+    label_next_y = _block(s, left, label_y, y_title, yt_br, s.w - left - MARGIN)
+    top = max(ty + LINE_H + 8, label_next_y + 2)
     bottom = s.h - MARGIN - 2 * LINE_H - 12
     X = lambda x: left + ((x - xmin) / xspan) * (right - left)  # noqa: E731
     Y = lambda y: bottom - ((y - ymin) / (ymax - ymin)) * (bottom - top)  # noqa: E731
     axis_y = Y(0) if ymin <= 0 <= ymax else bottom
     axis_x = X(0) if xmin <= 0 <= xmax else left
 
-    _label(s, left, top - LINE_H - 2, y_title, yt_br)  # vertical-axis title above the plot
     s.line(left, axis_y, right, axis_y, "axis")  # horizontal axis at y=0 when visible
     s.line(axis_x, top, axis_x, bottom, "axis")  # vertical axis at x=0 when visible
     for v, b in zip(xt, xtick_br):
