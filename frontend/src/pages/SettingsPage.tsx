@@ -102,7 +102,7 @@ export default function SettingsPage() {
         <p className="mb-2">Use the Command box at the top of every page. Type a command, or use "Speak a command" if your browser supports speech recognition. Commands are understood by fixed rules, not by AI, so they work offline and give the same result every time.</p>
         <ul className="prose-list">
           <li>Open a subject: "open physics", "biology kholo", "गणित खोलो".</li>
-          <li>Open a topic: "open motion graphs", "rate laws kholo", "population growth kholo", or "rates of change kholo".</li>
+          <li>List topics: "list topics" or "topics batao". Open by number: "open topic number two" or "dusra topic kholo". You can also open by name, for example "open motion graphs".</li>
           <li>Natural variations work for common actions: "mujhe physics padhni hai", "Motion in a Straight Line kholo", "agla topic shuru karo", and "pichhla question dobara sunao".</li>
           <li>In practice or assessment: "next question", "agla sawal", "पिछला प्रश्न", "check answer", "repeat", "submit".</li>
           <li>On a topic, say "is concept ko simple Hindi mein samjhao" to ask the AI Teacher about that topic. Say "meri progress batao" from any page to hear your saved progress.</li>
