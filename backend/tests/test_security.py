@@ -175,7 +175,7 @@ def _topic_by_slug(slug):
 
 def test_downloads_reject_unauthenticated_and_forged(monkeypatch):
     from app.config import get_settings
-    tid = _topic_by_slug("electrochemical-cells")
+    tid = _topic_by_slug("rate-laws-and-graphs")
     brf = f"/api/topics/{tid}/braille?format=brf"
     svg = f"/api/topics/{tid}/tactile/daniell-cell?format=svg"
     anon = TestClient(app)
@@ -199,7 +199,7 @@ def test_downloads_with_preview_session_header(monkeypatch):
     tok = TestClient(app).post("/api/auth/login", json=DEMO, headers=HDR).json()["session_token"]
     c = TestClient(app)  # no cookies, like the preview proxy
     h = {"X-Saarthi-Session": tok, **HDR}
-    tid = _topic_by_slug("electrochemical-cells")
+    tid = _topic_by_slug("rate-laws-and-graphs")
     import shutil
     if shutil.which("lou_translate"):
         r = c.get(f"/api/topics/{tid}/braille?format=brf", headers=h)
@@ -224,7 +224,7 @@ def test_preview_header_keeps_student_data_isolated(monkeypatch):
         "/api/auth/register", json={"email": "iso.preview@example.com", "password": "longenough1", "display_name": "Iso P"}, headers=HDR,
     ).json()["session_token"]
     demo = TestClient(app).post("/api/auth/login", json=DEMO, headers=HDR).json()["session_token"]
-    tid = _topic_by_slug("electrochemical-cells")
+    tid = _topic_by_slug("rate-laws-and-graphs")
     c = TestClient(app)
     assert c.post(f"/api/progress/topics/{tid}/complete", headers={"X-Saarthi-Session": demo, **HDR}).status_code == 200
     me = c.get("/api/auth/me", headers={"X-Saarthi-Session": other}).json()
