@@ -79,6 +79,14 @@ T_MONOTONIC = lesson(
             ["0 less than x less than 2", "Negative", "Decreasing"],
             ["x greater than 2", "Positive", "Increasing"]
         ], "Positive derivative: increasing. Negative derivative: decreasing. Sign change positive to negative: local maximum. Negative to positive: local minimum."),
+        definition("Second derivative test", "At a stationary point x equals a, if f prime of a is zero and f double prime of a is positive, the function has a local minimum. If f double prime of a is negative, it has a local maximum. If f double prime of a is zero, this test is inconclusive."),
+        example("Second derivative test for the cubic", "Use the second derivative test for f(x) equals x cubed minus 3x squared plus 2.", [
+            "The first derivative is 3x squared minus 6x. The stationary points are x equals 0 and x equals 2.",
+            "The second derivative is 6x minus 6.",
+            "At x equals 0, the second derivative is minus 6, which is negative. Therefore there is a local maximum at x equals 0, with value 2.",
+            "At x equals 2, the second derivative is 6, which is positive. Therefore there is a local minimum at x equals 2, with value minus 2."
+        ], "The second derivative test confirms the local maximum at (0, 2) and the local minimum at (2, minus 2)."),
+        text("Absolute maxima and minima on a closed interval", "To find an absolute maximum or minimum on a closed interval, evaluate the function at every critical point inside the interval and at both endpoints. Compare all these values. The largest is the absolute maximum and the smallest is the absolute minimum."),
         note("common_mistake", "A stationary point means f prime equals zero. It is not automatically a maximum or minimum; check the sign on both sides."),
         key_points(
             "Find critical points by solving f prime equals zero, and also check where the derivative is undefined if the function is defined there.",
