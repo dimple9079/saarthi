@@ -65,7 +65,7 @@ T_POPULATION = lesson(
 T_INTERACTIONS = lesson(
     "Species in a community interact in different ways. The effect on each partner can be positive or negative. Population age structure also gives clues about whether a population is growing, stable or declining.",
     [
-        "Classify major interspecific interactions using plus, minus and zero effects.",
+        "Classify the major interspecific interactions using positive and negative effects.",
         "Give examples of mutualism, competition, predation and parasitism.",
         "Interpret expanding, stable and declining age pyramids.",
         "Explain how population structure can indicate future population trends."
@@ -98,7 +98,7 @@ T_INTERACTIONS = lesson(
         ], "This is mutualism, represented by + / +."),
         note("tip", "For a spoken age-pyramid description, identify the three age groups first, then compare the width or percentage of each group. Do not rely on colour alone."),
         key_points(
-            "The signs plus, minus and zero describe the effect on each interacting species.",
+            "The plus and minus signs describe the effect on each interacting species.",
             "Mutualism is plus/plus; competition is minus/minus; predation and parasitism are plus/minus.",
             "A broad pre-reproductive base indicates an expanding age structure; a narrow base may indicate decline."
         )
