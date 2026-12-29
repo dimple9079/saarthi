@@ -723,8 +723,8 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
           break
         }
         const titles = items.map((t, i) => `${i + 1}. ${lang === 'hi' ? (t.title_hi || t.title) : t.title}`).join(lang === 'hi' ? '। ' : '; ')
-        const inChapter = /^\\/chapters\\//.test(pathRef.current) || Boolean(topicId)
-        const inSubject = /^\\/class\\//.test(pathRef.current)
+        const inChapter = /^\/chapters\//.test(pathRef.current) || Boolean(topicId)
+        const inSubject = /^\/class\//.test(pathRef.current)
         const scope = inChapter ? (lang === 'hi' ? 'इस अध्याय में' : lang === 'hinglish' ? 'Is chapter mein' : lang === 'mr' ? 'या प्रकरणात' : 'In this chapter')
           : inSubject ? (lang === 'hi' ? 'इस विषय में' : lang === 'hinglish' ? 'Is subject mein' : lang === 'mr' ? 'या विषयात' : 'In this subject')
             : (lang === 'hi' ? 'उपलब्ध विषय' : lang === 'hinglish' ? 'Available topics' : lang === 'mr' ? 'उपलब्ध धडे' : 'Available topics')
