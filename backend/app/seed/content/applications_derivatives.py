@@ -17,7 +17,7 @@ T_RATES = lesson(
     [
         definition("Derivative as rate of change", "If y depends on x, the derivative dy by dx measures the instantaneous rate at which y changes when x changes. It is the limit of the average rate of change over a shrinking interval."),
         equation("Derivative from first principles", "f'(x) = lim(h→0) [f(x+h) − f(x)] / h", "f prime of x equals the limit as h tends to zero of f of x plus h minus f of x, divided by h.", [
-            var("f′(x)", "f prime of x", "instantaneous rate of change of f with respect to x"),
+            var("f'(x)", "f prime of x", "instantaneous rate of change of f with respect to x"),
             var("h", "h", "a small change in x")
         ], "The derivative is defined where this limit exists."),
         text("Tangent and slope", "At a point on a smooth curve, the derivative gives the slope of the tangent line at that point. A positive slope means the curve rises as x increases; a negative slope means it falls; a zero slope means the tangent is horizontal."),
@@ -37,12 +37,12 @@ T_RATES = lesson(
             "The tangent slope at x equals 2 is positive and equals 4.",
             "The slope describes the instantaneous rate of change, not the average change across the whole curve."
         ], (["x", "f(x)"], [[1, 1], [2, 4], [3, 9]])),
-        equation("Tangent at x equals a", "y − f(a) = f′(a)(x − a)", "y minus f of a equals f prime of a multiplied by x minus a.", [
-            var("f′(a)", "f prime of a", "slope of the tangent at x equals a"),
+        equation("Tangent at x equals a", "y − f(a) = f'(a)(x − a)", "y minus f of a equals f prime of a multiplied by x minus a.", [
+            var("f'(a)", "f prime of a", "slope of the tangent at x equals a"),
             var("a", "a", "x-coordinate of the point")
         ], "The tangent passes through the point (a, f(a))."),
-        equation("Normal at x equals a", "y − f(a) = −1/f′(a) (x − a)", "y minus f of a equals negative one divided by f prime of a, multiplied by x minus a.", [
-            var("−1/f′(a)", "minus one over f prime of a", "slope of the normal")
+        equation("Normal at x equals a", "y − f(a) = −1/f'(a) (x − a)", "y minus f of a equals negative one divided by f prime of a, multiplied by x minus a.", [
+            var("−1/f'(a)", "minus one over f prime of a", "slope of the normal")
         ], "This formula applies when the tangent slope is non-zero. The normal is perpendicular to the tangent."),
         example("Tangent and normal to y equals x squared", "Find the tangent and normal at x equals 2 on y equals x squared.", [
             "The point is (2, 4), because 2 squared equals 4.",
@@ -51,7 +51,7 @@ T_RATES = lesson(
             "Normal slope is minus one quarter.",
             "Normal: y minus 4 equals minus one quarter times (x minus 2)."
         ], "Tangent: y equals 4x minus 4. Normal: y minus 4 equals minus one quarter times x minus 2."),
-        equation("Differential approximation", "Δy ≈ f′(x) Δx", "Delta y is approximately f prime of x multiplied by delta x.", [
+        equation("Differential approximation", "Δy approximately f'(x) Δx", "Delta y is approximately f prime of x multiplied by delta x.", [
             var("Δx", "delta x", "small change in x"),
             var("Δy", "delta y", "approximate change in the function value")
         ], "For a sufficiently small change in x, the differential gives a first-order approximation to the change in y."),
