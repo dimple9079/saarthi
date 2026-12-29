@@ -87,12 +87,13 @@ Hindi and Hinglish AI explanations are off by default; set `SAARTHI_LLM_NON_ENGL
 
 ## Commands and voice
 
-Every page has a Command box. Typed commands and speech-recognition transcripts go through the same rule-based parser (frontend/src/lib/voice/intents.ts, no AI), in English, Hindi or Hinglish, for example "open physics", "topics", "open topic 1", "agla sawal", and "जमा करो". After submission, "next question", "previous question" and "repeat" navigate individual result explanations and move focus to the matching result entry. "Speak a command" uses the browser's Web Speech API where available. Language settings for lessons, AI explanations, voice commands and voice replies are independent (Settings page).
+Every page has a Command box. Typed commands and speech-recognition transcripts go through the same rule-based parser (frontend/src/lib/voice/intents.ts, no AI), with English, Hindi and Hinglish coverage plus selected Marathi commands, for example "open physics", "list chapters", "open chapter 2", "topics", "open topic 1", "agla sawal", and "जमा करो". After submission, "next question", "previous question" and "repeat" navigate individual result explanations and move focus to the matching result entry. "Speak a command" uses the browser's Web Speech API where available. Language settings for lessons, AI explanations, voice commands and voice replies are independent (Settings page).
 
-## Using SAARTHI by voice alone
+## Using SAARTHI's voice-first learning journey
 Press **Alt+Shift+V** (or the "Start voice control" button) once. SAARTHI then keeps listening between
-replies, so a blind student can do the whole journey without the keyboard: open a subject and topic,
-"start lesson" (continuous narration, "pause", "resume lesson", "next section", "stop"), "mark complete",
+replies, so after signing in a blind student can navigate and complete the learning journey by voice: open a subject,
+"list chapters", "open chapter 2", "topics", "open topic 1", "start lesson" (continuous narration, "pause",
+"resume lesson", "next section", "stop"), "mark complete",
 practice ("option B", "check answer", "next question"; a summary is spoken at the end), the assessment
 (dictated answers are confirmed with yes/no, "submit" asks for confirmation and names unanswered
 questions), results ("next question", "previous question", "repeat" read each result and explanation), progress, "continue lesson", "ask teacher" with a dictated question, and "sign out"
@@ -101,10 +102,8 @@ questions), results ("next question", "previous question", "repeat" read each re
 - SAARTHI does not listen while it is speaking, so it never hears its own voice as a command.
   With **headphone mode** on (Settings, or say "headphone mode on") it does listen while speaking,
   for short interrupt commands only ("stop", "pause", "next section", "repeat").
-- Commands are predefined intents (English, Hindi, Hinglish); this is not free natural-language understanding.
-- Limits: after about 10 silent listening rounds (1–2 minutes) voice control turns itself off and
-  says so; press Alt+Shift+V again. Sign-in email and password are typed (screen reader or keyboard);
-  passwords are never spoken or dictated, by design. Spoken replies follow the voice response language (English, Hindi, Hinglish, Marathi); lesson and question content stays in the lesson language. The Marathi and Hindi wording has not been reviewed by native-speaker teachers yet.
+- Commands are predefined intents (English, Hindi and Hinglish, plus selected Marathi commands); this is not free natural-language understanding.
+- Limits: silence alone does not end an explicitly started voice session. Browser recognition/network failures or microphone permission/device errors can still stop it; the visible voice status reports the problem, and Alt+Shift+V restarts the session. Sign-in email and password are typed (screen reader or keyboard); passwords are never spoken or dictated, by design. Spoken replies follow the voice response language (English, Hindi, Hinglish, Marathi); lesson and question content stays in the lesson language. The Marathi and Hindi wording has not been reviewed by native-speaker teachers yet.
   Without headphone mode, "pause" during narration works only between sections; Escape always stops speech.
 - If speech recognition is unavailable or the microphone is denied, SAARTHI says so and the Command box
   accepts the same commands typed.
