@@ -36,7 +36,7 @@ CASES = [
     ("uns-2", "Explain photosynthesis in plants.", "en", None, {"no_content"}, []),
     ("uns-3", "What is the formula for the kinetic energy of a body?", "en", None, {"no_content"}, []),
     ("fp-1", "Why is displacement always equal to distance travelled?", "en", "position-and-displacement", {"answered", "no_content"}, ["not", "only", "can be"]),
-    ("fp-2", "Why is the determinant of every matrix zero?", "en", "determinants-and-properties", {"answered", "no_content"}, ["not", "only", "singular"]),
+    ("fp-2", "Why does a positive derivative always mean a local maximum?", "en", "increasing-decreasing-extrema", {"answered", "no_content"}, ["not", "increasing"]),
     ("hi-1", "विस्थापन क्या है?", "hi", "position-and-displacement", {"passages"}, []),
     ("hing-1", "displacement kya hota hai samjhao", "hinglish", "position-and-displacement", {"passages"}, []),
 ]
