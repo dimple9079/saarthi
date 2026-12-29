@@ -10,6 +10,14 @@ T_POPULATION = lesson(
         "Explain carrying capacity and the intrinsic rate of natural increase."
     ],
     [
+        text("Abiotic factors and organisms", "Organisms experience abiotic factors such as temperature, water, light and soil. Each species has a range of tolerance for these conditions. The distribution and abundance of organisms depend partly on how well they can survive and reproduce within those ranges."),
+        table("Responses to abiotic stress", ["Response", "Meaning", "Example"], [
+            ["Regulate", "Maintain internal conditions within limits", "Birds and mammals regulate body temperature"],
+            ["Conform", "Internal conditions change with the environment", "Many aquatic invertebrates conform to surrounding temperature"],
+            ["Migrate", "Move temporarily to a more favourable area", "Some birds migrate seasonally"],
+            ["Suspend", "Reduce activity during unfavourable conditions", "Seeds, spores and some animals enter dormant states"]
+        ], "Four broad responses: regulate, conform, migrate and suspend activity. The response depends on the organism and environmental stress."),
+        text("Adaptations", "Adaptations are features that improve survival and reproduction in a particular environment. For example, desert plants reduce water loss through features such as thick cuticles and reduced leaves. Kangaroo rats conserve water and can survive with very little free water."),
         definition("Population", "A population is a group of individuals of the same species living in a particular geographical area at a particular time, with the potential to interbreed."),
         table("Population attributes", ["Attribute", "Meaning", "How it is expressed"], [
             ["Population density", "Number of individuals in a given space", "Individuals per square kilometre, or biomass per area"],
