@@ -19,6 +19,8 @@ from app.models import Availability, Chapter, ContentReview, ContentStatus, Ques
 
 router = APIRouter(prefix="/api/review", tags=["review"])
 
+REVIEW_GATED_CHAPTERS = {"current-electricity", "straight-lines", "chemical-bonding-and-molecular-structure", "cell-the-unit-of-life"}
+
 CHECKS = (
     "ncert_alignment", "terminology", "calculations", "units", "equations",
     "answer_key", "difficulty", "spoken_maths", "braille_maths",
@@ -37,11 +39,7 @@ def _refresh_under_development_chapter(db: Session, topic_id: int) -> None:
     if topic is None:
         return
     chapter = db.get(Chapter, topic.chapter_id)
-    if chapter is None or chapter.availability not in (Availability.under_development, Availability.available):
-        return
-    # Existing published chapters keep their established availability. This gate is for
-    # chapters explicitly seeded as under-development; it prevents partial publication.
-    if chapter.availability == Availability.available:
+    if chapter is None or chapter.slug not in REVIEW_GATED_CHAPTERS:
         return
     topics = db.scalars(select(Topic).where(Topic.chapter_id == chapter.id)).all()
     complete = bool(topics)
@@ -52,10 +50,9 @@ def _refresh_under_development_chapter(db: Session, topic_id: int) -> None:
         if not (has_lesson and has_practice and has_assessment):
             complete = False
             break
-    if complete:
-        chapter.availability = Availability.available
-        for item in topics:
-            item.availability = Availability.available
+    chapter.availability = Availability.available if complete else Availability.under_development
+    for item in topics:
+        item.availability = Availability.available if complete else Availability.under_development
 
 
 def assigned_reviewer_type(user: User) -> ReviewerType:
