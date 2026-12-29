@@ -41,7 +41,7 @@ CHAPTERS = {
     # NCERT Chapters 3 (Matrices) and 4 (Determinants) are presented together as one showcase chapter.
     ("mathematics", 12): [
         "Relations and Functions", "Inverse Trigonometric Functions", "Matrices and Determinants", None,
-        "Continuity and Differentiability", "Application of Derivatives", "Integrals", "Application of Integrals",
+        "Continuity and Differentiability", "Applications of Derivatives", "Integrals", "Application of Integrals",
         "Differential Equations", "Vector Algebra", "Three Dimensional Geometry", "Linear Programming", "Probability",
     ],
     ("biology", 11): [
@@ -81,7 +81,7 @@ SHOWCASE = {
             "position-and-displacement": "Rationalised NCERT Chapter 2 introduces position and displacement briefly within 2.1 to 2.2 rather than as a separate section; topic retained as foundation for the CBSE syllabus items 'frame of reference' and 'motion in a straight line'.",
         },
     },
-    ("mathematics", 12, "Application of Derivatives"): {
+    ("mathematics", 12, "Applications of Derivatives"): {
         "title_hi": "अवकलज के अनुप्रयोग",
         "unit_label": "Unit III: Calculus",
         "textbook_reference": "NCERT Mathematics Part I, Class XII, Applications of Derivatives",
