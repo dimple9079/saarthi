@@ -35,5 +35,5 @@ T_RESISTANCE = lesson(
 TOPICS = {"current-and-ohms-law": T_CURRENT, "resistance-and-resistivity": T_RESISTANCE}
 SOURCES = [
     {"title": "Physics Textbook for Class XII, chapter Current Electricity", "publisher": "NCERT", "detail": "Official textbook portal; chapter scope and definitions. SAARTHI explanations and examples are original.", "url": "https://ncert.nic.in/textbook.php"},
-    {"title": "Senior Secondary Curriculum 2026-27, Physics", "publisher": "CBSE", "detail": "Curriculum alignment reference.", "url": "https://cbseacademic.nic.in/curriculum_2027.html"},
+    {"title": "Senior Secondary Curriculum 2026-27, Physics", "publisher": "CBSE", "detail": "Curriculum alignment reference.", "url": "https://cbseacademic.nic.in/web_material/CurriculumMain27/SecPart2/Physics_SecP2_2026-27.pdf"},
 ]
