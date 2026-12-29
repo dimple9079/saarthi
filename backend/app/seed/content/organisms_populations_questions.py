@@ -19,7 +19,7 @@ QUESTIONS = {
  "species-interactions-and-age-structure": {
   "practice": [
    mcq("mutualism-sign", "What signs represent mutualism?", ["Plus / plus", "Minus / minus", "Plus / zero", "Plus / minus"], 0, "In mutualism both interacting species benefit, so the signs are plus and plus."),
-   mcq("commensalism-sign", "What signs represent commensalism?", ["Minus / minus", "Plus / zero", "Plus / plus", "Minus / zero"], 1, "In commensalism one species benefits and the other is not significantly affected."),
+   mcq("parasitism-sign-practice", "What signs represent parasitism?", ["Minus / minus", "Plus / zero", "Plus / minus", "Plus / plus"], 2, "The parasite benefits while the host is harmed, so the signs are plus and minus."),
    mcq("expanding-age-pyramid", "An expanding population generally has which age-structure pattern?", ["Narrow pre-reproductive base", "Broad pre-reproductive base", "No young individuals", "Only post-reproductive individuals"], 1, "A broad pre-reproductive base means a large proportion of young individuals and potential future growth.")
   ],
   "assessment": [
