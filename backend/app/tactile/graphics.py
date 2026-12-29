@@ -181,7 +181,7 @@ def graph_tactile(gid: str, topic_slug: str, block: dict, area: bool = False, ob
         if v == 0 and any(abs(x) < 1e-9 for x in xt):
             continue  # the origin is labelled once, by the 0 on the horizontal axis
         _label(s, axis_x - 6, Y(v) - CELL_H / 2, fmt(v), b, "right")
-    _label(s, (left + right) / 2, bottom + 6 + LINE_H + 2, x_title, xt_br, "center")
+    _block(s, s.w / 2, bottom + 6 + LINE_H + 2, x_title, xt_br, s.w - 2 * MARGIN, "center")
 
     kind, coef = _fit(pts, curved="curve" in block["shape"].lower() and "straight" not in block["shape"].lower())
     if kind == "quadratic":
