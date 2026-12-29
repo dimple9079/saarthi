@@ -31,10 +31,10 @@ interface AvailableTopic {
 }
 
 function topicsForContext(path: string, currentTopicId: string | undefined, all: AvailableTopic[]): AvailableTopic[] {
-  const chapterId = path.match(/^\\/chapters\\/(\\d+)/)?.[1]
+  const chapterId = path.match(/^\/chapters\/(\d+)/)?.[1]
     ?? (currentTopicId ? String(all.find((t) => t.id === Number(currentTopicId))?.chapter_id ?? '') : '')
   if (chapterId) return all.filter((t) => t.chapter_id === Number(chapterId))
-  const subject = path.match(/^\\/class\\/(11|12)\\/(physics|chemistry|biology|mathematics)$/)
+  const subject = path.match(/^\/class\/(11|12)\/(physics|chemistry|biology|mathematics)$/)
   if (subject) return all.filter((t) => t.class_level === Number(subject[1]) && t.subject_slug === subject[2])
   return all
 }
