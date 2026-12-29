@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { useAnnounce } from '../a11y'
 import { api, ApiError } from '../api'
 import { useAuth } from '../auth'
-import type { ProgressSummary, User } from '../types'
+import type { ClassSummary, ProgressSummary, User } from '../types'
 import { matchTopics, parseCommand, type Intent } from './intents'
 import { say, SPEECH_LANG, type VoiceLang } from './messages'
 import { VoiceSession, type Recognition, type StopReason, type VoiceState } from './session'
@@ -603,6 +603,33 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
         break
       }
       case 'dashboard': go('/', 'dashboard'); break
+      case 'list_subjects': {
+        try {
+          const curriculum = await api.get<ClassSummary[]>('/api/curriculum')
+          if (!curriculum.length) {
+            reply = lang === 'hi' ? 'अभी कोई कक्षा उपलब्ध नहीं है।'
+              : lang === 'mr' ? 'सध्या कोणताही वर्ग उपलब्ध नाही.'
+                : lang === 'hinglish' ? 'Abhi koi class available nahi hai.'
+                  : 'No classes are available yet.'
+            break
+          }
+          reply = curriculum.map((c) => {
+            const className = c.class_level === 11 ? 'Class XI' : c.class_level === 12 ? 'Class XII' : `Class ${c.class_level}`
+            const subjects = c.subjects.map((subject) => {
+              const name = lang === 'hi' ? subject.name_hi : subject.name
+              const availability = subject.available_chapters
+              return lang === 'hi' ? `${name}: ${availability} अध्याय उपलब्ध`
+                : lang === 'mr' ? `${name}: ${availability} प्रकरणे उपलब्ध`
+                  : lang === 'hinglish' ? `${name}: ${availability} chapters available`
+                    : `${name}: ${availability} chapters available`
+            }).join('; ')
+            return `${className}. ${subjects}.`
+          }).join(' ')
+        } catch (e) {
+          reply = e instanceof ApiError ? e.message : pageReply('topics_failed', lang)
+        }
+        break
+      }
       case 'settings': go('/settings', 'settings'); break
       case 'progress': {
         try {
