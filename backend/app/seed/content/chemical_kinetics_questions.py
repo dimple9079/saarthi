@@ -19,7 +19,7 @@ QUESTIONS = {
  "arrhenius-and-activation-energy": {
   "practice": [
    mcq("arrhenius-slope", "For a plot of ln k against 1/T, the slope is:", ["Ea divided by R", "minus Ea divided by R", "minus R divided by Ea", "ln A"], 1, "The logarithmic Arrhenius equation is ln k equals ln A minus Ea over RT, so the slope against 1/T is minus Ea over R."),
-   mcq("temperature-rate", "For most reactions, increasing temperature increases the rate constant because:", ["Activation energy becomes zero", "A larger fraction of molecules can cross the energy barrier", "The reactants become heavier", "The rate law changes order automatically"], 1, "At higher temperature, a larger fraction of molecules has energy at least equal to the activation energy."),
+   mcq("effective-collision", "According to collision theory, which collision is effective?", ["Any collision between reactants", "A collision with sufficient energy and suitable orientation", "Only a collision at zero kelvin", "A collision without contact"], 1, "Reacting particles must collide with sufficient energy to overcome the activation barrier and with a suitable orientation."),
    num("activation-energy-from-slope", "An Arrhenius plot has slope minus 6000 kelvin. Using R = 8.314 joule per mole per kelvin, estimate Ea in kilojoules per mole.", 49.884, "kJ mol⁻¹", "The slope is minus Ea over R. Ea equals 6000 times 8.314 joule per mole, or 49.884 kilojoules per mole.", tolerance=0.02)
   ],
   "assessment": [
