@@ -10,9 +10,9 @@ async function axe(page: Page, label: string) {
 
 const CHAPTERS = [
   { subject: 'Class XI Physics', chapter: /Motion in a Straight Line/, topics: ['Position and displacement', 'Speed and velocity', 'Acceleration', 'Equations of motion', 'Motion graphs'] },
-  { subject: 'Class XII Biology', chapter: /Principles of Inheritance/, topics: ["Mendel's monohybrid cross", 'Dihybrid cross'] },
-  { subject: 'Class XII Mathematics', chapter: /Matrices and Determinants/, topics: ['Types and operations of matrices', 'Determinants and their properties'] },
-  { subject: 'Class XII Chemistry', chapter: /Electrochemistry/, topics: ['Electrochemical cells', 'Cell EMF and electrode potential'] },
+  { subject: 'Class XII Biology', chapter: /Organisms and Populations/, topics: ['Population attributes and growth curves', 'Species interactions and age structure'] },
+  { subject: 'Class XII Mathematics', chapter: /Application of Derivatives/, topics: ['Rates of change and tangent slope', 'Increasing, decreasing and extrema'] },
+  { subject: 'Class XII Chemistry', chapter: /Chemical Kinetics/, topics: ['Rate laws, integrated equations and graphs', 'Arrhenius equation and activation energy'] },
 ]
 
 async function answer(scope: Locator, correct: string) {
@@ -75,7 +75,7 @@ test('all four showcase chapters: practice and assessment work end to end, progr
   await expect(page.getByText(/You have completed 11 of 11 available topics/)).toBeVisible()
   const results = page.getByRole('heading', { name: 'Assessment results' }).locator('xpath=following-sibling::ul[1]').getByRole('listitem')
   await expect(results).toHaveCount(11)
-  for (const t of ['Dihybrid cross', 'Determinants and their properties', 'Cell EMF and electrode potential', 'Motion graphs'])
+  for (const t of ['Species interactions and age structure', 'Increasing, decreasing and extrema', 'Arrhenius equation and activation energy', 'Motion graphs'])
     await expect(results.filter({ hasText: t })).toContainText('best score 5 out of 5, passed, 2 attempts')
   await axe(page, 'dashboard with all results')
 })
