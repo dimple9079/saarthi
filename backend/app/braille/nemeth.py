@@ -43,10 +43,10 @@ COMPARISON = {"=": cell("46") + cell("13"), "→": cell("1246") + cell("135")}
 GROUPING = {"(": cell("12356"), ")": cell("23456"), "[": cell("4") + cell("12356"), "]": cell("4") + cell("23456"), "|": cell("1256")}
 PUNCT = {";": cell("456") + cell("23"), ".": cell("456") + cell("256"), ",": cell("6"), ":": cell("456") + cell("25")}
 PRIME = cell("3")  # Nemeth prime/apostrophe: dot 3, unspaced from its quantity.
-GREEK = {"Δ": cell("46") + cell("6") + cell("145")}
+GREEK = {"Δ": cell("46") + cell("6") + cell("145"), "ρ": cell("46") + cell(LETTERS["r"])}
 FRACTIONS = {"½": cell("1456") + DIGITS["1"] + cell("34") + DIGITS["2"] + cell("3456")}
 SUP = {"²": "2", "³": "3", "¹": "1", "⁺": "+", "⁻": "−", "ⁿ": "n", "°": "°"}
-SUB = {"₁": "1", "₂": "2", "₃": "3", "ⱼ": "j"}
+SUB = {"₁": "1", "₂": "2", "₃": "3", "ⱼ": "j", "ₛ": "s", "ₚ": "p"}
 MACRON = "\u0304"
 PRECOMPOSED_MACRON = {"ā": "a"}
 UNKNOWN = cell("123456")
