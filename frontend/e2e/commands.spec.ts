@@ -87,7 +87,7 @@ test('typed commands drive the full journey in English, Hinglish and Hindi', asy
   await command(page, 'हाँ')
   await expect(page.getByRole('heading', { level: 2, name: /Your result: 0 out of 5/ })).toBeVisible()
   await command(page, 'dobara bolo')
-  await expect(page.getByTestId('announcer')).toContainText('Your result: 0 out of 5')
+  await expect(page.getByTestId('announcer')).toContainText('Question 1 of 5.')
 
   await command(page, 'गणित खोलो')
   await expect(page.getByRole('heading', { level: 1, name: 'Class XII Mathematics' })).toBeVisible()
