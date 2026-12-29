@@ -203,7 +203,7 @@ def test_downloads_with_preview_session_header(monkeypatch):
     import shutil
     if shutil.which("lou_translate"):
         r = c.get(f"/api/topics/{tid}/braille?format=brf", headers=h)
-        assert r.status_code == 200
+        assert r.status_code == 200, f"BRF download failed: {r.status_code} {r.text}"
         assert r.headers["content-type"] == "application/octet-stream"
         assert r.headers["content-disposition"].startswith("attachment;") and r.headers["content-disposition"].endswith('.brf"')
         assert r.content and all(32 <= b < 127 or b in (10, 12, 13) for b in r.content)  # North American ASCII braille
