@@ -102,7 +102,7 @@ def reviewer(client):
 
 def test_review_workflow_distinguishes_independent_approval(reviewer):
     topics = reviewer.get("/api/review/topics").json()
-    assert len(topics) == 12 and sum(t["questions"] for t in topics) == 88
+    assert len(topics) == 20 and sum(t["questions"] for t in topics) == 120
     tid = next(t["topic_id"] for t in topics if t["content_language"] == "en")
     r = reviewer.post("/api/review/records", json={"topic_id": tid, "reviewer_type": "build_team", "verdict": "approved", "checks": ["units"]}, headers=HDR)
     assert r.status_code == 201
@@ -177,7 +177,7 @@ def test_downloads_reject_unauthenticated_and_forged(monkeypatch):
     from app.config import get_settings
     tid = _topic_by_slug("rate-laws-and-graphs")
     brf = f"/api/topics/{tid}/braille?format=brf"
-    svg = f"/api/topics/{tid}/tactile/daniell-cell?format=svg"
+    svg = f"/api/topics/{tid}/tactile/rate-laws-and-graphs-graph-1?format=svg"
     anon = TestClient(app)
     for url in (brf, svg):
         assert anon.get(url).status_code == 401
