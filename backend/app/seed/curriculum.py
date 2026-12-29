@@ -126,7 +126,7 @@ SHOWCASE.update({
         "title_hi": "विद्युत धारा",
         "unit_label": "Unit II: Current Electricity",
         "textbook_reference": "NCERT Physics, Class XII, Current Electricity",
-        "summary": "Electric current, drift velocity, Ohm's law, resistivity and circuit laws, with spoken interpretations of current-voltage graphs and circuit relationships.",
+        "summary": "Electric current, drift velocity, Ohm's law, resistivity, series and parallel resistance, and temperature dependence, with spoken interpretations of current-voltage graphs.",
         "module": "current_electricity",
         "questions_module": "current_electricity_questions",
         "requires_independent_review": True,
@@ -138,7 +138,7 @@ SHOWCASE.update({
     },
     ("mathematics", 11, "Straight Lines"): {
         "title_hi": "सरल रेखाएँ",
-        "unit_label": "Unit II: Algebra and Coordinate Geometry",
+        "unit_label": "Unit III: Coordinate Geometry",
         "textbook_reference": "NCERT Mathematics, Class XI, Straight Lines",
         "summary": "Slope, angle of inclination, line equations and intercepts, taught through coordinate descriptions and accessible graph data.",
         "module": "straight_lines",

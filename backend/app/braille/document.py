@@ -75,7 +75,13 @@ class Builder:
                 continue
             buf = ""
             for ch in s:
-                if ord(ch) > 127 and not louis.char_supported(ch, self.table):
+                if ch in {"ₛ", "ₚ"}:
+                    if buf:
+                        out.parts.append(("text", buf))
+                    buf = ""
+                    # UEB grade 1 prose spelling keeps these letter subscripts explicit and unambiguous.
+                    out.parts.append(("text", "subscript " + {"ₛ": "s", "ₚ": "p"}[ch]))
+                elif ord(ch) > 127 and not louis.char_supported(ch, self.table):
                     if buf:
                         out.parts.append(("text", buf))
                     buf = ""

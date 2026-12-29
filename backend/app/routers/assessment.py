@@ -289,7 +289,10 @@ def submit_assessment(topic_id: int, data: AssessmentSubmissionIn, db: Session =
 @router.get("/assessment-attempts/{attempt_id}", response_model=AttemptResult)
 def get_attempt(attempt_id: int, db: Session = Depends(get_db), user: User = Depends(require_student)):
     attempt = db.get(AssessmentAttempt, attempt_id)
-    # Same 404 for "missing" and "someone else's" so attempt IDs cannot be probed.
-    if attempt is None or attempt.user_id != user.id:
+    # Same 404 for missing, another user's, or no-longer-published topic attempts.
+    if attempt is None or attempt.user_id != user.id or not topic_has_approved_content(db, attempt.topic_id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Result not found.")
-    return _result(db, db.get(Topic, attempt.topic_id), attempt)
+    topic = db.get(Topic, attempt.topic_id)
+    if topic is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Result not found.")
+    return _result(db, topic, attempt)

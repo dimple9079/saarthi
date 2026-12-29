@@ -55,9 +55,21 @@ The backend fixture refuses to run unless the database name ends in `_test`.
 
 Before running backend tests, inspect the test fixture and confirm its effective database target is a disposable, isolated test database. The backend fixture resets the schema; never point it at a development database with user data or at production. If the target cannot be confirmed, do not run the backend suite.
 
-## Showcase chapters
+## Showcase chapters and publication status
 
-The active showcase has one graph-rich chapter per subject: Class XI Physics — Motion in a Straight Line; Class XII Mathematics — Applications of Derivatives; Class XII Chemistry — Chemical Kinetics; and Class XII Biology — Organisms and Populations. The lessons include structured graph data, spoken interpretations, worked examples, practice and assessments. Older showcase lesson records are retained in the database but are no longer listed as active chapters.
+**Currently published to students (4 chapters, 11 English lesson topics):**
+- Class XI Physics — Motion in a Straight Line
+- Class XII Mathematics — Applications of Derivatives
+- Class XII Chemistry — Chemical Kinetics
+- Class XII Biology — Organisms and Populations
+
+**Added as review-only content (4 chapters, 8 lesson topics; not student-visible):**
+- Class XII Physics — Current Electricity
+- Class XI Mathematics — Straight Lines
+- Class XI Chemistry — Chemical Bonding and Molecular Structure
+- Class XI Biology — Cell: The Unit of Life
+
+The four additional chapters contain selected showcase topics, not complete coverage of every NCERT chapter section. Current Electricity and Straight Lines include tactile graph templates. Chemical Bonding and Cell currently provide structured Braille tables and spoken spatial descriptions, but do not yet generate dedicated tactile SVG diagrams. They remain under development until an operator-verified independent subject teacher approves every topic's lesson and at least one practice and one assessment question. The approval gate keeps them out of student curriculum and AI retrieval until then. The intended coverage is one chapter per Science subject in both Class XI and Class XII; only the four listed as published are currently available to students.
 
 ## Content approval rule
 
@@ -74,7 +86,8 @@ The AI Teacher answers only from approved lesson content (BM25 retrieval over ap
 Hindi and Hinglish AI explanations are off by default; set `SAARTHI_LLM_NON_ENGLISH_VERIFIED=true` only after checking the chosen model's Hindi and Hinglish answers. Output that loops or repeats (common for small local models in Hindi) is detected and replaced by the lesson passages.
 
 ## Commands and voice
-Every page has a Command box. Typed commands and speech-recognition transcripts go through the same rule-based parser (`frontend/src/lib/voice/intents.ts`, no AI), in English, Hindi or Hinglish, for example "open physics", "agla sawal", "जमा करो". "Speak a command" uses the browser's Web Speech API where available. Language settings for lessons, AI explanations, voice commands and voice replies are independent (Settings page).
+
+Every page has a Command box. Typed commands and speech-recognition transcripts go through the same rule-based parser (frontend/src/lib/voice/intents.ts, no AI), in English, Hindi or Hinglish, for example "open physics", "topics", "open topic 1", "agla sawal", and "जमा करो". After submission, "next question", "previous question" and "repeat" navigate individual result explanations and move focus to the matching result entry. "Speak a command" uses the browser's Web Speech API where available. Language settings for lessons, AI explanations, voice commands and voice replies are independent (Settings page).
 
 ## Using SAARTHI by voice alone
 Press **Alt+Shift+V** (or the "Start voice control" button) once. SAARTHI then keeps listening between
@@ -82,7 +95,7 @@ replies, so a blind student can do the whole journey without the keyboard: open 
 "start lesson" (continuous narration, "pause", "resume lesson", "next section", "stop"), "mark complete",
 practice ("option B", "check answer", "next question"; a summary is spoken at the end), the assessment
 (dictated answers are confirmed with yes/no, "submit" asks for confirmation and names unanswered
-questions), results, progress, "continue lesson", "ask teacher" with a dictated question, and "sign out"
+questions), results ("next question", "previous question", "repeat" read each result and explanation), progress, "continue lesson", "ask teacher" with a dictated question, and "sign out"
 (confirmed). Say "help" on any page for the commands available there.
 
 - SAARTHI does not listen while it is speaking, so it never hears its own voice as a command.

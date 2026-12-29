@@ -32,7 +32,10 @@ router = APIRouter(prefix="/api", tags=["curriculum"])
 CLASS_LEVELS = (11, 12)
 
 
-def _topic_availability(topic: Topic, approved_ids: set[int]) -> str:
+def _topic_availability(topic: Topic, approved_ids: set[int], chapter_availability: Availability) -> str:
+    # A partially approved topic remains hidden while its review-gated chapter is unpublished.
+    if chapter_availability != Availability.available:
+        return chapter_availability.value
     # Availability is derived from approved content, never from a stored flag alone.
     if topic.id in approved_ids:
         return Availability.available.value
@@ -151,7 +154,7 @@ def chapter_detail(chapter_id: int, db: Session = Depends(get_db), user: User = 
                 order=t.order,
                 title=t.title,
                 title_hi=t.title_hi,
-                availability=_topic_availability(t, approved_ids),
+                availability=_topic_availability(t, approved_ids, ch.availability),
                 lesson_status=progress.get(t.id),
             )
             for t in ch.topics
@@ -200,6 +203,10 @@ def topic_detail(
     if topic is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Topic not found.")
 
+    approved_ids = topic_ids_with_approved_content(db)
+    if topic.id not in approved_ids:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "This topic is not published to students yet.")
+
     requested = lang or user.content_language or "en"
     content = approved_content(db, topic.id, requested)
     fallback = False
@@ -222,7 +229,6 @@ def topic_detail(
         prog.last_opened_at = now
     db.commit()
 
-    approved_ids = topic_ids_with_approved_content(db)
     siblings = [t for t in topic.chapter.topics if t.id in approved_ids]
     idx = next(i for i, t in enumerate(siblings) if t.id == topic.id)
     prev_t = siblings[idx - 1] if idx > 0 else None

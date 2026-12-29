@@ -31,5 +31,5 @@ T_EQUATIONS = lesson(
 TOPICS = {"slope-and-inclination": T_SLOPE, "equations-and-intercepts": T_EQUATIONS}
 SOURCES = [
  {"title": "Mathematics Textbook for Class XI, chapter Straight Lines", "publisher": "NCERT", "detail": "Official textbook portal; curriculum scope. SAARTHI examples and graph data are original.", "url": "https://ncert.nic.in/textbook.php"},
- {"title": "Senior Secondary Curriculum 2026-27, Mathematics", "publisher": "CBSE", "detail": "Curriculum alignment reference.", "url": "https://cbseacademic.nic.in/curriculum_2027.html"},
+ {"title": "Senior Secondary Curriculum 2026-27, Mathematics", "publisher": "CBSE", "detail": "Curriculum alignment reference.", "url": "https://cbseacademic.nic.in/web_material/CurriculumMain27/SecPart2/Maths_SecP2_2026-27.pdf"},
 ]

@@ -162,25 +162,26 @@ def graph_tactile(gid: str, topic_slug: str, block: dict, area: bool = False, ob
     ty = _title(s, block["title"], title_br)
     left = MARGIN + max(Sheet.braille_width(b) for b in ytick_br) + 8
     right = s.w - MARGIN - 10
-    top = ty + LINE_H + 8
+    label_y = ty + 6
+    label_next_y = _block(s, left, label_y, y_title, yt_br, s.w - left - MARGIN)
+    top = max(ty + LINE_H + 8, label_next_y + 3)
     bottom = s.h - MARGIN - 2 * LINE_H - 12
     X = lambda x: left + ((x - xmin) / xspan) * (right - left)  # noqa: E731
     Y = lambda y: bottom - ((y - ymin) / (ymax - ymin)) * (bottom - top)  # noqa: E731
     axis_y = Y(0) if ymin <= 0 <= ymax else bottom
     axis_x = X(0) if xmin <= 0 <= xmax else left
 
-    _label(s, left, top - LINE_H - 2, y_title, yt_br)  # vertical-axis title above the plot
     s.line(left, axis_y, right, axis_y, "axis")  # horizontal axis at y=0 when visible
     s.line(axis_x, top, axis_x, bottom, "axis")  # vertical axis at x=0 when visible
     for v, b in zip(xt, xtick_br):
         s.line(X(v), axis_y, X(v), axis_y + 3, "secondary")
-        _label(s, X(v), bottom + 6, fmt(v), b, "center")
+        _label(s, X(v), bottom + 7, fmt(v), b, "center")
     for v, b in zip(yticks, ytick_br):
         s.line(axis_x - 3, Y(v), axis_x, Y(v), "secondary")
         if v == 0 and any(abs(x) < 1e-9 for x in xt):
             continue  # the origin is labelled once, by the 0 on the horizontal axis
         _label(s, axis_x - 6, Y(v) - CELL_H / 2, fmt(v), b, "right")
-    _label(s, (left + right) / 2, bottom + 6 + LINE_H + 2, x_title, xt_br, "center")
+    _block(s, s.w / 2, bottom + 6 + LINE_H + 2, x_title, xt_br, s.w - 2 * MARGIN, "center")
 
     kind, coef = _fit(pts, curved="curve" in block["shape"].lower() and "straight" not in block["shape"].lower())
     if kind == "quadratic":

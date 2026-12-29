@@ -14,12 +14,33 @@ from app.tactile.graphics import _fit, topic_graphics
 
 pytestmark = pytest.mark.skipif(not louis.available(), reason="liblouis (lou_translate) is not installed")
 
-SUBJECTS = ["physics", "biology", "maths", "chemistry", "applications_derivatives", "chemical_kinetics", "organisms_populations"]
+BRAILLE_SUBJECTS = [
+    "physics", "biology", "maths", "chemistry", "applications_derivatives", "chemical_kinetics",
+    "organisms_populations", "current_electricity", "straight_lines", "chemical_bonding", "cell_unit",
+]
+TACTILE_SUBJECTS = [
+    "physics", "biology", "maths", "chemistry", "applications_derivatives", "chemical_kinetics",
+    "organisms_populations", "current_electricity", "straight_lines",
+]
 
 
 def all_topics():
-    for m in SUBJECTS:
+    for m in BRAILLE_SUBJECTS:
         yield from importlib.import_module(f"app.seed.content.{m}").TOPICS.items()
+
+
+def all_tactile_topics():
+    special = {"equations-of-motion", "electrochemical-cells", "cell-emf-and-electrode-potential"}
+    for m in TACTILE_SUBJECTS:
+        for slug, body in importlib.import_module(f"app.seed.content.{m}").TOPICS.items():
+            sections = body.get("sections", [])
+            has_tactile_source = any(
+                block["type"] in {"graph", "matrix"}
+                or (block["type"] == "table" and block.get("caption", "").startswith("Punnett square"))
+                for block in sections
+            )
+            if has_tactile_source or slug in special:
+                yield slug, body
 
 
 @pytest.mark.parametrize(
@@ -36,6 +57,35 @@ def test_nemeth_golden(expr, expected):
     braille, unsupported = nemeth.translate(expr, switch=False)
     assert braille == expected
     assert unsupported == []
+
+
+def test_nemeth_parenthesized_ascii_exponent_is_supported():
+    braille, unsupported = nemeth.translate("e^(−Ea/RT)", switch=False)
+    assert unsupported == []
+    assert "⠘" in braille
+
+
+def test_nemeth_letter_subscripts_and_greek_rho_are_supported():
+    braille, unsupported = nemeth.translate("Rₛ = ρL/A", switch=False)
+    assert unsupported == []
+    assert nemeth.SUBSCR in braille
+    assert nemeth.GREEK["ρ"] in braille
+
+
+def test_ueb_letter_subscripts_are_spelled_out_without_unsupported_symbols():
+    doc = build(
+        {"summary": "", "sections": [{"type": "equation", "label": "Resistance", "notation": "Rₛ = ρL/A", "spoken": "R sub s equals rho L over A", "variables": []}]},
+        "Resistance", "en", "ueb", False,
+    )
+    assert doc.unsupported == {}
+    assert all(not louis.has_escape(line.braille) for line in doc.lines)
+
+
+def test_nemeth_prime_uses_dot_three():
+    for mark in ("'", "′"):
+        braille, unsupported = nemeth.translate(f"f{mark}(x)", switch=False)
+        assert braille == "⠋⠄⠷⠭⠾"
+        assert unsupported == []
 
 
 def test_ueb_superscript_and_subscript_not_escaped():
@@ -70,9 +120,9 @@ def test_quadratic_only_when_lesson_says_curve():
     assert _fit([(0, 5), (1, 7), (2, 9)])[0] == "linear"
 
 
-def test_every_topic_has_tactile_template_without_layout_warnings():
+def test_every_topic_with_a_tactile_source_has_template_without_layout_warnings():
     total = 0
-    for slug, body in all_topics():
+    for slug, body in all_tactile_topics():
         graphics = topic_graphics(slug, body)
         assert graphics, f"no tactile template for {slug}"
         for g in graphics:
@@ -82,7 +132,7 @@ def test_every_topic_has_tactile_template_without_layout_warnings():
             root = ET.fromstring(g.svg())
             assert root.get("role") == "img"
             assert root.get("width") == "297mm" and root.get("height") == "210mm"
-    assert total == 27
+    assert total == 30
 
 
 def _topic_id(slug):

@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.braille import louis
 from app.braille.document import build, format_lines, paginate, to_brf_file, to_unicode_file
-from app.content_access import approved_content
+from app.content_access import approved_content, topic_has_approved_content
 from app.db import get_db
 from app.deps import require_student
 from app.models import Topic, User
@@ -35,7 +35,7 @@ TACTILE_VERIFICATION = (
 
 def _topic_and_body(db: Session, topic_id: int, lang: str) -> tuple[Topic, dict]:
     topic = db.get(Topic, topic_id)
-    if topic is None:
+    if topic is None or not topic_has_approved_content(db, topic_id):
         raise HTTPException(404, "Topic not found.")
     content = approved_content(db, topic_id, lang)
     if content is None:

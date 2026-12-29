@@ -102,7 +102,7 @@ def reviewer(client):
 
 def test_review_workflow_distinguishes_independent_approval(reviewer):
     topics = reviewer.get("/api/review/topics").json()
-    assert len(topics) == 12 and sum(t["questions"] for t in topics) == 88
+    assert len(topics) == 20 and sum(t["questions"] for t in topics) == 120
     tid = next(t["topic_id"] for t in topics if t["content_language"] == "en")
     r = reviewer.post("/api/review/records", json={"topic_id": tid, "reviewer_type": "build_team", "verdict": "approved", "checks": ["units"]}, headers=HDR)
     assert r.status_code == 201
@@ -173,11 +173,62 @@ def _topic_by_slug(slug):
         return db.scalars(_select(Topic).where(Topic.slug == slug)).one().id
 
 
+def test_review_gated_chapter_blocks_direct_student_endpoints_even_after_partial_lesson_approval(student):
+    from sqlalchemy import select
+
+    from app.db import SessionLocal
+    from app.models import Availability, Chapter, ContentStatus, Topic, TopicContent
+
+    with SessionLocal() as db:
+        topic = db.scalars(select(Topic).where(Topic.slug == "current-and-ohms-law")).one()
+        chapter = db.get(Chapter, topic.chapter_id)
+        lesson = db.scalars(
+            select(TopicContent).where(TopicContent.topic_id == topic.id, TopicContent.language == "en")
+        ).one()
+        assert chapter.availability == Availability.under_development
+        original_status = lesson.status
+        lesson.status = ContentStatus.approved
+        db.commit()
+        topic_id, chapter_id = topic.id, chapter.id
+
+    try:
+        chapter_response = student.get(f"/api/chapters/{chapter_id}")
+        assert chapter_response.status_code == 200
+        assert chapter_response.json()["availability"] == "under_development"
+        assert all(t["availability"] == "under_development" for t in chapter_response.json()["topics"])
+        assert topic_id not in {t["id"] for t in student.get("/api/available-topics").json()}
+
+        assert student.get(f"/api/topics/{topic_id}").status_code == 404
+        assert student.get(f"/api/topics/{topic_id}/practice").status_code == 404
+        assert student.get(f"/api/topics/{topic_id}/assessment").status_code == 404
+        assert student.get(f"/api/topics/{topic_id}/braille").status_code == 404
+        assert student.get(f"/api/topics/{topic_id}/tactile").status_code == 404
+        assert student.post(f"/api/progress/topics/{topic_id}/complete", headers=HDR).status_code == 404
+        assert student.put(
+            f"/api/progress/topics/{topic_id}/lesson-position", json={"section_index": 0}, headers=HDR
+        ).status_code == 404
+        assert student.post(
+            "/api/ai-teacher/ask",
+            json={"question": "Explain Ohm's law", "topic_id": topic_id, "explanation_language": "en"},
+            headers=HDR,
+        ).status_code == 404
+        progress = student.get("/api/progress").json()
+        assert topic_id not in {item["topic_id"] for item in progress["recent"]}
+        assert topic_id not in {item["topic_id"] for item in progress["assessments"]}
+    finally:
+        with SessionLocal() as db:
+            lesson = db.scalars(
+                select(TopicContent).where(TopicContent.topic_id == topic_id, TopicContent.language == "en")
+            ).one()
+            lesson.status = original_status
+            db.commit()
+
+
 def test_downloads_reject_unauthenticated_and_forged(monkeypatch):
     from app.config import get_settings
     tid = _topic_by_slug("rate-laws-and-graphs")
     brf = f"/api/topics/{tid}/braille?format=brf"
-    svg = f"/api/topics/{tid}/tactile/daniell-cell?format=svg"
+    svg = f"/api/topics/{tid}/tactile/rate-laws-and-graphs-graph-1?format=svg"
     anon = TestClient(app)
     for url in (brf, svg):
         assert anon.get(url).status_code == 401
@@ -203,18 +254,22 @@ def test_downloads_with_preview_session_header(monkeypatch):
     import shutil
     if shutil.which("lou_translate"):
         r = c.get(f"/api/topics/{tid}/braille?format=brf", headers=h)
-        assert r.status_code == 200
+        assert r.status_code == 200, f"BRF download failed: {r.status_code} {r.text}"
         assert r.headers["content-type"] == "application/octet-stream"
         assert r.headers["content-disposition"].startswith("attachment;") and r.headers["content-disposition"].endswith('.brf"')
         assert r.content and all(32 <= b < 127 or b in (10, 12, 13) for b in r.content)  # North American ASCII braille
-        r = c.get(f"/api/topics/{tid}/tactile/daniell-cell?format=svg", headers=h)
-        assert r.status_code == 200 and r.headers["content-type"].startswith("image/svg+xml")
-        assert r.headers["content-disposition"] == 'attachment; filename="daniell-cell.svg"'
+        listing = c.get(f"/api/topics/{tid}/tactile", headers=h)
+        assert listing.status_code == 200, f"Tactile list failed: {listing.status_code} {listing.text}"
+        graphic_id = listing.json()["graphics"][0]["id"]
+        r = c.get(f"/api/topics/{tid}/tactile/{graphic_id}?format=svg", headers=h)
+        assert r.status_code == 200, f"SVG download failed for {graphic_id}: {r.status_code} {r.text}"
+        assert r.headers["content-type"].startswith("image/svg+xml")
+        assert r.headers["content-disposition"] == f'attachment; filename="{graphic_id}.svg"'
         import xml.etree.ElementTree as ET
         assert ET.fromstring(r.content).tag.endswith("svg")
     else:
         assert c.get(f"/api/topics/{tid}/braille?format=brf", headers=h).status_code == 503
-        assert c.get(f"/api/topics/{tid}/tactile/daniell-cell?format=svg", headers=h).status_code == 503
+        assert c.get(f"/api/topics/{tid}/tactile", headers=h).status_code == 503
 
 
 def test_preview_header_keeps_student_data_isolated(monkeypatch):

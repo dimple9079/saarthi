@@ -13,13 +13,13 @@ Rules implemented (The Nemeth Braille Code for Mathematics and Science Notation,
 - numerals use lower-cell digits ⠂⠆⠒⠲⠢⠖⠶⠦⠔⠴, decimal point ⠨
 - numeric indicator ⠼ before a numeral at the start of an expression, after a space, or after a
   minus sign that itself starts the expression or follows a space
-- capital ⠠; Greek capital delta ⠨⠠⠙
+- capital ⠠; Greek lowercase rho ⠨⠗ and capital delta ⠨⠠⠙
 - operation signs unspaced: plus ⠬, minus ⠤, times ⠈⠡, slash ⠸⠌
 - comparison signs spaced on both sides: equals ⠨⠅, right arrow ⠫⠕
 - grouping: ( ⠷ ) ⠾ [ ⠈⠷ ] ⠈⠾, vertical bar ⠳
 - superscript ⠘ (degree is superscript ⠨⠡), letter subscript ⠰, return to baseline ⠐ before a
   following symbol other than a space or punctuation
-- a numeric subscript directly on a letter is written without a subscript indicator (x₂ = ⠭⠆)
+- a numeric subscript directly on a letter is written without a subscript indicator (x₂ = ⠭⠆); letter subscripts use ⠰
 - simple fraction ½ = ⠹⠂⠌⠆⠼
 - bar directly over a letter: multipurpose ⠐, letter, directly-over ⠣, bar ⠱, termination ⠻
 - punctuation after math: punctuation indicator ⠸ then the mark (⠸⠲ period, ⠸⠆ semicolon)
@@ -42,10 +42,11 @@ OPERATION = {"+": cell("346"), "−": cell("36"), "-": cell("36"), "×": cell("4
 COMPARISON = {"=": cell("46") + cell("13"), "→": cell("1246") + cell("135")}
 GROUPING = {"(": cell("12356"), ")": cell("23456"), "[": cell("4") + cell("12356"), "]": cell("4") + cell("23456"), "|": cell("1256")}
 PUNCT = {";": cell("456") + cell("23"), ".": cell("456") + cell("256"), ",": cell("6"), ":": cell("456") + cell("25")}
-GREEK = {"Δ": cell("46") + cell("6") + cell("145")}
+PRIME = cell("3")  # Nemeth prime/apostrophe: dot 3, unspaced from its quantity.
+GREEK = {"Δ": cell("46") + cell("6") + cell("145"), "ρ": cell("46") + cell(LETTERS["r"])}
 FRACTIONS = {"½": cell("1456") + DIGITS["1"] + cell("34") + DIGITS["2"] + cell("3456")}
 SUP = {"²": "2", "³": "3", "¹": "1", "⁺": "+", "⁻": "−", "ⁿ": "n", "°": "°"}
-SUB = {"₁": "1", "₂": "2", "₃": "3", "ⱼ": "j"}
+SUB = {"₁": "1", "₂": "2", "₃": "3", "ⱼ": "j", "ₛ": "s", "ₚ": "p"}
 MACRON = "\u0304"
 PRECOMPOSED_MACRON = {"ā": "a"}
 UNKNOWN = cell("123456")
@@ -92,6 +93,11 @@ def translate(expr: str, switch: bool = True) -> tuple[str, list[str]]:
 
     while i < n:
         ch = s[i]
+        if ch == "^" and i + 1 < n and s[i + 1] == "(":
+            out.append(SUPER)
+            level = "super"
+            i += 1
+            continue
         if ch in SUP:
             j = i
             while j < n and s[j] in SUP:
@@ -157,6 +163,12 @@ def translate(expr: str, switch: bool = True) -> tuple[str, list[str]]:
                 i += 2
                 continue
             out.append(GROUPING[ch])
+            i += 1
+            if ch == ")" and level == "super":
+                end_level(s[i] if i < n else "")
+            continue
+        if ch in ("'", "′"):
+            out.append(PRIME)
             i += 1
             continue
         if ch in PUNCT:

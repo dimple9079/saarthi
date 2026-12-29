@@ -4,7 +4,7 @@ import AxeBuilder from '@axe-core/playwright'
 const DEMO = { email: 'demo.student@saarthi.app', password: 'saarthi-demo-2026' }
 
 async function axe(page: Page, label: string) {
-  const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze()
+  const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22a', 'wcag22aa', 'best-practice']).analyze()
   const summary = results.violations.map((v) => `${v.id} (${v.impact}): ${v.nodes.length} nodes — ${v.nodes[0]?.target}`)
   expect(summary, `axe violations on ${label}`).toEqual([])
 }

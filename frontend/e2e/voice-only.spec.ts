@@ -97,7 +97,8 @@ test('voice only: lesson, practice, assessment and progress without touching the
 
   await say(page, 'physics kholo', /Physics/i)
   await expect(page.getByRole('heading', { level: 1, name: 'Class XI Physics' })).toBeVisible()
-  await say(page, 'open position and displacement', /Position and displacement/i)
+  await say(page, 'topics', /5 topics[\s\S]*1\. Position and displacement/i)
+  await say(page, 'open topic 1', /Opening Position and displacement/i)
   await expect(page.getByRole('heading', { level: 1, name: /Position and displacement/ })).toBeVisible()
 
   // Lesson by voice: start, pause between sections, resume, stop.
@@ -153,6 +154,14 @@ test('voice only: lesson, practice, assessment and progress without touching the
   await say(page, 'submit', /unanswered/i)
   await say(page, 'yes', /result|out of 5/i)
   await expect(page.getByRole('heading', { level: 2, name: /Your result: \d out of 5/ })).toBeVisible()
+  // The result review remains navigable without sight: each voice command reads and focuses one entry.
+  await say(page, 'next question', /Question 1 of 5\./i)
+  await expect(page.getByRole('listitem', { name: 'Question 1 result' })).toBeFocused()
+  await say(page, 'repeat', /Question 1 of 5\./i)
+  await say(page, 'next question', /Question 2 of 5\./i)
+  await expect(page.getByRole('listitem', { name: 'Question 2 result' })).toBeFocused()
+  await say(page, 'previous question', /Question 1 of 5\./i)
+  await expect(page.getByRole('listitem', { name: 'Question 1 result' })).toBeFocused()
 
   await say(page, 'meri progress batao', /topic|complete|progress/i)
 
