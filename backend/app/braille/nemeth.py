@@ -13,13 +13,13 @@ Rules implemented (The Nemeth Braille Code for Mathematics and Science Notation,
 - numerals use lower-cell digits ⠂⠆⠒⠲⠢⠖⠶⠦⠔⠴, decimal point ⠨
 - numeric indicator ⠼ before a numeral at the start of an expression, after a space, or after a
   minus sign that itself starts the expression or follows a space
-- capital ⠠; Greek capital delta ⠨⠠⠙
+- capital ⠠; Greek lowercase rho ⠨⠗ and capital delta ⠨⠠⠙
 - operation signs unspaced: plus ⠬, minus ⠤, times ⠈⠡, slash ⠸⠌
 - comparison signs spaced on both sides: equals ⠨⠅, right arrow ⠫⠕
 - grouping: ( ⠷ ) ⠾ [ ⠈⠷ ] ⠈⠾, vertical bar ⠳
 - superscript ⠘ (degree is superscript ⠨⠡), letter subscript ⠰, return to baseline ⠐ before a
   following symbol other than a space or punctuation
-- a numeric subscript directly on a letter is written without a subscript indicator (x₂ = ⠭⠆)
+- a numeric subscript directly on a letter is written without a subscript indicator (x₂ = ⠭⠆); letter subscripts use ⠰
 - simple fraction ½ = ⠹⠂⠌⠆⠼
 - bar directly over a letter: multipurpose ⠐, letter, directly-over ⠣, bar ⠱, termination ⠻
 - punctuation after math: punctuation indicator ⠸ then the mark (⠸⠲ period, ⠸⠆ semicolon)
