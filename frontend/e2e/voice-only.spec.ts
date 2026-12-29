@@ -97,6 +97,12 @@ test('voice only: lesson, practice, assessment and progress without touching the
 
   await say(page, 'physics kholo', /Physics/i)
   await expect(page.getByRole('heading', { level: 1, name: 'Class XI Physics' })).toBeVisible()
+  // Chapter navigation uses syllabus numbers and must not open unapproved chapters.
+  await say(page, 'list chapters', /Chapter 2: Motion in a Straight Line/i)
+  await say(page, 'open chapter 2', /Opening chapter 2: Motion in a Straight Line/i)
+  await expect(page.getByRole('heading', { level: 1, name: /Motion in a Straight Line/ })).toBeVisible()
+  await say(page, 'open chapter 1', /Chapter 1 is not available/i)
+  await expect(page.getByRole('heading', { level: 1, name: /Motion in a Straight Line/ })).toBeVisible()
   await say(page, 'topics', /5 topics[\s\S]*1\. Position and displacement/i)
   await say(page, 'open topic 1', /Opening Position and displacement/i)
   await expect(page.getByRole('heading', { level: 1, name: /Position and displacement/ })).toBeVisible()
