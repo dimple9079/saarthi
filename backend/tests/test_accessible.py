@@ -120,7 +120,7 @@ def test_quadratic_only_when_lesson_says_curve():
     assert _fit([(0, 5), (1, 7), (2, 9)])[0] == "linear"
 
 
-def test_every_topic_has_tactile_template_without_layout_warnings():
+def test_every_topic_with_a_tactile_source_has_template_without_layout_warnings():
     total = 0
     for slug, body in all_tactile_topics():
         graphics = topic_graphics(slug, body)
