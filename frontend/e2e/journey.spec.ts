@@ -115,7 +115,7 @@ test('all 11 showcase topics render approved content with no axe violations', as
   const chapters = [
     ['/class/11/physics', /Motion in a Straight Line/, 5],
     ['/class/12/biology', /Organisms and Populations/, 2],
-    ['/class/12/mathematics', /Application of Derivatives/, 2],
+    ['/class/12/mathematics', /Applications of Derivatives/, 2],
     ['/class/12/chemistry', /Chemical Kinetics/, 2],
   ] as const
   let count = 0
