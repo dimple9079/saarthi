@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
-from app.content_access import approved_content, count_approved_topics
+from app.content_access import approved_content, count_approved_topics, topic_has_approved_content, topic_ids_with_approved_content
 from app.db import get_db
 from app.deps import require_student
 from app.models import AssessmentAttempt, Chapter, Topic, TopicProgress, User
@@ -15,11 +15,12 @@ router = APIRouter(prefix="/api/progress", tags=["progress"])
 
 @router.get("", response_model=ProgressSummary)
 def summary(db: Session = Depends(get_db), user: User = Depends(require_student)):
+    available_ids = topic_ids_with_approved_content(db)
     rows = db.scalars(
         select(TopicProgress)
-        .where(TopicProgress.user_id == user.id)
+        .where(TopicProgress.user_id == user.id, TopicProgress.topic_id.in_(available_ids))
         .order_by(TopicProgress.last_opened_at.desc())
-    ).all()
+    ).all() if available_ids else []
     topics = {
         t.id: t
         for t in db.scalars(
@@ -43,8 +44,10 @@ def summary(db: Session = Depends(get_db), user: User = Depends(require_student)
         if r.topic_id in topics
     ]
     attempts = db.scalars(
-        select(AssessmentAttempt).where(AssessmentAttempt.user_id == user.id).order_by(AssessmentAttempt.submitted_at)
-    ).all()
+        select(AssessmentAttempt)
+        .where(AssessmentAttempt.user_id == user.id, AssessmentAttempt.topic_id.in_(available_ids))
+        .order_by(AssessmentAttempt.submitted_at)
+    ).all() if available_ids else []
     by_topic: dict[int, list[AssessmentAttempt]] = {}
     for a in attempts:
         by_topic.setdefault(a.topic_id, []).append(a)
@@ -82,7 +85,7 @@ def summary(db: Session = Depends(get_db), user: User = Depends(require_student)
 @router.post("/topics/{topic_id}/complete", status_code=200)
 def mark_complete(topic_id: int, db: Session = Depends(get_db), user: User = Depends(require_student)):
     topic = db.get(Topic, topic_id)
-    if topic is None or approved_content(db, topic_id, "en") is None and approved_content(db, topic_id, "hi") is None:
+    if topic is None or not topic_has_approved_content(db, topic_id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Topic not found.")
     prog = db.scalars(
         select(TopicProgress).where(TopicProgress.user_id == user.id, TopicProgress.topic_id == topic_id)
@@ -106,7 +109,7 @@ def save_lesson_position(
     user: User = Depends(require_student),
 ):
     topic = db.get(Topic, topic_id)
-    if topic is None:
+    if topic is None or not topic_has_approved_content(db, topic_id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Topic not found.")
     content = approved_content(db, topic_id, user.content_language)
     if content is None and user.content_language != "en":
