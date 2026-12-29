@@ -93,6 +93,11 @@ def translate(expr: str, switch: bool = True) -> tuple[str, list[str]]:
 
     while i < n:
         ch = s[i]
+        if ch == "^" and i + 1 < n and s[i + 1] == "(":
+            out.append(SUPER)
+            level = "super"
+            i += 1
+            continue
         if ch in SUP:
             j = i
             while j < n and s[j] in SUP:
@@ -159,6 +164,8 @@ def translate(expr: str, switch: bool = True) -> tuple[str, list[str]]:
                 continue
             out.append(GROUPING[ch])
             i += 1
+            if ch == ")" and level == "super":
+                end_level(s[i] if i < n else "")
             continue
         if ch in ("'", "′"):
             out.append(PRIME)
