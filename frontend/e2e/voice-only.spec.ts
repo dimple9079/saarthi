@@ -97,7 +97,8 @@ test('voice only: lesson, practice, assessment and progress without touching the
 
   await say(page, 'physics kholo', /Physics/i)
   await expect(page.getByRole('heading', { level: 1, name: 'Class XI Physics' })).toBeVisible()
-  await say(page, 'open position and displacement', /Position and displacement/i)
+  await say(page, 'topics', /5 topics[\s\S]*1\. Position and displacement/i)
+  await say(page, 'open topic 1', /Opening Position and displacement/i)
   await expect(page.getByRole('heading', { level: 1, name: /Position and displacement/ })).toBeVisible()
 
   // Lesson by voice: start, pause between sections, resume, stop.
