@@ -1,7 +1,10 @@
-"""The single gate through which academic content is read for students and AI retrieval.
+"""Shared academic-content queries and student publication gates.
 
-Every student-facing or retrieval query MUST go through these helpers so that only
-APPROVED content can ever be returned. Do not query TopicContent directly elsewhere.
+approved_content() selects an approved lesson version; by itself it is NOT a student
+publication check. Student-facing topic endpoints must also require
+topic_has_approved_content() or membership in topic_ids_with_approved_content(), which
+enforce that the parent chapter is published. Reviewer workflows may use approved_content()
+directly to evaluate review-gated material. Do not query TopicContent directly elsewhere.
 """
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
