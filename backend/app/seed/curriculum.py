@@ -121,7 +121,7 @@ SHOWCASE = {
     },
 }
 
-
+SHOWCASE.update({
     ("physics", 12, "Current Electricity"): {
         "title_hi": "विद्युत धारा",
         "unit_label": "Unit II: Current Electricity",
@@ -178,5 +178,6 @@ SHOWCASE = {
         ],
         "review_notes": {},
     },
+})
 
 SYLLABUS_SESSION = "2026-27"
