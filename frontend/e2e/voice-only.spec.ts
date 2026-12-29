@@ -153,6 +153,14 @@ test('voice only: lesson, practice, assessment and progress without touching the
   await say(page, 'submit', /unanswered/i)
   await say(page, 'yes', /result|out of 5/i)
   await expect(page.getByRole('heading', { level: 2, name: /Your result: \d out of 5/ })).toBeVisible()
+  // The result review remains navigable without sight: each voice command reads and focuses one entry.
+  await say(page, 'next question', /Question 1 of 5\./i)
+  await expect(page.getByRole('listitem', { name: 'Question 1 result' })).toBeFocused()
+  await say(page, 'repeat', /Question 1 of 5\./i)
+  await say(page, 'next question', /Question 2 of 5\./i)
+  await expect(page.getByRole('listitem', { name: 'Question 2 result' })).toBeFocused()
+  await say(page, 'previous question', /Question 1 of 5\./i)
+  await expect(page.getByRole('listitem', { name: 'Question 1 result' })).toBeFocused()
 
   await say(page, 'meri progress batao', /topic|complete|progress/i)
 
