@@ -733,7 +733,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
         break
       }
       case 'list_chapters': case 'open_chapter_number': {
-        const subjectMatch = pathRef.current.match(/^\/class\/(11|12)\/(physics|chemistry|biology|mathematics)$/)
+        const subjectMatch = pathRef.current.match(/^\\/class\\/(11|12)\\/(physics|chemistry|biology|mathematics)$/)
         if (!subjectMatch) {
           reply = lang === 'hi' ? 'पहले कक्षा और विषय खोलिए, फिर अध्यायों की सूची माँगिए।'
             : lang === 'mr' ? 'आधी वर्ग आणि विषय उघडा, मग प्रकरणांची यादी विचारा.'
@@ -744,6 +744,27 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
         try {
           const curriculum = await api.get<SubjectChapters>(`/api/curriculum/${subjectMatch[1]}/${subjectMatch[2]}`)
           const chapters = curriculum.chapters.filter((chapter) => chapter.availability === 'available')
+          if (intent.type === 'open_chapter_number') {
+            const selected = curriculum.chapters.find((chapter) => chapter.number === intent.index)
+            if (!selected) {
+              reply = lang === 'hi' ? `इस विषय में अध्याय ${intent.index} नहीं है।`
+                : lang === 'mr' ? `या विषयात प्रकरण ${intent.index} नाही.`
+                  : lang === 'hinglish' ? `Is subject mein chapter ${intent.index} nahi hai.`
+                    : `There is no chapter ${intent.index} in this subject.`
+            } else if (selected.availability !== 'available') {
+              reply = lang === 'hi' ? `अध्याय ${intent.index} अभी SAARTHI में उपलब्ध नहीं है। कृपया उपलब्ध अध्यायों की सूची सुनिए।`
+                : lang === 'mr' ? `प्रकरण ${intent.index} सध्या SAARTHI मध्ये उपलब्ध नाही. उपलब्ध प्रकरणांची यादी ऐका.`
+                  : lang === 'hinglish' ? `Chapter ${intent.index} abhi SAARTHI mein available nahi hai. Available chapters ki list sun lijiye.`
+                    : `Chapter ${intent.index} is not available in SAARTHI yet. Ask for the available chapter list.`
+            } else {
+              go(`/chapters/${selected.id}`, selected.title)
+              reply = lang === 'hi' ? `अध्याय ${selected.number}: ${selected.title_hi || selected.title} खोल रही हूँ।`
+                : lang === 'mr' ? `प्रकरण ${selected.number}: ${selected.title} उघडत आहे.`
+                  : lang === 'hinglish' ? `Chapter ${selected.number}: ${selected.title} khol rahe hain.`
+                    : `Opening chapter ${selected.number}: ${selected.title}.`
+            }
+            break
+          }
           if (!chapters.length) {
             reply = lang === 'hi' ? 'इस विषय में अभी कोई स्वीकृत अध्याय उपलब्ध नहीं है।'
               : lang === 'mr' ? 'या विषयात सध्या मंजूर प्रकरण उपलब्ध नाही.'
@@ -751,30 +772,14 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
                   : 'There are no approved chapters available in this subject yet.'
             break
           }
-          if (intent.type === 'open_chapter_number') {
-            const selected = chapters[intent.index - 1]
-            if (selected) {
-              go(`/chapters/${selected.id}`, selected.title)
-              reply = lang === 'hi' ? `अध्याय ${intent.index}: ${selected.title_hi || selected.title} खोल रही हूँ।`
-                : lang === 'mr' ? `प्रकरण ${intent.index}: ${selected.title} उघडत आहे.`
-                  : lang === 'hinglish' ? `Chapter ${intent.index}: ${selected.title} khol rahe hain.`
-                    : `Opening chapter ${intent.index}: ${selected.title}.`
-            } else {
-              reply = lang === 'hi' ? `यहाँ केवल ${chapters.length} उपलब्ध अध्याय हैं। अध्यायों की सूची सुनने के लिए list chapters कहिए।`
-                : lang === 'mr' ? `येथे फक्त ${chapters.length} उपलब्ध प्रकरणे आहेत. यादी ऐकण्यासाठी list chapters म्हणा.`
-                  : lang === 'hinglish' ? `Yahan sirf ${chapters.length} available chapters hain. List sunne ke liye list chapters boliye.`
-                    : `There are only ${chapters.length} available chapters here. Say list chapters to hear them.`
-            }
-            break
-          }
-          const titles = chapters.map((chapter, index) =>
-            `${index + 1}. ${lang === 'hi' ? (chapter.title_hi || chapter.title) : chapter.title}`
+          const titles = chapters.map((chapter) =>
+            `अध्याय ${chapter.number}: ${lang === 'hi' ? (chapter.title_hi || chapter.title) : chapter.title}`
           ).join(lang === 'hi' ? '। ' : '; ')
           const unavailable = curriculum.chapters.length - chapters.length
           reply = lang === 'hi'
-            ? `${curriculum.subject.name_hi} में ${chapters.length} अध्याय उपलब्ध हैं: ${titles}। ${unavailable ? `${unavailable} अध्याय अभी उपलब्ध नहीं हैं।` : ''} किसी अध्याय को खोलने के लिए अध्याय नंबर बोलिए।`
+            ? `${curriculum.subject.name_hi} में ${chapters.length} अध्याय उपलब्ध हैं: ${titles}। ${unavailable ? `${unavailable} अध्याय अभी उपलब्ध नहीं हैं। ` : ''}किसी अध्याय को खोलने के लिए उसका अध्याय नंबर बोलिए।`
             : lang === 'mr'
-              ? `${curriculum.subject.name_hi} मध्ये ${chapters.length} प्रकरणे उपलब्ध आहेत: ${titles}. ${unavailable ? `${unavailable} प्रकरणे अद्याप उपलब्ध नाहीत.` : ''} प्रकरण उघडण्यासाठी त्याचा क्रमांक सांगा.`
+              ? `${curriculum.subject.name} मध्ये ${chapters.length} प्रकरणे उपलब्ध आहेत: ${titles}. ${unavailable ? `${unavailable} प्रकरणे अद्याप उपलब्ध नाहीत. ` : ''}प्रकरण उघडण्यासाठी त्याचा क्रमांक सांगा.`
               : lang === 'hinglish'
                 ? `${curriculum.subject.name} mein ${chapters.length} chapters available hain: ${titles}. ${unavailable ? `${unavailable} chapters abhi available nahi hain. ` : ''}Kisi chapter ko kholne ke liye chapter number boliye.`
                 : `${curriculum.subject.name}: ${chapters.length} available chapters. ${titles}. ${unavailable ? `${unavailable} chapters are not available yet. ` : ''}Say a chapter number to open it.`
