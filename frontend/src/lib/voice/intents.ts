@@ -19,6 +19,8 @@ export type Intent =
   | { type: 'open_topic'; query: string }
   | { type: 'list_topics' }
   | { type: 'list_subjects' }
+  | { type: 'list_chapters' }
+  | { type: 'open_chapter_number'; index: number }
   | { type: 'open_topic_number'; index: number }
   | { type: 'practice' }
   | { type: 'assessment' }
@@ -93,6 +95,23 @@ const TOPIC_INDEX: Record<string, number> = {
   पहिला: 1, पहिली: 1, दुसरा: 2, दुसरी: 2, तिसरा: 3, तिसरी: 3, पाच: 5, पाचवा: 5,
 }
 const TOPIC_WORD = '(?:topic|lesson|टॉपिक|टॉपिक्स|पाठ|विषय|धडा|धडे)'
+const CHAPTER_WORD = '(?:chapter|chapters|adhyay|adhyaay|अध्याय|अध्यायों|प्रकरण|प्रकरणे)'
+
+function chapterIndexFrom(text: string): number | null {
+  const indexes: Record<string, number> = {
+    ...Object.fromEntries(Array.from({ length: 20 }, (_, i) => [String(i + 1), i + 1])),
+    one: 1, first: 1, two: 2, second: 2, three: 3, third: 3, four: 4, fourth: 4, five: 5, fifth: 5,
+    six: 6, sixth: 6, seven: 7, seventh: 7, eight: 8, eighth: 8, nine: 9, ninth: 9, ten: 10, tenth: 10,
+    ek: 1, pehla: 1, pahla: 1, pehli: 1, do: 2, dusra: 2, doosra: 2, teesra: 3, chautha: 4, paanch: 5,
+    एक: 1, पहला: 1, पहली: 1, दो: 2, दूसरा: 2, दूसरी: 2, तीन: 3, तीसरा: 3, चौथा: 4, पाँच: 5, पांच: 5,
+    पहिला: 1, पहिली: 1, दुसरा: 2, दुसरी: 2, तिसरा: 3, तिसरी: 3, पाच: 5,
+  }
+  const values = Object.keys(indexes).sort((a, b) => b.length - a.length).join('|')
+  const after = text.match(new RegExp(`${CHAPTER_WORD}\\s+(?:number\\s+|no\\s+|नंबर\\s+)?(${values})(?=\\s|$)`, 'u'))
+  const before = text.match(new RegExp(`(?:^|\\s)(${values})\\s+${CHAPTER_WORD}(?=\\s|$)`, 'u'))
+  const value = after?.[1] ?? before?.[1]
+  return value ? indexes[value] : null
+}
 
 function topicIndexFrom(text: string): number | null {
   const values = Object.keys(TOPIC_INDEX).sort((a, b) => b.length - a.length).join('|')
@@ -198,6 +217,14 @@ export function parseCommand(raw: string): Intent {
 
   const topicIndex = topicIndexFrom(t)
   if (topicIndex !== null) return { type: 'open_topic_number', index: topicIndex }
+
+  const asksForChapterList = t.includes('list chapters') || t.includes('show chapters')
+    || t.includes('available chapters') || t.includes('chapter list') || t.includes('chapters batao')
+    || t.includes('अध्यायों की सूची') || t.includes('अध्याय बताओ') || t.includes('प्रकरणांची यादी')
+    || t.includes('प्रकरण सांगा')
+  if (asksForChapterList || t === 'chapters' || t === 'अध्याय' || t === 'प्रकरणे') return { type: 'list_chapters' }
+  const chapterIndex = chapterIndexFrom(t)
+  if (chapterIndex !== null) return { type: 'open_chapter_number', index: chapterIndex }
 
   const asksForSubjectList = t.includes('list subjects') || t.includes('show subjects')
     || t.includes('available subjects') || t.includes('what subjects') || t.includes('subjects batao')
