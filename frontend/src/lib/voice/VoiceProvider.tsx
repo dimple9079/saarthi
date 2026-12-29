@@ -20,7 +20,24 @@ export type PageAction =
   | 'set_language' | 'help' | 'confirmation_prompt' | 'logout' | 'logout_all'
 type Handlers = Partial<Record<PageAction, (arg?: string) => string | void>>
 
-interface AvailableTopic { id: number; title: string; title_hi: string | null; subject_slug: string; class_level: number }
+interface AvailableTopic {
+  id: number
+  title: string
+  title_hi: string | null
+  chapter_id: number
+  chapter_title: string
+  subject_slug: string
+  class_level: number
+}
+
+function topicsForContext(path: string, currentTopicId: string | undefined, all: AvailableTopic[]): AvailableTopic[] {
+  const chapterId = path.match(/^\\/chapters\\/(\\d+)/)?.[1]
+    ?? (currentTopicId ? String(all.find((t) => t.id === Number(currentTopicId))?.chapter_id ?? '') : '')
+  if (chapterId) return all.filter((t) => t.chapter_id === Number(chapterId))
+  const subject = path.match(/^\\/class\\/(11|12)\\/(physics|chemistry|biology|mathematics)$/)
+  if (subject) return all.filter((t) => t.class_level === Number(subject[1]) && t.subject_slug === subject[2])
+  return all
+}
 
 interface VoiceCtx {
   run: (text: string, viaSpeech?: boolean) => Promise<string>
@@ -686,6 +703,53 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
           cls = pickSubjectClass(intent.subject, user?.class_level, topics.current)
         }
         go(`/class/${cls}/${intent.subject}`, `Class ${cls === 11 ? 'XI' : 'XII'} ${intent.subject}`)
+        break
+      }
+      case 'list_topics': {
+        if (!topics.current) {
+          try {
+            topics.current = await api.get<AvailableTopic[]>('/api/available-topics')
+          } catch (e) {
+            reply = e instanceof ApiError ? e.message : pageReply('topics_failed', lang)
+            break
+          }
+        }
+        const items = topicsForContext(pathRef.current, topicId, topics.current)
+        if (!items.length) {
+          reply = lang === 'hi' ? 'यहाँ अभी कोई उपलब्ध विषय नहीं है। पहले कोई विषय या अध्याय खोलिए।'
+            : lang === 'hinglish' ? 'Yahan abhi koi available topic nahi hai. Pehle subject ya chapter kholiye.'
+              : lang === 'mr' ? 'येथे सध्या उपलब्ध धडे नाहीत. आधी विषय किंवा प्रकरण उघडा.'
+                : 'There are no available topics here. Open a subject or chapter first.'
+          break
+        }
+        const titles = items.map((t, i) => `${i + 1}. ${lang === 'hi' ? (t.title_hi || t.title) : t.title}`).join(lang === 'hi' ? '। ' : '; ')
+        const inChapter = /^\\/chapters\\//.test(pathRef.current) || Boolean(topicId)
+        const inSubject = /^\\/class\\//.test(pathRef.current)
+        const scope = inChapter ? (lang === 'hi' ? 'इस अध्याय में' : lang === 'hinglish' ? 'Is chapter mein' : lang === 'mr' ? 'या प्रकरणात' : 'In this chapter')
+          : inSubject ? (lang === 'hi' ? 'इस विषय में' : lang === 'hinglish' ? 'Is subject mein' : lang === 'mr' ? 'या विषयात' : 'In this subject')
+            : (lang === 'hi' ? 'उपलब्ध विषय' : lang === 'hinglish' ? 'Available topics' : lang === 'mr' ? 'उपलब्ध धडे' : 'Available topics')
+        reply = lang === 'hi' ? `${scope} ${items.length} विषय हैं: ${titles}।`
+          : lang === 'hinglish' ? `${scope} ${items.length} topics hain: ${titles}.`
+            : lang === 'mr' ? `${scope} ${items.length} धडे आहेत: ${titles}.`
+              : `${scope}: ${items.length} topics. ${titles}.`
+        break
+      }
+      case 'open_topic_number': {
+        if (!topics.current) {
+          try {
+            topics.current = await api.get<AvailableTopic[]>('/api/available-topics')
+          } catch (e) {
+            reply = e instanceof ApiError ? e.message : pageReply('topics_failed', lang)
+            break
+          }
+        }
+        const items = topicsForContext(pathRef.current, topicId, topics.current)
+        const selected = items[intent.index - 1]
+        if (selected) go(`/topics/${selected.id}`, selected.title)
+        else reply = lang === 'hi' ? `यहाँ केवल ${items.length} उपलब्ध विषय हैं। विषयों की सूची सुनने के लिए विषय बताओ कहिए।`
+          : lang === 'hinglish' ? `Yahan sirf ${items.length} available topics hain. List sunne ke liye topics batao boliye.`
+            : lang === 'mr' ? `येथे फक्त ${items.length} उपलब्ध धडे आहेत. यादी ऐकण्यासाठी धडे सांगा असे म्हणा.`
+              : `There are only ${items.length} available topics here. Say list topics to hear them.`
         break
       }
       case 'open_topic': {
