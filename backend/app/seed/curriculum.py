@@ -109,7 +109,7 @@ SHOWCASE = {
     },
     ("biology", 12, "Organisms and Populations"): {
         "title_hi": "जीव और समष्टियाँ",
-        "unit_label": "Unit VIII: Ecology",
+        "unit_label": "Unit X: Ecology and Environment",
         "textbook_reference": "NCERT Biology, Class XII, Organisms and Populations",
         "summary": "Population attributes, exponential and logistic growth curves, species interactions and age-structure profiles.",
         "module": "organisms_populations",
