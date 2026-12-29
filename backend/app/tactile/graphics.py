@@ -127,12 +127,17 @@ def graph_tactile(gid: str, topic_slug: str, block: dict, area: bool = False, ob
     pts = [(float(r[0]), float(r[1])) for r in block["data_table"]["rows"]]
     xs = [p[0] for p in pts]
     ys = [p[1] for p in pts]
-    xmax = max(xs)
+    xmin, xmax = min(xs), max(xs)
+    xspan = xmax - xmin
+    if xspan <= 0:
+        raise ValueError(f"Tactile graph {gid} needs at least two distinct x values.")
     ymin = min(0.0, min(ys))
     ystep = _nice_step(max(ys) - ymin)
     ymax = math.ceil(max(ys) / ystep) * ystep
     if ymax == max(ys):
         ymax += ystep  # headroom so the top point is not on the edge
+    if ymax <= ymin:
+        ymax = ymin + ystep
     xt = sorted(set(xs))
 
     x_title = f"{block['x_axis']['label']} ({cols[0].split('(')[-1].rstrip(')')})"
@@ -151,22 +156,22 @@ def graph_tactile(gid: str, topic_slug: str, block: dict, area: bool = False, ob
     right = s.w - MARGIN - 10
     top = ty + LINE_H + 8
     bottom = s.h - MARGIN - 2 * LINE_H - 12
-    X = lambda x: left + (x / xmax) * (right - left)  # noqa: E731
+    X = lambda x: left + ((x - xmin) / xspan) * (right - left)  # noqa: E731
     Y = lambda y: bottom - ((y - ymin) / (ymax - ymin)) * (bottom - top)  # noqa: E731
+    axis_y = Y(0) if ymin <= 0 <= ymax else bottom
+    axis_x = X(0) if xmin <= 0 <= xmax else left
 
-    _label(s, left, top - LINE_H - 2, y_title, yt_br)  # vertical-axis title above the axis, left aligned
-    s.line(left, bottom, right, bottom, "axis")  # horizontal axis
-    s.line(left, top, left, bottom, "axis")  # vertical axis
-    if ymin < 0:
-        s.line(left, Y(0), right, Y(0), "secondary", dash="6 3")
+    _label(s, left, top - LINE_H - 2, y_title, yt_br)  # vertical-axis title above the plot
+    s.line(left, axis_y, right, axis_y, "axis")  # horizontal axis at y=0 when visible
+    s.line(axis_x, top, axis_x, bottom, "axis")  # vertical axis at x=0 when visible
     for v, b in zip(xt, xtick_br):
-        s.line(X(v), bottom, X(v), bottom + 3, "secondary")
+        s.line(X(v), axis_y, X(v), axis_y + 3, "secondary")
         _label(s, X(v), bottom + 6, fmt(v), b, "center")
     for v, b in zip(yticks, ytick_br):
-        s.line(left - 3, Y(v), left, Y(v), "secondary")
-        if v == 0 and xt and xt[0] == 0:
+        s.line(axis_x - 3, Y(v), axis_x, Y(v), "secondary")
+        if v == 0 and any(abs(x) < 1e-9 for x in xt):
             continue  # the origin is labelled once, by the 0 on the horizontal axis
-        _label(s, left - 6, Y(v) - CELL_H / 2, fmt(v), b, "right")
+        _label(s, axis_x - 6, Y(v) - CELL_H / 2, fmt(v), b, "right")
     _label(s, (left + right) / 2, bottom + 6 + LINE_H + 2, x_title, xt_br, "center")
 
     kind, coef = _fit(pts, curved="curve" in block["shape"].lower() and "straight" not in block["shape"].lower())
