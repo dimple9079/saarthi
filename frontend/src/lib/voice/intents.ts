@@ -89,7 +89,7 @@ const TOPIC_INDEX: Record<string, number> = {
   one: 1, first: 1, two: 2, second: 2, three: 3, third: 3, four: 4, fourth: 4,
   ek: 1, pehla: 1, pahla: 1, pehli: 1, pahli: 1, do: 2, dusra: 2, doosra: 2, dusri: 2, teesra: 3, tisra: 3, chautha: 4, chotha: 4,
   एक: 1, पहला: 1, पहली: 1, पहले: 1, दो: 2, दूसरा: 2, दूसरी: 2, दूसरे: 2, तीन: 3, तीसरा: 3, तीसरी: 3, चौथा: 4, चौथी: 4,
-  पहिला: 1, पहिली: 1, दुसरा: 2, दुसरी: 2, तिसरा: 3, तिसरी: 3, चौथा: 4, चौथी: 4,
+  पहिला: 1, पहिली: 1, दुसरा: 2, दुसरी: 2, तिसरा: 3, तिसरी: 3,
 }
 const TOPIC_WORD = '(?:topic|lesson|टॉपिक|टॉपिक्स|पाठ|विषय|धडा|धडे)'
 
