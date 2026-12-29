@@ -13,6 +13,8 @@ T_RATE_LAWS = lesson(
     [
         definition("Rate of reaction", "For a reactant A, its concentration decreases with time, so the rate is written as minus d[A] by dt. For a product, whose concentration increases, the rate is positive d[P] by dt."),
         definition("Order of reaction", "The overall order is the sum of the powers of concentration terms in the experimentally determined rate law. It is determined experimentally and need not equal the balanced equation coefficients."),
+        definition("Molecularity", "Molecularity is the number of reacting species that collide in a single elementary step. It is a positive integer and is defined only for an elementary step. Unlike order, it is not obtained by fitting an overall experimental rate law."),
+        text("Factors affecting reaction rate", "Reaction rate can depend on reactant concentration, pressure for gaseous reactants, temperature, surface area of solid reactants and the presence of a catalyst. Increasing concentration or gas pressure generally increases collision frequency. Finely divided solids expose more surface area. A catalyst offers an alternative pathway with lower activation energy."),
         table("Zero-order and first-order comparison", ["Feature", "Zero order", "First order"], [
             ["Rate law", "Rate = k", "Rate = k[A]"],
             ["Integrated form", "[A] = [A]0 − kt", "ln[A] = ln[A]0 − kt"],
@@ -73,6 +75,7 @@ T_ARRHENIUS = lesson(
     ],
     [
         definition("Activation energy", "Activation energy is the minimum energy barrier that reacting molecules must overcome to reach the activated complex. A catalyst provides an alternative pathway with lower activation energy."),
+        text("Collision theory", "In collision theory, reacting particles must collide with sufficient energy to overcome the activation energy and with a suitable orientation. Not every collision produces a reaction. Raising temperature increases the fraction of particles with sufficient energy. The frequency factor A in the Arrhenius equation reflects collision frequency and orientation effects."),
         equation("Arrhenius equation", "k = A e^(−Ea/RT)", "k equals A multiplied by exponential of minus E a divided by R T.", [
             var("k", "k", "rate constant"),
             var("A", "A", "frequency factor, with the same units as k"),
