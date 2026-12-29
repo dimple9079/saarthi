@@ -82,7 +82,7 @@ def test_every_topic_has_tactile_template_without_layout_warnings():
             root = ET.fromstring(g.svg())
             assert root.get("role") == "img"
             assert root.get("width") == "297mm" and root.get("height") == "210mm"
-    assert total == 26
+    assert total == 27
 
 
 def _topic_id(slug):
