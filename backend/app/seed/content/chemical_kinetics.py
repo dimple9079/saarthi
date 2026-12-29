@@ -40,7 +40,7 @@ T_RATE_LAWS = lesson(
             var("k", "k", "first-order rate constant", "s⁻¹"),
             var("t", "t", "elapsed time", "second")
         ]),
-        graph("First-order logarithmic concentration versus time", ("Time t", "second (s)"), ("Natural log of [A]", "dimensionless"), "A straight line slopes down; its slope is minus k.", [
+        graph("First-order logarithmic concentration versus time", ("Time t", "second (s)"), ("ln([A]/[A]0)", "dimensionless"), "A straight line slopes down; its slope is minus k.", [
             "At t equals 0 seconds, ln[A] is ln(1), which is 0 for the chosen normalised concentration.",
             "At t equals 10 seconds, ln[A] is minus 0.5.",
             "At t equals 20 seconds, ln[A] is minus 1.0."
