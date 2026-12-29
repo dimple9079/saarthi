@@ -11,8 +11,9 @@ test('reviewer workflow page: topics table, answer keys, validation error by key
   await expect(page.getByRole('table')).toContainText('12 lesson versions, 88 latest questions')
   let r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'best-practice']).analyze()
   expect(r.violations.map((v) => v.id)).toEqual([])
-  await page.getByRole('link', { name: /monohybrid cross/i }).click()
-  await expect(page.getByRole('heading', { level: 1, name: /Review: .*monohybrid cross/i })).toBeVisible()
+  // Use a currently seeded Biology topic instead of the retired Monohybrid Cross fixture.
+  await page.getByRole('link', { name: /population attributes and growth curves/i }).click()
+  await expect(page.getByRole('heading', { level: 1, name: /Review: .*population attributes and growth curves/i })).toBeVisible()
   await expect(page.getByText('(answer key)').first()).toBeVisible()
   // Keyboard only: request changes without notes -> focused, announced error; nothing is saved.
   await page.getByRole('radio', { name: 'Changes requested' }).focus()
