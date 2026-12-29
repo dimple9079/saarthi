@@ -45,6 +45,11 @@ jobs:
           node-version: "20"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
+      - name: Install system Braille translator
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y liblouis-bin
+          command -v lou_translate
       - name: Install backend dependencies
         working-directory: backend
         run: python -m pip install -r requirements.txt
