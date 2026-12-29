@@ -30,7 +30,7 @@ def all_topics():
 
 
 def all_tactile_topics():
-    special = {"electrochemical-cells", "cell-emf-and-electrode-potential"}
+    special = {"equations-of-motion", "electrochemical-cells", "cell-emf-and-electrode-potential"}
     for m in TACTILE_SUBJECTS:
         for slug, body in importlib.import_module(f"app.seed.content.{m}").TOPICS.items():
             sections = body.get("sections", [])
