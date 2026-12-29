@@ -733,7 +733,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
         break
       }
       case 'list_chapters': case 'open_chapter_number': {
-        const subjectMatch = pathRef.current.match(/^\\/class\\/(11|12)\\/(physics|chemistry|biology|mathematics)$/)
+        const subjectMatch = pathRef.current.match(/^\/class\/(11|12)\/(physics|chemistry|biology|mathematics)$/)
         if (!subjectMatch) {
           reply = lang === 'hi' ? 'पहले कक्षा और विषय खोलिए, फिर अध्यायों की सूची माँगिए।'
             : lang === 'mr' ? 'आधी वर्ग आणि विषय उघडा, मग प्रकरणांची यादी विचारा.'
@@ -773,7 +773,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
             break
           }
           const titles = chapters.map((chapter) =>
-            `अध्याय ${chapter.number}: ${lang === 'hi' ? (chapter.title_hi || chapter.title) : chapter.title}`
+            `${lang === 'hi' ? 'अध्याय' : lang === 'mr' ? 'प्रकरण' : 'Chapter'} ${chapter.number}: ${lang === 'hi' ? (chapter.title_hi || chapter.title) : chapter.title}`
           ).join(lang === 'hi' ? '। ' : '; ')
           const unavailable = curriculum.chapters.length - chapters.length
           reply = lang === 'hi'
