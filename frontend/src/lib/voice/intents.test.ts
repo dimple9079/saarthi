@@ -24,6 +24,8 @@ const cases: [string, ReturnType<typeof parseCommand>['type'], Record<string, un
   ['list topics', 'list_topics'],
   ['show available topics', 'list_topics'],
   ['topics batao', 'list_topics'],
+  ['विषयों की सूची बताओ', 'list_topics'],
+  ['धड्यांची यादी सांगा', 'list_topics'],
   ['open topic number two', 'open_topic_number', { index: 2 }],
   ['second topic kholo', 'open_topic_number', { index: 2 }],
   ['topic number 3 kholo', 'open_topic_number', { index: 3 }],
