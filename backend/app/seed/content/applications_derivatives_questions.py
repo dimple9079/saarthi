@@ -13,7 +13,7 @@ QUESTIONS = {
    num("quadratic-at-1", "For f(x) = x squared plus 4x, find f prime at x equals 1.", 6, "", "f prime equals 2x plus 4. At x equals 1, the value is 6.", tolerance=0),
    num("tangent-x2-at-4", "For y = x squared, what is the slope of the tangent at x equals 4?", 8, "", "The derivative is 2x. At x equals 4, the tangent slope is 8.", tolerance=0),
    num("sqrt-approx-410", "Use differentials to estimate the square root of 4.1. Give the estimate to three decimal places.", 2.025, "", "Take f(x) = square root of x near x = 4. f(4) = 2 and f prime(4) = 1/4. The change is approximately (1/4) times 0.1 = 0.025, giving 2.025.", tolerance=0.005),
-   mcq("rate-chain", "If A = pi r squared and r changes with time, which expression gives dA by dt?", ["pi times dr by dt", "2 pi r times dr by dt", "2 pi times dr by dt", "r squared times dr by dt"], 1, "Differentiate A with respect to time using the chain rule: dA by dt equals 2 pi r dr by dt.")
+   mcq("normal-slope", "If the tangent slope at a point is 4, what is the slope of the normal at that point?", ["4", "minus one quarter", "one quarter", "minus 4"], 1, "The normal is perpendicular to the tangent. Its slope is the negative reciprocal: minus 1 divided by 4.")
   ]
  },
  "increasing-decreasing-extrema": {
