@@ -41,6 +41,22 @@ Configuration uses `SAARTHI_*` environment variables; see `backend/.env.example`
 
 Demo account: `demo.student@saarthi.app` / `saarthi-demo-2026`.
 
+## Windows-friendly local prototype (Docker Desktop)
+
+This is the quickest way to run the complete local app without installing Python, Node or PostgreSQL separately. Install Docker Desktop with Docker Compose, open PowerShell in the repository folder, then run:
+
+```powershell
+docker compose up --build
+```
+
+The first start builds the frontend and backend image, starts a **new isolated PostgreSQL container**, applies migrations, seeds the demo curriculum and starts the app. Wait until the app container is healthy, then open [http://localhost:8000](http://localhost:8000).
+
+Local demo login: `demo.student@saarthi.app` / `saarthi-demo-2026`.
+
+Stop the app with `Ctrl+C` or `docker compose down`. The named database volume is preserved, so progress survives container restarts. **Do not use `docker compose down -v` unless you intentionally want to delete the local prototype database and all its progress.** This Compose setup is for local development/demo only; it is not a production deployment and uses development credentials. Do not expose it directly to the public internet.
+
+The app is served from `localhost`, which is a secure browser context for microphone permission in supported browsers. Voice recognition still depends on browser support and its speech service; this local setup does not certify real microphone accuracy or blind-user accessibility.
+
 ## Tests
 
 ```bash
