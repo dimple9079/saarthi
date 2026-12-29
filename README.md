@@ -69,7 +69,7 @@ Before running backend tests, inspect the test fixture and confirm its effective
 - Class XI Chemistry — Chemical Bonding and Molecular Structure
 - Class XI Biology — Cell: The Unit of Life
 
-The four additional chapters contain selected showcase topics, not complete coverage of every NCERT chapter section. They remain under development until an operator-verified independent subject teacher approves every topic's lesson and at least one practice and one assessment question. The approval gate keeps them out of student curriculum and AI retrieval until then. The intended coverage is one chapter per Science subject in both Class XI and Class XII; only the four listed as published are currently available to students.
+The four additional chapters contain selected showcase topics, not complete coverage of every NCERT chapter section. Current Electricity and Straight Lines include tactile graph templates. Chemical Bonding and Cell currently provide structured Braille tables and spoken spatial descriptions, but do not yet generate dedicated tactile SVG diagrams. They remain under development until an operator-verified independent subject teacher approves every topic's lesson and at least one practice and one assessment question. The approval gate keeps them out of student curriculum and AI retrieval until then. The intended coverage is one chapter per Science subject in both Class XI and Class XII; only the four listed as published are currently available to students.
 
 ## Content approval rule
 
