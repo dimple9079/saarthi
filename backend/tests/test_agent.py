@@ -224,3 +224,23 @@ class VoiceAgentTests(unittest.TestCase):
         r2 = self.client.post("/api/agent/command", headers=hdr, json={"text": "kuch bhi"})
         self.assertEqual(r2.status_code, 200)
         self.assertEqual(r2.json()["action"], "unknown")
+
+    def test_project_wide_multilingual_actions_validated_and_echo_language(self):
+        hdr = {"X-Requested-With": "saarthi"}
+        cases = [
+            ('{"action":"resume_last_lesson","subject":"physics","reply":"Physics ka last lesson khol rahe hain."}', "hinglish", "resume_last_lesson"),
+            ('{"action":"adaptive_recommendations","reply":"Tumche kamkuvat vishay shodhat aahe."}', "mr", "adaptive_recommendations"),
+            ('{"action":"explain_graph","reply":"Explaining the graph."}', "en", "explain_graph"),
+            ('{"action":"math_enter_inside","reply":"Stepping inside the equation."}', "en", "math_enter_inside"),
+        ]
+        for payload, lang, expected in cases:
+            set_provider_override(_StaticProvider(payload))
+            r = self.client.post(
+                "/api/agent/command",
+                headers=hdr,
+                json={"text": "natural utterance", "response_language": lang},
+            )
+            self.assertEqual(r.status_code, 200, r.text)
+            body = r.json()
+            self.assertEqual(body["action"], expected)
+            self.assertEqual(body["response_language"], lang)

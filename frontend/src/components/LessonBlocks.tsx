@@ -1,4 +1,6 @@
 import type { Block } from '../lib/types'
+import { analyzeGraph, fmtNum } from '../lib/voice/graphAnalysis'
+import { parseMathExpression } from '../lib/voice/mathExpression'
 
 const NOTE_LABEL = { syllabus: 'Syllabus note', common_mistake: 'Common mistake', tip: 'Tip' } as const
 
@@ -59,7 +61,8 @@ export function LessonBlock({ block, id }: { block: Block; id: string }) {
           <p>{block.definition}</p>
         </section>
       )
-    case 'equation':
+    case 'equation': {
+      const parsed = parseMathExpression(block.notation, block.spoken)
       return (
         <section className="my-6 card p-5 sm:p-6">
           <h3 id={id} tabIndex={-1} className="h3 scroll-mt-6">Equation: {block.label}</h3>
@@ -70,6 +73,11 @@ export function LessonBlock({ block, id }: { block: Block; id: string }) {
           <p className="mb-3 border-l-[6px] border-[var(--accent)] pl-4">
             <span className="font-semibold">Read as: </span>
             {block.spoken}
+          </p>
+          <p className="hint mb-3">
+            {parsed.supported
+              ? 'Voice navigation ready: say “read the equation”, “go inside”, “enter numerator”, “enter exponent”, “next component”, “where am I”, or “go out”.'
+              : `Structured voice navigation unavailable (${parsed.reason}). Spoken summary remains available above.`}
           </p>
           {block.variables.length > 0 && (
             <>
@@ -88,11 +96,18 @@ export function LessonBlock({ block, id }: { block: Block; id: string }) {
           {block.explanation && <p>{block.explanation}</p>}
         </section>
       )
-    case 'graph':
+    }
+    case 'graph': {
+      const analysis = analyzeGraph(block)
       return (
         <section className="my-6 card p-5 sm:p-6">
           <h3 id={id} tabIndex={-1} className="h3 scroll-mt-6">Graph: {block.title}</h3>
-          <p className="text-muted mb-2">This graph is described in words and as a data table.</p>
+          <p className="text-muted mb-2">This graph is described in words and as a data table. Voice commands: say “explain this graph”, “describe the axes”, “read the next point”, “find the maximum”, or “what is the slope here”.</p>
+          {analysis.supported && analysis.extrema && (
+            <p className="hint mb-3">
+              Audio analysis ready: {analysis.points.length} plotted points, {analysis.xLabel} from {fmtNum(analysis.xRange![0])} to {fmtNum(analysis.xRange![1])} {analysis.xUnit}, maximum {fmtNum(analysis.extrema.globalMax[0].y)} {analysis.yUnit}, minimum {fmtNum(analysis.extrema.globalMin[0].y)} {analysis.yUnit}.
+            </p>
+          )}
           <dl className="mb-2">
             <dt className="font-semibold">Horizontal axis</dt>
             <dd className="ml-4 mb-2 text-muted">{block.x_axis.label}, in {block.x_axis.unit}</dd>
@@ -108,6 +123,7 @@ export function LessonBlock({ block, id }: { block: Block; id: string }) {
           {block.data_table && <DataTable caption={`Data points for: ${block.title}`} columns={block.data_table.columns} rows={block.data_table.rows} />}
         </section>
       )
+    }
     case 'worked_example':
       return (
         <section className="my-6 card p-5 sm:p-6">

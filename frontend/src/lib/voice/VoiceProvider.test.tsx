@@ -539,7 +539,7 @@ describe('VoiceProvider agent fallback and natural conversation', () => {
     expect(String(url)).toBe('/api/agent/command')
     const body = JSON.parse(String(init?.body))
     expect(body.text).toBe('mujhe ye samajh nahi aaya')
-    expect(body.response_language).toBe('en')
+    expect(body.response_language).toBe('hinglish')
     expect(body).toHaveProperty('context')
     expect(body).toHaveProperty('history')
     expect(replyText).toBe('Acceleration khol rahe hain.')
@@ -550,15 +550,15 @@ describe('VoiceProvider agent fallback and natural conversation', () => {
     renderVoice()
     let replyText = ''
     await act(async () => { replyText = (await runCommand?.('isko aur simple karo')) ?? '' })
-    expect(replyText).toContain('did not understand')
+    expect(replyText).toContain('samajh nahi aaya')
   })
 
   it('pauses and prompts the student for their doubt on pause_and_ask', async () => {
     renderVoice()
     let replyText = ''
     await act(async () => { replyText = (await runCommand?.('Ruko, mera ek doubt hai.')) ?? '' })
-    expect(replyText).toContain('Paused.')
-    expect(replyText).toContain('ask your doubt')
+    expect(replyText).toContain('Pause kiya.')
+    expect(replyText).toContain('Apna doubt boliye.')
     expect(globalThis.fetch).not.toHaveBeenCalled()
   })
 

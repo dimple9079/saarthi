@@ -6,6 +6,7 @@ import { useAuth } from '../auth'
 import type { ClassSummary, ProgressSummary, SubjectChapters, User } from '../types'
 import { matchTopics, normalise, parseCommand, type Intent } from './intents'
 import { clearConversationHistory, getConversationHistory, recordConversationTurn, sanitizePageContext, type VoicePageContext } from './context'
+import { detectExplicitResponseLanguageRequest, detectUtteranceLanguage } from './languageDetect'
 import { say, SPEECH_LANG, type VoiceLang } from './messages'
 import { VoiceSession, type Recognition, type StopReason, type VoiceState } from './session'
 import { INTERRUPT_INTENTS, getHeadphoneMode, setHeadphoneMode } from './headphoneMode'
@@ -19,6 +20,14 @@ export type PageAction =
   | 'dictate_question' | 'send_question' | 'start_lesson'
   | 'next_section' | 'previous_section' | 'resume_lesson' | 'mark_complete' | 'focus_email' | 'focus_password' | 'focus_name' | 'focus_class'
   | 'set_language' | 'help' | 'confirmation_prompt' | 'logout' | 'logout_all'
+  | 'explain_graph' | 'graph_axes' | 'graph_next_point' | 'graph_prev_point' | 'graph_start_point'
+  | 'graph_interval' | 'graph_value_at' | 'graph_increasing' | 'graph_extrema'
+  | 'graph_slope' | 'graph_intersection' | 'graph_compare' | 'graph_simple'
+  | 'math_read_all' | 'math_read_current' | 'math_explain_current' | 'math_where_am_i'
+  | 'math_enter_role' | 'math_enter_inside' | 'math_go_out' | 'math_next' | 'math_previous' | 'math_reset'
+  | 'lab_start' | 'lab_components' | 'lab_set_voltage' | 'lab_scale_voltage'
+  | 'lab_set_resistance' | 'lab_scale_resistance' | 'lab_current' | 'lab_compare'
+  | 'lab_explain_why' | 'lab_repeat' | 'lab_quiz' | 'lab_pause' | 'lab_resume'
 type Handlers = Partial<Record<PageAction, (arg?: string) => string | void>>
 
 interface AvailableTopic {
@@ -178,6 +187,18 @@ export function speak(text: string, lang: VoiceLang, onDone?: () => void) {
   return speakParts(chunkText(text), lang, onDone)
 }
 
+/** Pick the best installed Indian English / Hindi / Marathi voice when exposed by the browser. */
+function pickVoiceForLang(synth: SpeechSynthesis, lang: VoiceLang): SpeechSynthesisVoice | null {
+  if (typeof synth.getVoices !== 'function') return null
+  const voices = synth.getVoices()
+  if (!voices.length) return null
+  const target = SPEECH_LANG[lang].toLowerCase()
+  const prefix = target.split('-')[0]
+  return voices.find((v) => v.lang.toLowerCase() === target)
+    ?? voices.find((v) => v.lang.toLowerCase().startsWith(prefix))
+    ?? null
+}
+
 function speakParts(parts: string[], lang: VoiceLang, onDone?: () => void) {
   const synth = typeof window !== 'undefined' ? window.speechSynthesis : undefined
   if (!synth || typeof SpeechSynthesisUtterance === 'undefined') return false
@@ -206,9 +227,11 @@ function speakParts(parts: string[], lang: VoiceLang, onDone?: () => void) {
     }, Math.max(3000, length * 90))
   }
   try {
+    const preferredVoice = pickVoiceForLang(synth, lang)
     parts.forEach((part, i) => {
       const u = new SpeechSynthesisUtterance(part)
       u.lang = SPEECH_LANG[lang]
+      if (preferredVoice) u.voice = preferredVoice
       u.onstart = () => { if (activeJob === job) job.index = i }
       if (i === parts.length - 1) {
         u.onend = finish
@@ -292,6 +315,16 @@ const ACTION_LABEL: Record<PageAction, string> = {
   dictate_question: 'Question', send_question: 'Send question', next_section: 'Next section', previous_section: 'Previous section',
   focus_email: 'Email', focus_password: 'Password', focus_name: 'Name', focus_class: 'Class', help: 'Help',
   set_language: 'Change language setting', confirmation_prompt: 'Confirmation', edit_answer: 'Edit answer', mark_complete: 'Mark lesson completed', logout: 'Sign out', logout_all: 'Sign out of all devices',
+  explain_graph: 'Explain graph', graph_axes: 'Describe axes', graph_next_point: 'Next graph point', graph_prev_point: 'Previous graph point',
+  graph_start_point: 'Starting graph point', graph_interval: 'Graph interval', graph_value_at: 'Graph value', graph_increasing: 'Increasing intervals',
+  graph_extrema: 'Graph extrema', graph_slope: 'Graph slope', graph_intersection: 'Graph intersection', graph_compare: 'Compare graphs', graph_simple: 'Simple graph explanation',
+  math_read_all: 'Read equation', math_read_current: 'Read current component', math_explain_current: 'Explain current component',
+  math_where_am_i: 'Where am I', math_enter_role: 'Enter equation part', math_enter_inside: 'Go inside equation',
+  math_go_out: 'Exit equation part', math_next: 'Next component', math_previous: 'Previous component', math_reset: 'Start of equation',
+  lab_start: "Ohm's Law experiment", lab_components: 'Circuit components', lab_set_voltage: 'Set voltage',
+  lab_scale_voltage: 'Scale voltage', lab_set_resistance: 'Set resistance', lab_scale_resistance: 'Scale resistance',
+  lab_current: 'Current reading', lab_compare: 'Compare observations', lab_explain_why: 'Explain current change',
+  lab_repeat: 'Repeat experiment', lab_quiz: 'Experiment quiz', lab_pause: 'Pause experiment', lab_resume: 'Resume experiment',
 }
 
 type RecognitionCtor = new () => Recognition
@@ -551,7 +584,9 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   }, [toggleSession])
 
   const run = useCallback(async (text: string, viaSpeech = false) => {
-    const lang = responseLangRef.current
+    const savedLang = responseLangRef.current
+    const explicitLang = detectExplicitResponseLanguageRequest(text)
+    const lang: VoiceLang = explicitLang ?? detectUtteranceLanguage(text, savedLang)
     const intent: Intent = parseCommand(text)
     const topicId = pathRef.current.match(/^\/topics\/(\d+)/)?.[1]
     let reply = ''
@@ -657,14 +692,16 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       }
       case 'stop_speaking': cancelSpeech(); sessionRef.current?.release(); announce(say('stopped', lang)); return say('stopped', lang)
       case 'pause_speaking': {
+        const pausedLab = handlers.current.lab_pause?.()
         if (pauseSpeech() || (synth?.speaking && (synth.pause(), true))) {
           sessionRef.current?.release()
-          announce(say('paused', lang))
-          return say('paused', lang)
+          const msg = pausedLab || say('paused', lang)
+          announce(msg)
+          return msg
         }
         // Between narrated sections nothing is speaking; tell the lesson player to stay paused.
         emitSpeech('paused')
-        reply = handlers.current.resume_lesson ? say('paused', lang) : say('nothing_to_repeat', lang)
+        reply = pausedLab || (handlers.current.resume_lesson ? say('paused', lang) : say('nothing_to_repeat', lang))
         break
       }
       case 'pause_and_ask': {
@@ -690,6 +727,11 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
           const wait = () => { if (synth.speaking) window.setTimeout(wait, 500); else if (s?.active) s.release() }
           window.setTimeout(wait, 500)
           return ''
+        }
+        const resumedLab = handlers.current.lab_resume?.()
+        if (resumedLab) {
+          reply = resumedLab
+          break
         }
         const h = handlers.current.resume_lesson
         reply = h ? (h() || '') : say('nothing_to_repeat', lang)
@@ -740,6 +782,92 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
         } catch (e) {
           reply = e instanceof ApiError ? e.message : pageReply('progress_failed', lang)
         }
+        break
+      }
+      case 'resume_last_lesson': {
+        try {
+          const p = await api.get<ProgressSummary>('/api/progress')
+          const pool = intent.subject
+            ? p.recent.filter((r) => r.subject_name.toLowerCase() === intent.subject)
+            : p.recent
+          const target = pool.find((r) => r.lesson_status !== 'completed') ?? pool[0]
+          if (target) {
+            navigate(`/topics/${target.topic_id}`)
+            reply = pageReply('continue_opening', lang, target.topic_title)
+          } else {
+            reply = pageReply('no_lessons_started', lang)
+          }
+        } catch (e) {
+          reply = e instanceof ApiError ? e.message : pageReply('progress_failed', lang)
+        }
+        break
+      }
+      case 'explain_graph':
+      case 'graph_axes':
+      case 'graph_next_point':
+      case 'graph_prev_point':
+      case 'graph_start_point':
+      case 'graph_interval':
+      case 'graph_value_at':
+      case 'graph_increasing':
+      case 'graph_extrema':
+      case 'graph_slope':
+      case 'graph_intersection':
+      case 'graph_compare':
+      case 'graph_simple': {
+        const h = handlers.current[intent.type]
+        if (!h) {
+          reply = say('not_here', lang, ACTION_LABEL[intent.type])
+          break
+        }
+        const arg = intent.type === 'graph_interval'
+          ? `${intent.x1}:${intent.x2}`
+          : intent.type === 'graph_value_at'
+            ? String(intent.x)
+            : undefined
+        reply = h(arg) || ''
+        break
+      }
+      case 'math_read_all':
+      case 'math_read_current':
+      case 'math_explain_current':
+      case 'math_where_am_i':
+      case 'math_enter_role':
+      case 'math_enter_inside':
+      case 'math_go_out':
+      case 'math_next':
+      case 'math_previous':
+      case 'math_reset': {
+        const h = handlers.current[intent.type]
+        if (!h) {
+          reply = say('not_here', lang, ACTION_LABEL[intent.type])
+          break
+        }
+        reply = h(intent.type === 'math_enter_role' ? intent.role : undefined) || ''
+        break
+      }
+      case 'lab_start':
+      case 'lab_components':
+      case 'lab_set_voltage':
+      case 'lab_scale_voltage':
+      case 'lab_set_resistance':
+      case 'lab_scale_resistance':
+      case 'lab_current':
+      case 'lab_compare':
+      case 'lab_explain_why':
+      case 'lab_repeat':
+      case 'lab_quiz': {
+        const h = handlers.current[intent.type]
+        if (!h) {
+          reply = say('not_here', lang, ACTION_LABEL[intent.type])
+          break
+        }
+        const arg = 'value' in intent
+          ? `${intent.value}:${lang}`
+          : 'factor' in intent
+            ? `${intent.factor}:${lang}`
+            : lang
+        reply = h(arg) || ''
         break
       }
       case 'explain_simple': {
@@ -1138,6 +1266,35 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
               const a = await api.get<AdaptiveSummary>('/api/progress/adaptive')
               const summary = formatAdaptiveReply(a, lang)
               reply = agent.reply ? `${agent.reply} ${summary}` : summary
+              break
+            }
+            if (agent.action === 'resume_last_lesson') {
+              const p = await api.get<ProgressSummary>('/api/progress')
+              const pool = agent.subject
+                ? p.recent.filter((r) => r.subject_name.toLowerCase() === agent.subject)
+                : p.recent
+              const target = pool.find((r) => r.lesson_status !== 'completed') ?? pool[0]
+              if (target) {
+                navigate(`/topics/${target.topic_id}`)
+                reply = agent.reply || pageReply('continue_opening', lang, target.topic_title)
+              } else {
+                reply = pageReply('no_lessons_started', lang)
+              }
+              break
+            }
+            if (
+              agent.action === 'explain_graph' || agent.action === 'graph_axes'
+              || agent.action === 'graph_next_point' || agent.action === 'graph_prev_point'
+              || agent.action === 'graph_extrema' || agent.action === 'graph_slope'
+              || agent.action === 'graph_intersection' || agent.action === 'graph_compare'
+              || agent.action === 'graph_simple'
+              || agent.action === 'math_read_all' || agent.action === 'math_explain_current'
+              || agent.action === 'math_enter_inside' || agent.action === 'math_go_out'
+              || agent.action === 'math_next' || agent.action === 'math_previous'
+              || agent.action === 'math_where_am_i' || agent.action === 'math_reset'
+            ) {
+              const h = handlers.current[agent.action as PageAction]
+              reply = h ? (h() || agent.reply || '') : say('not_here', lang, ACTION_LABEL[agent.action as PageAction])
               break
             }
           } catch {

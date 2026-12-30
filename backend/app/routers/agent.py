@@ -54,6 +54,24 @@ ALLOWED_ACTIONS = {
     "repeat",
     "progress",
     "adaptive_recommendations",
+    "resume_last_lesson",
+    "explain_graph",
+    "graph_axes",
+    "graph_next_point",
+    "graph_prev_point",
+    "graph_extrema",
+    "graph_slope",
+    "graph_intersection",
+    "graph_compare",
+    "graph_simple",
+    "math_read_all",
+    "math_explain_current",
+    "math_enter_inside",
+    "math_go_out",
+    "math_next",
+    "math_previous",
+    "math_where_am_i",
+    "math_reset",
     "dashboard",
     "settings",
     "go_back",
@@ -87,6 +105,10 @@ Rules:
 - If the student wants to hear/read the current question, next/previous question, or MCQ options, use "read_question", "next_question", "previous_question", or "read_options".
 - If the student wants the next/previous lesson section, use "next_section" or "previous_section".
 - If the student wants to know what to study next, their weak areas, or revision recommendations, use action="adaptive_recommendations".
+- If the student wants to resume their last/previous lesson (e.g., "Mujhe Physics ka last lesson continue karna hai", "Kal jahan chhoda tha wahin se continue karo"), use action="resume_last_lesson" and set "subject" if named.
+- If the student wants to explore or explain a graph on the lesson page, use "explain_graph", "graph_axes", "graph_next_point", "graph_prev_point", "graph_extrema", "graph_slope", "graph_intersection", "graph_compare", or "graph_simple".
+- If the student wants to explore or navigate an equation/math expression step by step, use "math_read_all", "math_explain_current", "math_enter_inside", "math_go_out", "math_next", "math_previous", "math_where_am_i", or "math_reset".
+- If the student asks for a hint without revealing the answer (e.g., "Is question ka hint do, answer mat batana"), use action="ask_teacher" and write a standalone question asking for a conceptual hint ONLY (never reveal the final answer).
 - NEVER return actions for logout, submit, delete, database queries, code execution, or passwords. For those or anything unclear, return action="unknown" and reply="".
 
 Current page: {current_path}
@@ -130,6 +152,7 @@ class AgentOut(BaseModel):
     class_level: int | None = None
     question: str | None = None
     reply: str = ""
+    response_language: str | None = None
 
 
 def _extract_json(raw: str) -> dict | None:
@@ -275,4 +298,5 @@ def resolve_agent_command(
         class_level=class_level,
         question=question_clean,
         reply=reply_clean,
+        response_language=data.response_language,
     )
