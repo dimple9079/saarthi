@@ -49,17 +49,20 @@ class OpenAICompatibleProvider:
         self.name = f"openai_compatible:{model}"
 
     def complete(self, messages: list[ChatMessage], max_tokens: int = 600) -> str:
+        payload: dict[str, object] = {
+            "model": self.model,
+            "messages": [{"role": m.role, "content": m.content} for m in messages],
+            "temperature": 0.2,
+            "max_tokens": max_tokens,
+        }
+        # Google Gemini's OpenAI-compatible endpoint rejects frequency_penalty with HTTP 400.
+        if "generativelanguage.googleapis.com" not in self.base_url:
+            payload["frequency_penalty"] = 0.5
         try:
             r = httpx.post(
                 f"{self.base_url}/chat/completions",
                 headers={"Authorization": f"Bearer {self.api_key}"} if self.api_key else {},
-                json={
-                    "model": self.model,
-                    "messages": [{"role": m.role, "content": m.content} for m in messages],
-                    "temperature": 0.2,
-                    "frequency_penalty": 0.5,
-                    "max_tokens": max_tokens,
-                },
+                json=payload,
                 timeout=self.timeout,
             )
         except httpx.HTTPError as e:

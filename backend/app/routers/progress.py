@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
+from app.adaptive import AdaptiveSummary, compute_adaptive_summary
 from app.content_access import approved_content, count_approved_topics, topic_has_approved_content, topic_ids_with_approved_content
 from app.db import get_db
 from app.deps import require_student
@@ -80,6 +81,12 @@ def summary(db: Session = Depends(get_db), user: User = Depends(require_student)
         available_topics=count_approved_topics(db),
         recent=recent,
     )
+
+
+@router.get("/adaptive", response_model=AdaptiveSummary)
+def adaptive_summary(db: Session = Depends(get_db), user: User = Depends(require_student)):
+    """Compute live adaptive learning diagnosis and explainable revision recommendations from persisted evidence."""
+    return compute_adaptive_summary(db, user)
 
 
 @router.post("/topics/{topic_id}/complete", status_code=200)

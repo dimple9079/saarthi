@@ -1,0 +1,278 @@
+"""Controlled Context-Aware Voice AI Agent router.
+
+Maps natural English, Hindi, Hinglish, or Marathi utterances that the fast local rule-based
+parser did not recognise into a single validated, safe navigation/learning action using the
+configured LLM provider (reusing OpenAICompatibleProvider).
+
+Safety invariants:
+- Only approved topics from the database may be opened or targeted.
+- Consequential actions (submit, logout, logout_all, delete) are never executed by the agent.
+- Arbitrary LLM-generated code, SQL, or unrestricted application actions are never permitted.
+- Credentials/passwords are never requested or returned.
+- Temporary conversation history is kept strictly separate from academic progress/assessment state.
+- Any provider error, timeout, or invalid JSON falls back cleanly to action="unknown".
+"""
+import json
+import re
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session, joinedload
+
+from app import ratelimit
+from app.ai.llm import ChatMessage, LLMUnavailable, get_provider
+from app.content_access import topic_ids_with_approved_content
+from app.db import get_db
+from app.deps import require_student
+from app.models import Chapter, Topic, User
+
+router = APIRouter(prefix="/api/agent", tags=["agent"])
+
+RATE_LIMIT = 30  # agent commands per user per minute
+
+ALLOWED_ACTIONS = {
+    "open_topic",
+    "open_subject",
+    "open_practice",
+    "open_assessment",
+    "open_formats",
+    "ask_teacher",
+    "start_lesson",
+    "resume_lesson",
+    "next_section",
+    "previous_section",
+    "mark_complete",
+    "read_question",
+    "next_question",
+    "previous_question",
+    "read_options",
+    "pause_speaking",
+    "resume_speaking",
+    "stop_speaking",
+    "repeat",
+    "progress",
+    "adaptive_recommendations",
+    "dashboard",
+    "settings",
+    "go_back",
+    "help",
+    "unknown",
+}
+ALLOWED_SUBJECTS = {"physics", "chemistry", "mathematics", "biology"}
+
+AGENT_SYSTEM_PROMPT = """You are the context-aware voice agent inside SAARTHI, an accessible STEM learning app for blind CBSE Class XI-XII Science students.
+
+Convert the student's natural utterance (English, Hindi, Hinglish, or Marathi) into EXACTLY ONE JSON object with no markdown fences and no extra text:
+{{
+  "action": one of {actions},
+  "topic_id": integer from the approved list below or null,
+  "subject": "physics" | "chemistry" | "mathematics" | "biology" or null,
+  "class_level": 11 | 12 or null,
+  "question": string or null,
+  "reply": short natural spoken confirmation (max 20 words) in language "{lang}"
+}}
+
+Rules:
+- Use ONLY topic_id values listed below. Never invent a topic_id.
+- Use the current learning context below so the student does NOT need to repeat the chapter or topic.
+- Treat recent conversation turns ONLY as temporary conversational context (not as verified academic mastery).
+- If the student asks an academic question, doubt, clarification, or example request (e.g., "what is...", "explain...", "samjhao...", "mujhe ye samajh nahi aaya", "ek example se samjhao", "isko aur simple karo"), use action="ask_teacher", put a clear standalone question in "question", and set topic_id to the current or clearly referenced approved topic_id.
+- If the student wants to open/study a specific topic (e.g., "matrices khol do", "mujhe acceleration padhna hai"), use action="open_topic" and set topic_id.
+- If the student wants to practise a topic, use action="open_practice" (set topic_id if named).
+- If the student wants to take a test/assessment, use action="open_assessment" (set topic_id if named).
+- If the student wants Braille files or tactile diagrams, use action="open_formats" (set topic_id if named).
+- If the student asks to pause/stop/continue/repeat speaking or narration, use "pause_speaking", "stop_speaking", "resume_speaking", or "repeat".
+- If the student wants to hear/read the current question, next/previous question, or MCQ options, use "read_question", "next_question", "previous_question", or "read_options".
+- If the student wants the next/previous lesson section, use "next_section" or "previous_section".
+- If the student wants to know what to study next, their weak areas, or revision recommendations, use action="adaptive_recommendations".
+- NEVER return actions for logout, submit, delete, database queries, code execution, or passwords. For those or anything unclear, return action="unknown" and reply="".
+
+Current page: {current_path}
+Current context:
+{context_summary}
+Approved topics:
+{topics}"""
+
+
+class HistoryTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=600)
+
+
+class AgentContextIn(BaseModel):
+    page: str | None = Field(default=None, max_length=40)
+    subject: str | None = Field(default=None, max_length=40)
+    chapter_title: str | None = Field(default=None, max_length=160)
+    topic_id: int | None = None
+    topic_title: str | None = Field(default=None, max_length=160)
+    section_index: int | None = None
+    section_heading: str | None = Field(default=None, max_length=160)
+    question_index: int | None = None
+    question_count: int | None = None
+    assessment_state: Literal["none", "in_progress", "submitted"] | None = None
+
+
+class AgentIn(BaseModel):
+    text: str = Field(min_length=1, max_length=300)
+    current_path: str = Field(default="/", max_length=200)
+    response_language: Literal["en", "hi", "hinglish", "mr"] = "en"
+    context: AgentContextIn | None = None
+    history: list[HistoryTurn] = Field(default_factory=list, max_length=6)
+
+
+class AgentOut(BaseModel):
+    action: str
+    topic_id: int | None = None
+    topic_title: str | None = None
+    subject: str | None = None
+    class_level: int | None = None
+    question: str | None = None
+    reply: str = ""
+
+
+def _extract_json(raw: str) -> dict | None:
+    cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip(), flags=re.IGNORECASE)
+    match = re.search(r"\{.*\}", cleaned, flags=re.DOTALL)
+    if not match:
+        return None
+    try:
+        parsed = json.loads(match.group(0))
+        return parsed if isinstance(parsed, dict) else None
+    except ValueError:
+        return None
+
+
+def _format_context(ctx: AgentContextIn | None, topic_map: dict[int, Topic]) -> str:
+    if not ctx:
+        return "(none)"
+    parts: list[str] = []
+    if ctx.page:
+        parts.append(f"page={ctx.page.strip()[:40]}")
+    if ctx.subject and ctx.subject.lower() in ALLOWED_SUBJECTS:
+        parts.append(f"subject={ctx.subject.lower()}")
+    if ctx.chapter_title:
+        parts.append(f"chapter={ctx.chapter_title.strip()[:120]}")
+    if ctx.topic_id is not None and ctx.topic_id in topic_map:
+        t = topic_map[ctx.topic_id]
+        parts.append(f"current_topic_id={t.id} ({t.title})")
+    if ctx.section_index is not None and ctx.section_index >= -1:
+        label = "overview" if ctx.section_index == -1 else f"section_{ctx.section_index + 1}"
+        if ctx.section_heading:
+            label += f" ({ctx.section_heading.strip()[:100]})"
+        parts.append(f"lesson_section={label}")
+    if ctx.question_index is not None and ctx.question_index >= 0:
+        q = f"question_{ctx.question_index + 1}"
+        if ctx.question_count is not None and ctx.question_count > 0:
+            q += f"_of_{ctx.question_count}"
+        parts.append(q)
+    if ctx.assessment_state and ctx.assessment_state != "none":
+        parts.append(f"assessment_state={ctx.assessment_state}")
+    return "; ".join(parts) if parts else "(none)"
+
+
+@router.post("/command", response_model=AgentOut)
+def resolve_agent_command(
+    data: AgentIn, db: Session = Depends(get_db), user: User = Depends(require_student)
+) -> AgentOut:
+    provider = get_provider()
+    if provider.name == "none":
+        return AgentOut(action="unknown", reply="")
+
+    if not ratelimit.hit(db, "agent_cmd", str(user.id), RATE_LIMIT, 60):
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "Too many voice commands right now. Please wait a moment and try again.",
+            headers={"Retry-After": "60"},
+        )
+
+    approved_ids = topic_ids_with_approved_content(db)
+    topics = (
+        db.scalars(
+            select(Topic)
+            .where(Topic.id.in_(approved_ids))
+            .options(joinedload(Topic.chapter).joinedload(Chapter.subject))
+            .order_by(Topic.id)
+        ).unique().all()
+        if approved_ids
+        else []
+    )
+    topic_map = {t.id: t for t in topics}
+    topic_lines = "\n".join(
+        f"- id={t.id}: {t.title} ({t.chapter.subject.name} Class {t.chapter.class_level}, {t.chapter.title})"
+        for t in topics
+    ) or "(none)"
+
+    system = AGENT_SYSTEM_PROMPT.format(
+        actions=", ".join(sorted(ALLOWED_ACTIONS)),
+        lang=data.response_language,
+        current_path=data.current_path,
+        context_summary=_format_context(data.context, topic_map),
+        topics=topic_lines,
+    )
+    safe_history = [
+        ChatMessage(t.role, t.content.strip()[:600])
+        for t in data.history[-6:]
+        if t.content.strip()
+    ]
+    try:
+        raw = provider.complete(
+            [ChatMessage("system", system), *safe_history, ChatMessage("user", data.text.strip())],
+            max_tokens=220,
+        )
+    except LLMUnavailable:
+        return AgentOut(action="unknown", reply="")
+
+    parsed = _extract_json(raw)
+    if not parsed:
+        return AgentOut(action="unknown", reply="")
+
+    action = str(parsed.get("action") or "unknown").strip()
+    if action not in ALLOWED_ACTIONS:
+        return AgentOut(action="unknown", reply="")
+
+    topic_id = parsed.get("topic_id")
+    valid_topic = None
+    if isinstance(topic_id, int) and not isinstance(topic_id, bool) and topic_id in topic_map:
+        valid_topic = topic_map[topic_id]
+    elif topic_id is not None:
+        # Never allow an unapproved or hallucinated topic_id.
+        if action in ("open_topic", "open_practice", "open_assessment", "open_formats"):
+            return AgentOut(action="unknown", reply="")
+        topic_id = None
+
+    # If the agent resolved an academic question without an explicit topic_id, retain the approved current topic context.
+    if action == "ask_teacher" and valid_topic is None and data.context and data.context.topic_id in topic_map:
+        valid_topic = topic_map[data.context.topic_id]
+
+    subject = parsed.get("subject")
+    if subject not in ALLOWED_SUBJECTS:
+        subject = None
+
+    class_level = parsed.get("class_level")
+    if class_level not in (11, 12) or isinstance(class_level, bool):
+        class_level = None
+
+    question = parsed.get("question")
+    question_clean = question.strip()[:500] if isinstance(question, str) and question.strip() else None
+
+    reply = parsed.get("reply")
+    reply_clean = reply.strip()[:200] if isinstance(reply, str) else ""
+
+    if action in ("open_topic", "open_practice", "open_assessment", "open_formats") and valid_topic is None:
+        return AgentOut(action="unknown", reply="")
+    if action == "open_subject" and subject is None:
+        return AgentOut(action="unknown", reply="")
+    if action == "ask_teacher" and not question_clean:
+        question_clean = data.text.strip()[:500]
+
+    return AgentOut(
+        action=action,
+        topic_id=valid_topic.id if valid_topic else None,
+        topic_title=valid_topic.title if valid_topic else None,
+        subject=subject,
+        class_level=class_level,
+        question=question_clean,
+        reply=reply_clean,
+    )

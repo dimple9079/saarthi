@@ -2,7 +2,7 @@ import { act, cleanup, render } from '@testing-library/react'
 import { useEffect } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
-import { SPEECH_EVENT, VoiceProvider, cancelSpeech, hasPausedSpeech, pauseSpeech, pickSubjectClass, resumeSpeech, speak, usePageCommands, useVoice } from './VoiceProvider'
+import { SPEECH_EVENT, VoiceProvider, cancelSpeech, formatProgressReply, hasPausedSpeech, pauseSpeech, pickSubjectClass, resumeSpeech, speak, usePageCommands, useVoice } from './VoiceProvider'
 
 vi.mock('../auth', () => ({
   useAuth: () => ({
@@ -472,5 +472,113 @@ describe('pickSubjectClass', () => {
     expect(pickSubjectClass('english', 12, topics)).toBe(12)
     expect(pickSubjectClass('physics', 12, null)).toBe(12)
     expect(pickSubjectClass('physics', null, null)).toBe(11)
+  })
+})
+
+describe('VoiceProvider agent fallback and natural conversation', () => {
+  const originalFetch = globalThis.fetch
+
+  beforeEach(() => {
+    commands = []
+    start = null
+    stop = null
+    runCommand = null
+    globalThis.fetch = vi.fn()
+  })
+
+  afterEach(() => {
+    cleanup()
+    globalThis.fetch = originalFetch
+  })
+
+  it('never calls the agent for deterministic commands', async () => {
+    renderVoice()
+    let replyText = ''
+    await act(async () => { replyText = (await runCommand?.('help')) ?? '' })
+    expect(replyText).toBe('Help response.')
+    expect(globalThis.fetch).not.toHaveBeenCalled()
+  })
+
+  it('gives page-specific dictate_question handler priority over the agent', async () => {
+    function AskHarness() {
+      const voice = useVoice()
+      usePageCommands({
+        dictate_question: (q) => {
+          commands.push(`dictate:${q}`)
+          return 'Question captured.'
+        },
+      })
+      useEffect(() => { runCommand = voice.run }, [voice])
+      return null
+    }
+    render(<MemoryRouter><VoiceProvider><AskHarness /></VoiceProvider></MemoryRouter>)
+    let replyText = ''
+    await act(async () => { replyText = (await runCommand?.('Why does acceleration change velocity?')) ?? '' })
+    expect(replyText).toBe('Question captured.')
+    expect(commands).toEqual(['dictate:Why does acceleration change velocity?'])
+    expect(globalThis.fetch).not.toHaveBeenCalled()
+  })
+
+  it('falls back to the context-aware agent for unresolved natural-language utterances', async () => {
+    const fetchMock = vi.mocked(globalThis.fetch).mockResolvedValue(
+      new Response(JSON.stringify({
+        action: 'open_topic',
+        topic_id: 7,
+        topic_title: 'Acceleration',
+        subject: 'physics',
+        class_level: 11,
+        question: null,
+        reply: 'Acceleration khol rahe hain.',
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } }),
+    )
+    renderVoice()
+    let replyText = ''
+    await act(async () => { replyText = (await runCommand?.('mujhe ye samajh nahi aaya')) ?? '' })
+    expect(fetchMock).toHaveBeenCalledOnce()
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(String(url)).toBe('/api/agent/command')
+    const body = JSON.parse(String(init?.body))
+    expect(body.text).toBe('mujhe ye samajh nahi aaya')
+    expect(body.response_language).toBe('en')
+    expect(body).toHaveProperty('context')
+    expect(body).toHaveProperty('history')
+    expect(replyText).toBe('Acceleration khol rahe hain.')
+  })
+
+  it('degrades gracefully to not_understood when the agent fails', async () => {
+    vi.mocked(globalThis.fetch).mockRejectedValue(new Error('network down'))
+    renderVoice()
+    let replyText = ''
+    await act(async () => { replyText = (await runCommand?.('isko aur simple karo')) ?? '' })
+    expect(replyText).toContain('did not understand')
+  })
+
+  it('pauses and prompts the student for their doubt on pause_and_ask', async () => {
+    renderVoice()
+    let replyText = ''
+    await act(async () => { replyText = (await runCommand?.('Ruko, mera ek doubt hai.')) ?? '' })
+    expect(replyText).toContain('Paused.')
+    expect(replyText).toContain('ask your doubt')
+    expect(globalThis.fetch).not.toHaveBeenCalled()
+  })
+
+  it('formats real progress with scores, weak areas, and resume recommendation', () => {
+    const text = formatProgressReply({
+      topics_completed: 2,
+      topics_started: 4,
+      available_topics: 6,
+      assessments: [
+        { topic_id: 1, topic_title: 'Acceleration', chapter_title: 'Motion', best_score: 4, total: 5, passed: true, attempts: 1, last_submitted_at: '2026-12-29T10:00:00Z' },
+        { topic_id: 2, topic_title: 'Projectile Motion', chapter_title: 'Motion in a Plane', best_score: 1, total: 5, passed: false, attempts: 2, last_submitted_at: '2026-12-30T10:00:00Z' },
+      ],
+      recent: [
+        { topic_id: 3, topic_title: 'Matrices', chapter_id: 1, chapter_title: 'Matrices', subject_name: 'Mathematics', class_level: 12, lesson_status: 'started', last_opened_at: '2026-12-30T11:00:00Z' },
+      ],
+    }, 'en')
+    expect(text).toContain('2 of 6 available topics')
+    expect(text).toContain('Assessments taken: 2, passed: 1')
+    expect(text).toContain('4/5 (Acceleration)')
+    expect(text).toContain('Topics needing review: Projectile Motion.')
+    expect(text).toContain('Recommended next: resume Matrices.')
   })
 })

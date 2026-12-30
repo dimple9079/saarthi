@@ -24,8 +24,10 @@ export type Intent =
   | { type: 'open_topic_number'; index: number }
   | { type: 'practice' }
   | { type: 'assessment' }
+  | { type: 'formats' }
   | { type: 'ask_teacher' }
   | { type: 'progress' }
+  | { type: 'adaptive_recommendations' }
   | { type: 'explain_simple'; language?: 'en' | 'hi' | 'hinglish' }
   | { type: 'edit_answer' }
   | { type: 'send_question' }
@@ -52,6 +54,7 @@ export type Intent =
   | { type: 'logout' }
   | { type: 'mark_complete' }
   | { type: 'pause_speaking' }
+  | { type: 'pause_and_ask' }
   | { type: 'resume_speaking' }
   | { type: 'start_lesson' }
   | { type: 'resume_lesson' }
@@ -149,6 +152,10 @@ export function parseCommand(raw: string): Intent {
   if (correctionMatch) return { type: 'correct_answer', answer: correctionMatch[1].trim() }
   const answerMatch = t.match(/(?:my answer is|answer is|mera answer|mera jawaab|मेरा जवाब है|मेरा उत्तर है|जवाब है|जवाब|माझे उत्तर आहे|माझं उत्तर आहे)\s*(.+)$/u)
   if (answerMatch) return { type: 'dictate_answer', answer: answerMatch[1].trim() }
+  if (
+    has(t, ['pause', 'ruko', 'roko', 'wait', 'रुको', 'रोको'])
+    && (has(t, ['doubt', 'question', 'sawal', 'sawaal', 'prashn', 'सवाल', 'प्रश्न', 'शंका', 'डाउट']) || t.includes('samajh nahi') || t.includes('समझ नहीं'))
+  ) return { type: 'pause_and_ask' }
   const questionMatch = t.match(/(?:my question is|question is|mera sawal|mera prashn|मेरा सवाल|मेरा प्रश्न)\s*(.+)$/u)
   if (questionMatch) return { type: 'dictate_question', question: questionMatch[1].trim() }
 
@@ -198,6 +205,12 @@ export function parseCommand(raw: string): Intent {
     return { type: 'repeat' }
   if (has(t, ['submit', 'jama', 'जमा', 'सबमिट']) || t.includes('finish test') || t.includes('finish assessment')) return { type: 'submit' }
   if (
+    t.includes('what should i study') || t.includes('study next') || t.includes('recommend')
+    || t.includes('weak topic') || t.includes('weak area') || t.includes('revision plan')
+    || t.includes('kya padhun') || t.includes('kya padhu') || t.includes('aage kya') || t.includes('kamzor')
+    || t.includes('कमजोर') || t.includes('आगे क्या') || t.includes('मला काय अभ्यासावे')
+  ) return { type: 'adaptive_recommendations' }
+  if (
     has(t, ['progress', 'प्रगति', 'प्रगती'])
     && has(t, ['my', 'meri', 'mera', 'tell', 'show', 'batao', 'bataye', 'सांगा', 'सांग', 'बताओ', 'बताइए', 'मेरी', 'मेरा', 'माझी'])
   ) return { type: 'progress' }
@@ -246,6 +259,7 @@ export function parseCommand(raw: string): Intent {
 
   if (has(t, ['practice', 'practise', 'abhyas', 'abhyaas', 'सराव', 'अभ्यास', 'प्रैक्टिस'])) return { type: 'practice' }
   if (has(t, ['assessment', 'test', 'quiz', 'exam', 'pariksha', 'parikshan', 'चाचणी', 'टेस्ट', 'परीक्षा', 'मूल्यांकन'])) return { type: 'assessment' }
+  if (has(t, ['braille', 'tactile', 'ब्रेल', 'स्पर्श']) || t.includes('accessible format')) return { type: 'formats' }
   if (has(t, ['ai teacher', 'teacher', 'ask', 'poochna', 'puchna', 'poocho', 'pucho', 'शिक्षक', 'टीचर', 'पूछो', 'पूछना'])) return { type: 'ask_teacher' }
   if (has(t, ['dashboard', 'home', 'ghar', 'डैशबोर्ड', 'होम'])) return { type: 'dashboard' }
   const languageMatch = t.match(/(?:set|change) (lesson|content|(?:ai )?explanation|(?:voice )?command|(?:voice )?response) language (?:to )?(english|en|hinglish|hindi|hi|marathi|mr)/u)

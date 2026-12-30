@@ -4,7 +4,8 @@ import { useAnnounce } from '../a11y'
 import { api, ApiError } from '../api'
 import { useAuth } from '../auth'
 import type { ClassSummary, ProgressSummary, SubjectChapters, User } from '../types'
-import { matchTopics, parseCommand, type Intent } from './intents'
+import { matchTopics, normalise, parseCommand, type Intent } from './intents'
+import { clearConversationHistory, getConversationHistory, recordConversationTurn, sanitizePageContext, type VoicePageContext } from './context'
 import { say, SPEECH_LANG, type VoiceLang } from './messages'
 import { VoiceSession, type Recognition, type StopReason, type VoiceState } from './session'
 import { INTERRUPT_INTENTS, getHeadphoneMode, setHeadphoneMode } from './headphoneMode'
@@ -42,6 +43,7 @@ function topicsForContext(path: string, currentTopicId: string | undefined, all:
 interface VoiceCtx {
   run: (text: string, viaSpeech?: boolean) => Promise<string>
   register: (h: Handlers) => () => void
+  setContext: (ctx: VoicePageContext) => () => void
   listening: boolean
   voiceState: VoiceState
   /** Last microphone/recognition problem, shown as visible text so it never depends on speech output alone. */
@@ -57,6 +59,7 @@ interface VoiceCtx {
 const Ctx = createContext<VoiceCtx>({
   run: async () => '',
   register: () => () => {},
+  setContext: () => () => {},
   listening: false,
   voiceState: 'idle',
   voiceError: null,
@@ -79,6 +82,18 @@ export function usePageCommands(handlers: Handlers) {
     return register(proxy)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [register, Object.keys(handlers).sort().join(',')])
+}
+
+/**
+ * Pages call this to share temporary, non-authoritative UI context (subject, chapter, topic, lesson section,
+ * question cursor, assessment UI state) with the context-aware voice agent. Never treated as academic evidence.
+ */
+export function useVoiceContext(ctx: VoicePageContext) {
+  const { setContext } = useVoice()
+  const key = JSON.stringify(sanitizePageContext(ctx))
+  useEffect(() => {
+    return setContext(JSON.parse(key) as VoicePageContext)
+  }, [setContext, key])
 }
 
 // Single authoritative speech-operation identity: prevents a cancelled utterance's stale
@@ -300,6 +315,66 @@ export function speechRecognitionAvailable() {
   return Boolean(w.SpeechRecognition || w.webkitSpeechRecognition)
 }
 
+export function formatProgressReply(progress: ProgressSummary, lang: VoiceLang): string {
+  const parts = [pageReply('progress_summary', lang, progress.topics_completed, progress.available_topics, progress.topics_started)]
+  const assessments = progress.assessments ?? []
+  if (assessments.length > 0) {
+    const passedCount = assessments.filter((a) => a.passed).length
+    const top = assessments.reduce((best, cur) => {
+      const bestRatio = best.total > 0 ? best.best_score / best.total : 0
+      const curRatio = cur.total > 0 ? cur.best_score / cur.total : 0
+      return curRatio > bestRatio ? cur : best
+    })
+    parts.push(pageReply('progress_assessment_summary', lang, assessments.length, passedCount, `${top.best_score}/${top.total} (${top.topic_title})`))
+    const weak = assessments.filter((a) => !a.passed).slice(0, 3).map((a) => a.topic_title)
+    if (weak.length > 0) {
+      parts.push(pageReply('progress_weak_areas', lang, weak.join(', ')))
+    }
+  }
+  const resumeTarget = progress.recent.find((r) => r.lesson_status !== 'completed') ?? progress.recent[0]
+  if (resumeTarget) {
+    parts.push(pageReply('progress_resume_rec', lang, resumeTarget.topic_title))
+  }
+  return parts.join(' ')
+}
+
+export interface AdaptiveSummary {
+  has_evidence: boolean
+  weak_topics: { topic_id: number; topic_title: string; status: string; recommended_difficulty: string; explanation: string }[]
+  recommendations: { action_type: string; topic_id: number; topic_title: string; recommended_difficulty: string; reason: string; next_step: string }[]
+}
+
+export function formatAdaptiveReply(summary: AdaptiveSummary, lang: VoiceLang): string {
+  const parts: string[] = []
+  if (summary.weak_topics.length > 0) {
+    const names = summary.weak_topics.slice(0, 3).map((t) => t.topic_title).join(', ')
+    parts.push(
+      lang === 'hi' ? `दोहराने योग्य कमजोर विषय: ${names}।`
+        : lang === 'hinglish' ? `Revision ke liye weak topics: ${names}.`
+          : lang === 'mr' ? `पुन्हा अभ्यासासाठी कमकुवत विषय: ${names}.`
+            : `Topics needing review: ${names}.`,
+    )
+  } else if (!summary.has_evidence) {
+    parts.push(
+      lang === 'hi' ? 'अभी कोई अभ्यास या टेस्ट डेटा नहीं है।'
+        : lang === 'hinglish' ? 'Abhi koi practice ya assessment evidence nahi hai.'
+          : lang === 'mr' ? 'अजून कोणताही सराव किंवा चाचणी पुरावा नाही.'
+            : 'No practice or assessment evidence has been recorded yet.',
+    )
+  }
+  const top = summary.recommendations[0]
+  if (top) {
+    parts.push(`${top.reason} ${top.next_step}`)
+  } else {
+    parts.push(
+      lang === 'hi' ? 'डैशबोर्ड से कोई विषय चुनकर शुरुआत करें।'
+        : lang === 'hinglish' ? 'Dashboard se koi topic chun kar shuru kijiye.'
+          : 'Open a topic from the dashboard to begin.',
+    )
+  }
+  return parts.join(' ')
+}
+
 export function VoiceProvider({ children }: { children: ReactNode }) {
   const navigate = useNavigate()
   const location = useLocation()
@@ -321,6 +396,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const responseLangRef = useRef<VoiceLang>(voiceResponseLanguage)
   responseLangRef.current = voiceResponseLanguage
   const handlers = useRef<Handlers>({})
+  const pageContextRef = useRef<VoicePageContext>({})
   const topics = useRef<AvailableTopic[] | null>(null)
   const pathRef = useRef(location.pathname)
   pathRef.current = location.pathname
@@ -340,6 +416,14 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const register = useCallback((h: Handlers) => {
     handlers.current = h
     return () => { if (handlers.current === h) handlers.current = {} }
+  }, [])
+
+  const setContext = useCallback((ctx: VoicePageContext) => {
+    const clean = sanitizePageContext(ctx)
+    pageContextRef.current = clean
+    return () => {
+      if (pageContextRef.current === clean) pageContextRef.current = {}
+    }
   }, [])
 
   const tell = useCallback((text: string, forceSpeak = false, onDone?: () => void) => {
@@ -583,6 +667,15 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
         reply = handlers.current.resume_lesson ? say('paused', lang) : say('nothing_to_repeat', lang)
         break
       }
+      case 'pause_and_ask': {
+        if (pauseSpeech() || (synth?.speaking && (synth.pause(), true))) {
+          sessionRef.current?.release()
+        } else {
+          emitSpeech('paused')
+        }
+        reply = say('doubt_prompt', lang)
+        break
+      }
       case 'resume_speaking': {
         const s = sessionRef.current
         if (hasPausedSpeech()) {
@@ -634,20 +727,16 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       case 'progress': {
         try {
           const progress = await api.get<ProgressSummary>('/api/progress')
-          reply = lang === 'hi'
-            ? `आपने ${progress.available_topics} में से ${progress.topics_completed} विषय पूरे किए हैं। ${progress.topics_started} विषय शुरू किए हैं।`
-            : lang === 'mr'
-              ? `तुम्ही ${progress.available_topics} पैकी ${progress.topics_completed} धडे पूर्ण केले आहेत आणि ${progress.topics_started} धडे सुरू केले आहेत.`
-              : lang === 'hinglish'
-              ? `Aapne ${progress.available_topics} mein se ${progress.topics_completed} topics complete kiye hain. ${progress.topics_started} topics shuru kiye hain.`
-              : `You have completed ${progress.topics_completed} of ${progress.available_topics} available topics and started ${progress.topics_started}.`
-          if (progress.recent[0]) {
-            const recent = progress.recent[0]
-            reply += lang === 'hi' ? ` हाल का विषय: ${recent.topic_title}।`
-              : lang === 'mr' ? ` अलीकडचा धडा: ${recent.topic_title}.`
-              : lang === 'hinglish' ? ` Aakhri topic: ${recent.topic_title}.`
-                : ` Your most recent topic is ${recent.topic_title}.`
-          }
+          reply = formatProgressReply(progress, lang)
+        } catch (e) {
+          reply = e instanceof ApiError ? e.message : pageReply('progress_failed', lang)
+        }
+        break
+      }
+      case 'adaptive_recommendations': {
+        try {
+          const summary = await api.get<AdaptiveSummary>('/api/progress/adaptive')
+          reply = formatAdaptiveReply(summary, lang)
         } catch (e) {
           reply = e instanceof ApiError ? e.message : pageReply('progress_failed', lang)
         }
@@ -734,7 +823,11 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       }
       case 'list_chapters': case 'open_chapter_number': {
         const subjectMatch = pathRef.current.match(/^\/class\/(11|12)\/(physics|chemistry|biology|mathematics)$/)
-        if (!subjectMatch) {
+        const ctxClass = pageContextRef.current.class_level
+        const ctxSubject = pageContextRef.current.subject
+        const activeClass = subjectMatch?.[1] ?? (ctxClass === 11 || ctxClass === 12 ? String(ctxClass) : null)
+        const activeSubject = subjectMatch?.[2] ?? (ctxSubject && /^(physics|chemistry|biology|mathematics)$/.test(ctxSubject) ? ctxSubject : null)
+        if (!activeClass || !activeSubject) {
           reply = lang === 'hi' ? 'पहले कक्षा और विषय खोलिए, फिर अध्यायों की सूची माँगिए।'
             : lang === 'mr' ? 'आधी वर्ग आणि विषय उघडा, मग प्रकरणांची यादी विचारा.'
               : lang === 'hinglish' ? 'Pehle class aur subject kholiye, phir chapters ki list maangiye.'
@@ -742,7 +835,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
           break
         }
         try {
-          const curriculum = await api.get<SubjectChapters>(`/api/curriculum/${subjectMatch[1]}/${subjectMatch[2]}`)
+          const curriculum = await api.get<SubjectChapters>(`/api/curriculum/${activeClass}/${activeSubject}`)
           const chapters = curriculum.chapters.filter((chapter) => chapter.availability === 'available')
           if (intent.type === 'open_chapter_number') {
             const selected = curriculum.chapters.find((chapter) => chapter.number === intent.index)
@@ -848,25 +941,31 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
         if (found.length === 1) go(`/topics/${found[0].id}`, found[0].title)
         else if (found.length > 1) reply = say('ambiguous_topic', lang, found.map((f) => f.title).join(', '))
         else {
-          // Fall back to a unique matching link on the current page (e.g. chapter or resource links).
-          const links = [...document.querySelectorAll<HTMLAnchorElement>('main a[href]')].filter((l) =>
-            l.textContent?.toLowerCase().includes(intent.query.toLowerCase()),
-          )
+          // Fall back to matching visible links inside <main> (e.g. "Chapter 2: Motion in a Straight Line")
+          // using normalised word matching so filler words stripped by parseCommand (like "a") do not break matches.
+          const queryWords = normalise(intent.query).split(' ').filter((w) => w.length > 0)
+          const links = [...document.querySelectorAll<HTMLAnchorElement>('main a[href]')].filter((l) => {
+            if (l.closest('[aria-hidden="true"]') || l.closest('nav[aria-label="Breadcrumb"]')) return false
+            const words = new Set(normalise(l.textContent ?? '').split(' '))
+            return queryWords.length > 0 && queryWords.every((w) => words.has(w))
+          })
           if (links.length === 1) {
             links[0].click()
             reply = say('opening', lang, links[0].textContent!.trim())
+          } else if (links.length > 1) {
+            reply = say('ambiguous_topic', lang, links.map((l) => l.textContent!.trim()).slice(0, 4).join(', '))
           } else {
             reply = say('topic_not_found', lang, intent.query)
           }
         }
         break
       }
-      case 'practice': case 'assessment': case 'ask_teacher': {
-        const seg = intent.type === 'practice' ? 'practice' : intent.type === 'assessment' ? 'assessment' : 'ask'
-        const label = intent.type === 'practice' ? 'practice' : intent.type === 'assessment' ? 'assessment' : 'AI Teacher'
+      case 'practice': case 'assessment': case 'ask_teacher': case 'formats': {
+        const seg = intent.type === 'practice' ? 'practice' : intent.type === 'assessment' ? 'assessment' : intent.type === 'formats' ? 'formats' : 'ask'
+        const label = intent.type === 'practice' ? 'practice' : intent.type === 'assessment' ? 'assessment' : intent.type === 'formats' ? 'Braille and tactile formats' : 'AI Teacher'
         if (topicId) go(`/topics/${topicId}/${seg}`, label)
         else if (seg === 'ask') go('/ask', label)
-        else reply = say('not_here', lang, label) + (lang === 'en' ? ' Open a topic first.' : lang === 'hi' ? ' पहले कोई टॉपिक खोलिए।' : ' Pehle koi topic kholiye.')
+        else reply = say('not_here', lang, label) + (lang === 'en' ? ' Open a topic first.' : lang === 'hi' ? ' पहले कोई टॉपिक खोलिए।' : lang === 'mr' ? ' प्रथम एक धडा उघडा.' : ' Pehle koi topic kholiye.')
         break
       }
       case 'submit': {
@@ -916,11 +1015,144 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
         break
       }
       default: {
+        // Priority 2: page-specific handler (e.g. AskTeacherPage dictates free-form questions directly).
         const captureQuestion = handlers.current.dictate_question
-        reply = intent.type === 'unknown' && captureQuestion
-          ? captureQuestion(text) || say('question_captured', lang)
-          : say('not_understood', lang)
+        if (intent.type === 'unknown' && captureQuestion) {
+          reply = captureQuestion(text) || say('question_captured', lang)
+          break
+        }
+        // Priority 3: context-aware backend Agent for unresolved natural-language requests.
+        if (intent.type === 'unknown' && user) {
+          const controller = new AbortController()
+          const timer = window.setTimeout(() => controller.abort(), 10_000)
+          try {
+            const agent = await api.post<{
+              action: string
+              topic_id: number | null
+              topic_title: string | null
+              subject: string | null
+              class_level: number | null
+              question: string | null
+              reply: string
+            }>('/api/agent/command', {
+              text: text.trim().slice(0, 300),
+              current_path: pathRef.current,
+              response_language: lang,
+              context: sanitizePageContext({
+                ...pageContextRef.current,
+                ...(topicId ? { topic_id: Number(topicId) } : {}),
+              }),
+              history: getConversationHistory(),
+            }, { signal: controller.signal })
+            if (agent.action === 'open_topic' && agent.topic_id) {
+              navigate(`/topics/${agent.topic_id}`)
+              reply = agent.reply || say('opening', lang, agent.topic_title ?? 'lesson')
+              break
+            }
+            if (agent.action === 'open_practice' && agent.topic_id) {
+              navigate(`/topics/${agent.topic_id}/practice`)
+              reply = agent.reply || say('opening', lang, 'practice')
+              break
+            }
+            if (agent.action === 'open_assessment' && agent.topic_id) {
+              navigate(`/topics/${agent.topic_id}/assessment`)
+              reply = agent.reply || say('opening', lang, 'assessment')
+              break
+            }
+            if (agent.action === 'open_formats' && agent.topic_id) {
+              navigate(`/topics/${agent.topic_id}/formats`)
+              reply = agent.reply || say('opening', lang, 'Braille and tactile formats')
+              break
+            }
+            if (agent.action === 'open_subject' && agent.subject) {
+              const cls = agent.class_level ?? (user.class_level === 12 ? 12 : 11)
+              navigate(`/class/${cls}/${agent.subject}`)
+              reply = agent.reply || say('opening', lang, `Class ${cls === 11 ? 'XI' : 'XII'} ${agent.subject}`)
+              break
+            }
+            if (agent.action === 'ask_teacher') {
+              const q = (agent.question || text).trim().slice(0, 500)
+              const targetTopicId = agent.topic_id ?? (topicId ? Number(topicId) : null)
+              const target = targetTopicId ? `/topics/${targetTopicId}/ask` : '/ask'
+              const qs = new URLSearchParams({ voice_q: q, request: String(Date.now()) })
+              navigate(`${target}?${qs.toString()}`)
+              reply = agent.reply || 'Asking the AI Teacher.'
+              break
+            }
+            if (agent.action === 'dashboard') { navigate('/'); reply = agent.reply || say('opening', lang, 'dashboard'); break }
+            if (agent.action === 'settings') { navigate('/settings'); reply = agent.reply || say('opening', lang, 'settings'); break }
+            if (agent.action === 'go_back') { navigate(-1); reply = agent.reply || pageReply('going_back', lang); break }
+            if (agent.action === 'help') { reply = handlers.current.help?.() || agent.reply || say('help', lang); break }
+            if (agent.action === 'stop_speaking') {
+              cancelSpeech()
+              sessionRef.current?.release()
+              const msg = agent.reply || say('stopped', lang)
+              announce(msg)
+              return msg
+            }
+            if (agent.action === 'pause_speaking') {
+              if (pauseSpeech() || (synth?.speaking && (synth.pause(), true))) {
+                sessionRef.current?.release()
+              } else {
+                emitSpeech('paused')
+              }
+              reply = agent.reply || say('paused', lang)
+              break
+            }
+            if (agent.action === 'resume_speaking') {
+              if (hasPausedSpeech()) {
+                if (sessionRef.current?.active) sessionRef.current.hold('speaking')
+                resumeSpeech(() => { if (sessionRef.current?.active) sessionRef.current.release() })
+                return ''
+              }
+              const h = handlers.current.resume_lesson
+              reply = h ? (h() || agent.reply || '') : (agent.reply || say('nothing_to_repeat', lang))
+              break
+            }
+            if (
+              agent.action === 'start_lesson'
+              || agent.action === 'resume_lesson'
+              || agent.action === 'next_section'
+              || agent.action === 'previous_section'
+              || agent.action === 'mark_complete'
+              || agent.action === 'next_question'
+              || agent.action === 'previous_question'
+              || agent.action === 'read_options'
+            ) {
+              const h = handlers.current[agent.action]
+              reply = h ? (h() || agent.reply || '') : (agent.reply || say('not_here', lang, ACTION_LABEL[agent.action]))
+              break
+            }
+            if (agent.action === 'read_question' || agent.action === 'repeat') {
+              const h = handlers.current.repeat
+              reply = h ? (h() || agent.reply || '') : (lastReply.current || agent.reply || say('nothing_to_repeat', lang))
+              break
+            }
+            if (agent.action === 'progress') {
+              const p = await api.get<ProgressSummary>('/api/progress')
+              const summary = formatProgressReply(p, lang)
+              reply = agent.reply ? `${agent.reply} ${summary}` : summary
+              break
+            }
+            if (agent.action === 'adaptive_recommendations') {
+              const a = await api.get<AdaptiveSummary>('/api/progress/adaptive')
+              const summary = formatAdaptiveReply(a, lang)
+              reply = agent.reply ? `${agent.reply} ${summary}` : summary
+              break
+            }
+          } catch {
+            /* Fall back to standard not_understood message if the agent is offline, times out, or is unavailable. */
+          } finally {
+            window.clearTimeout(timer)
+          }
+        }
+        reply = say('not_understood', lang)
       }
+    }
+    const isAuthPage = pathRef.current === '/login' || pathRef.current === '/register'
+    if (!isAuthPage && reply) {
+      recordConversationTurn('user', text)
+      recordConversationTurn('assistant', reply)
     }
     const s = sessionRef.current
     if (reply) {
@@ -946,6 +1178,9 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   useEffect(() => stopListening, [stopListening])
   useEffect(() => {
     if (previousUser.current && !user) {
+      // Clear temporary conversation context on sign-out so context never leaks between students.
+      clearConversationHistory()
+      pageContextRef.current = {}
       // Close the microphone on sign-out but let the "You are signed out" reply finish speaking.
       const s = sessionRef.current
       sessionRef.current = null
@@ -956,5 +1191,5 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     previousUser.current = user
   }, [stopListening, user])
 
-  return <Ctx.Provider value={{ run, register, listening, voiceState, voiceError, startListening, stopListening, toggleSession, tell, sessionActive }}>{children}</Ctx.Provider>
+  return <Ctx.Provider value={{ run, register, setContext, listening, voiceState, voiceError, startListening, stopListening, toggleSession, tell, sessionActive }}>{children}</Ctx.Provider>
 }

@@ -8,7 +8,7 @@ import type { Block, TopicDetail, User } from '../lib/types'
 import { Breadcrumbs, ErrorMessage, Loading } from '../components/Status'
 import { LessonBlock, blockHeading } from '../components/LessonBlocks'
 import { ArrowLeft, ArrowRight, Check } from '../components/Icons'
-import { cancelSpeech, pauseSpeech, resumeSpeech, speak, SPEECH_EVENT, usePageCommands, useVoice } from '../lib/voice/VoiceProvider'
+import { cancelSpeech, pauseSpeech, resumeSpeech, speak, SPEECH_EVENT, usePageCommands, useVoice, useVoiceContext } from '../lib/voice/VoiceProvider'
 import { say, type VoiceLang } from '../lib/voice/messages'
 import { reply } from '../lib/voice/replies'
 import { clearLessonPositionBackup, readLessonPositionBackup, saveLessonPositionBackup } from '../lib/lessonPositionBackup'
@@ -87,6 +87,16 @@ export default function TopicPage() {
   // while SAARTHI is speaking the microphone is held so it never hears its own voice.
   const [player, setPlayer] = useState<'idle' | 'playing' | 'paused'>('idle')
   const [sectionIndex, setSectionIndex] = useState(-1)
+  useVoiceContext({
+    page: 'lesson',
+    class_level: data?.class_level,
+    subject: data?.subject_slug,
+    chapter_title: data?.chapter_title,
+    topic_id: data?.id,
+    topic_title: data?.title,
+    section_index: sectionIndex,
+    section_heading: data && sectionIndex >= 0 ? blockHeading(data.lesson.body.sections[sectionIndex]) : undefined,
+  })
   const playerRef = useRef<'idle' | 'playing' | 'paused'>('idle')
   const gapTimer = useRef<number | undefined>(undefined)
   // True once the current section has been spoken to the end (so "resume" moves on instead of repeating it).

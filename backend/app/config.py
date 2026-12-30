@@ -1,5 +1,6 @@
 from functools import lru_cache
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -7,6 +8,18 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_prefix="SAARTHI_", extra="ignore")
 
     database_url: str = "postgresql+psycopg://saarthi:saarthi_dev@localhost:5432/saarthi"
+
+    @field_validator("database_url", mode="before")
+    @classmethod
+    def _normalize_postgres_driver(cls, v: object) -> object:
+        # Cloud providers (Neon, Render, Railway) commonly emit postgres:// or postgresql://,
+        # which makes SQLAlchemy look for psycopg2 instead of the installed psycopg v3 driver.
+        if isinstance(v, str):
+            if v.startswith("postgres://"):
+                return "postgresql+psycopg://" + v[len("postgres://"):]
+            if v.startswith("postgresql://"):
+                return "postgresql+psycopg://" + v[len("postgresql://"):]
+        return v
     # Must be overridden in any deployed environment.
     secret_key: str = "dev-only-insecure-secret-change-me"
     demo_password: str = "saarthi-demo-2026"

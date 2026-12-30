@@ -5,6 +5,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.adaptive import compute_adaptive_summary, order_practice_questions
 from app.content_access import approved_questions, topic_has_approved_content
 from app.db import get_db
 from app.deps import require_student
@@ -53,7 +54,12 @@ def _q_out(q: Question) -> dict:
 
 
 @router.get("/topics/{topic_id}/practice", response_model=PracticeSet)
-def practice_set(topic_id: int, db: Session = Depends(get_db), user: User = Depends(require_student)):
+def practice_set(
+    topic_id: int,
+    adaptive: bool = True,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_student),
+):
     topic = _topic_or_404(db, topic_id)
     qs = approved_questions(db, topic_id, QuestionKind.practice)
     last: dict[int, bool] = {}
@@ -63,10 +69,30 @@ def practice_set(topic_id: int, db: Session = Depends(get_db), user: User = Depe
         .order_by(PracticeAnswer.answered_at)
     ):
         last[a.question_id] = a.is_correct
+
+    if not adaptive:
+        return PracticeSet(
+            topic_id=topic.id,
+            topic_title=topic.title,
+            questions=[PracticeQuestionOut(**_q_out(q), last_result=last.get(q.id)) for q in qs],
+            adaptive_mode=False,
+        )
+
+    summary = compute_adaptive_summary(db, user)
+    diag = next((d for d in summary.diagnoses if d.topic_id == topic_id), None)
+    target_diff = diag.recommended_difficulty if diag else "foundational"
+    diag_status = diag.status if diag else "not_assessed"
+    ordered, reason = order_practice_questions(qs, last, target_diff, diag_status)
     return PracticeSet(
         topic_id=topic.id,
         topic_title=topic.title,
-        questions=[PracticeQuestionOut(**_q_out(q), last_result=last.get(q.id)) for q in qs],
+        questions=[
+            PracticeQuestionOut(**_q_out(q), last_result=last.get(q.id), difficulty=diff)
+            for q, diff in ordered
+        ],
+        recommended_difficulty=target_diff,
+        selection_reason=reason,
+        adaptive_mode=True,
     )
 
 

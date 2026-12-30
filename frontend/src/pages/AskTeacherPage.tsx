@@ -6,7 +6,8 @@ import { useAuth } from '../lib/auth'
 import { useApi } from '../lib/useApi'
 import type { AskResult, PracticeSet, User } from '../lib/types'
 import { Breadcrumbs } from '../components/Status'
-import { speak, usePageCommands, useVoice } from '../lib/voice/VoiceProvider'
+import { speak, usePageCommands, useVoice, useVoiceContext } from '../lib/voice/VoiceProvider'
+import { clearConversationHistory, getConversationHistory, recordConversationTurn } from '../lib/voice/context'
 import { say, type VoiceLang } from '../lib/voice/messages'
 import { spokenTeacherResult } from '../lib/teacherSpeech'
 import { reply } from '../lib/voice/replies'
@@ -15,6 +16,14 @@ const LANGS = [
   { v: 'en', label: 'English' },
   { v: 'hi', label: 'Hindi' },
   { v: 'hinglish', label: 'Hinglish (Hindi in English letters)' },
+] as const
+
+const MODES = [
+  { v: 'auto', label: 'Auto (matches your question)' },
+  { v: 'simple', label: 'Simple (plain everyday words)' },
+  { v: 'detailed', label: 'Detailed (step by step with units)' },
+  { v: 'example', label: 'Example-based (grounded in lesson)' },
+  { v: 'exam', label: 'Exam-oriented (CBSE steps & pitfalls)' },
 ] as const
 
 export default function AskTeacherPage() {
@@ -27,31 +36,49 @@ export default function AskTeacherPage() {
   const topic = useApi<PracticeSet>(topicId ? `/api/topics/${topicId}/practice` : null)
   const status = useApi<{ configured: boolean }>('/api/ai-teacher/status')
   const voiceExplainRequest = searchParams.get('voice_explain') === '1' ? searchParams.get('request') : null
+  const voiceQuery = searchParams.get('voice_q')?.trim().slice(0, 500) || null
+  const voiceQueryRequest = voiceQuery ? searchParams.get('request') : null
   const requestedVoiceExplainLanguage = searchParams.get('language')
   const voiceExplainLanguage = requestedVoiceExplainLanguage === 'hi' || requestedVoiceExplainLanguage === 'hinglish'
     ? requestedVoiceExplainLanguage : 'en'
-  const [question, setQuestion] = useState(voiceExplainRequest ? 'Explain this topic simply.' : '')
+  const [question, setQuestion] = useState(voiceExplainRequest ? 'Explain this topic simply.' : voiceQuery ?? '')
   const [lang, setLang] = useState<string>(voiceExplainRequest ? voiceExplainLanguage : user?.explanation_language ?? 'en')
+  const [mode, setMode] = useState<'auto' | 'simple' | 'detailed' | 'example' | 'exam'>('auto')
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<AskResult | null>(null)
   const [asked, setAsked] = useState('')
   const [err, setErr] = useState<string | null>(null)
+  const [history, setHistory] = useState<{ role: 'user' | 'assistant'; content: string }[]>(() =>
+    voiceQuery ? getConversationHistory() : [],
+  )
   const resultRef = useRef<HTMLHeadingElement>(null)
   const formRef = useRef<HTMLFormElement>(null)
   const answerByVoice = useRef(false)
   const autoAskedVoiceRequest = useRef<string | null>(null)
 
+  useEffect(() => { setHistory([]) }, [topicId])
+
   useEffect(() => { if (result) resultRef.current?.focus() }, [result])
   useEffect(() => {
-    if (!voiceExplainRequest || autoAskedVoiceRequest.current === voiceExplainRequest) return
-    autoAskedVoiceRequest.current = voiceExplainRequest
+    const reqId = voiceExplainRequest ?? voiceQueryRequest
+    if (!reqId || autoAskedVoiceRequest.current === reqId) return
+    autoAskedVoiceRequest.current = reqId
     answerByVoice.current = true
-    setLang(voiceExplainLanguage)
-    setQuestion('Explain this topic simply.')
+    if (voiceExplainRequest) {
+      setLang(voiceExplainLanguage)
+      setQuestion('Explain this topic simply.')
+    } else if (voiceQuery) {
+      setQuestion(voiceQuery)
+    }
     window.setTimeout(() => {
-      if (autoAskedVoiceRequest.current === voiceExplainRequest) formRef.current?.requestSubmit()
+      if (autoAskedVoiceRequest.current === reqId) formRef.current?.requestSubmit()
     }, 0)
-  }, [voiceExplainLanguage, voiceExplainRequest])
+  }, [voiceExplainLanguage, voiceExplainRequest, voiceQuery, voiceQueryRequest])
+  useVoiceContext({
+    page: 'ask_teacher',
+    topic_id: topicId ? Number(topicId) : undefined,
+    topic_title: topic.data?.topic_title,
+  })
   const voiceLanguage = (user?.voice_response_language ?? 'en') as VoiceLang
   usePageCommands({
     repeat: () => (!result ? reply('no_teacher_answer', voiceLanguage) : spokenTeacherResult(result)),
@@ -116,11 +143,26 @@ export default function AskTeacherPage() {
     announce(reply('teacher_thinking', voiceLanguage))
     try {
       const r = await api.post<AskResult>('/api/ai-teacher/ask', {
-        question: q, explanation_language: lang, topic_id: topicId ? Number(topicId) : null,
+        question: q, explanation_language: lang, explanation_mode: mode, topic_id: topicId ? Number(topicId) : null,
         quick_explain: Boolean(voiceExplainRequest) && q === 'Explain this topic simply.',
+        history: history.slice(-6),
       })
       setAsked(q)
       setResult(r)
+      if (r.outcome === 'answered' && r.answer) {
+        const userTurn = { role: 'user' as const, content: q.slice(0, 500) }
+        const assistantTurn = { role: 'assistant' as const, content: r.answer.slice(0, 600) }
+        if (r.topic_shift_detected) {
+          clearConversationHistory()
+          recordConversationTurn('user', userTurn.content)
+          recordConversationTurn('assistant', assistantTurn.content)
+          setHistory([userTurn, assistantTurn])
+        } else {
+          recordConversationTurn('user', userTurn.content)
+          recordConversationTurn('assistant', assistantTurn.content)
+          setHistory((prev) => [...prev, userTurn, assistantTurn].slice(-6))
+        }
+      }
     } catch (e) {
       const m = e instanceof ApiError ? e.message : 'Could not reach the AI Teacher.'
       setErr(m)
@@ -162,10 +204,30 @@ export default function AskTeacherPage() {
         <select id="ai-lang" value={lang} onChange={(e) => changeLang(e.target.value)} className="field">
           {LANGS.map((l) => <option key={l.v} value={l.v}>{l.label}</option>)}
         </select>
+        <label htmlFor="ai-mode" className="label mt-4">Explanation style</label>
+        <select id="ai-mode" value={mode} onChange={(e) => setMode(e.target.value as typeof mode)} className="field">
+          {MODES.map((m) => <option key={m.v} value={m.v}>{m.label}</option>)}
+        </select>
         <div className="mt-5 flex flex-wrap items-center gap-3">
           <button type="submit" aria-disabled={busy} data-busy={busy} className="btn btn-primary">
             {busy ? 'Thinking…' : 'Ask'}
           </button>
+          {history.length > 0 && (
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              onClick={() => {
+                setHistory([])
+                clearConversationHistory()
+                setResult(null)
+                setAsked('')
+                setErr(null)
+                announce('Started a new AI Teacher conversation.')
+              }}
+            >
+              New conversation
+            </button>
+          )}
           <span aria-hidden="true" className="text-sm text-muted">{question.length} / 500</span>
         </div>
         {busy && (

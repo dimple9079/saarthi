@@ -1,14 +1,35 @@
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { PageHeading } from '../lib/a11y'
 import { useApi } from '../lib/useApi'
 import { AVAILABILITY_LABEL, CLASS_LABEL } from '../lib/api'
 import type { ChapterDetail } from '../lib/types'
 import { Breadcrumbs, ErrorMessage, Loading } from '../components/Status'
 import { ArrowUpRight } from '../components/Icons'
+import { usePageCommands, useVoiceContext } from '../lib/voice/VoiceProvider'
 
 export default function ChapterPage() {
   const { chapterId } = useParams()
+  const navigate = useNavigate()
   const { data, error, loading } = useApi<ChapterDetail>(`/api/chapters/${chapterId}`)
+
+  const openFirstLesson = (preferIncomplete: boolean) => {
+    const available = data?.topics.filter((t) => t.availability === 'available') ?? []
+    if (!available.length) return 'No lessons are available yet in this chapter.'
+    const target = (preferIncomplete ? available.find((t) => t.lesson_status !== 'completed') : undefined) ?? available[0]
+    navigate(`/topics/${target.id}`)
+    return `Opening ${target.title}.`
+  }
+
+  usePageCommands({
+    start_lesson: () => openFirstLesson(false),
+    resume_lesson: () => openFirstLesson(true),
+  })
+  useVoiceContext({
+    page: 'chapter',
+    class_level: data?.class_level,
+    subject: data?.subject_slug,
+    chapter_title: data?.title,
+  })
   if (loading) return <Loading what="chapter" />
   if (error || !data) return <ErrorMessage error={error!} />
   const subjectLabel = `${CLASS_LABEL[data.class_level]} ${data.subject_name}`

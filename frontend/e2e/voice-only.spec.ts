@@ -174,6 +174,7 @@ test('voice only: lesson, practice, assessment and progress without touching the
   // Journey B by voice: back to the lesson from the dashboard, ask the AI Teacher, hear the grounded answer.
   await say(page, 'dashboard', /dashboard/i)
   await expect(page.getByRole('heading', { level: 1, name: /Welcome/ })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /Continue learning/ })).toBeVisible()
   await say(page, 'continue lesson', /Opening Position and displacement/i)
   await expect(page.getByRole('heading', { level: 1, name: /Position and displacement/ })).toBeVisible()
   await say(page, 'ask the teacher', /teacher/i)
@@ -199,6 +200,7 @@ test('headphone mode: "ruko" interrupts SAARTHI while it is speaking, and is off
   await expect(page.getByRole('heading', { level: 1, name: /Welcome/ })).toBeVisible()
   await page.keyboard.press('Alt+Shift+V')
   await say(page, 'open position and displacement', /Opening Position and displacement/i)
+  await expect(page.getByRole('heading', { level: 1, name: /Position and displacement/ })).toBeVisible()
   const hear = (t: string) => page.evaluate((x) => (window as unknown as { __hear: (t: string) => boolean }).__hear(x), t)
   const position = page.locator('#listen-position')
 

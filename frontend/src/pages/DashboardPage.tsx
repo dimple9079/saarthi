@@ -19,6 +19,12 @@ export default function DashboardPage() {
 
   usePageCommands({
     resume_lesson: () => {
+      if (progress.loading && !progress.data) {
+        return voiceLanguage === 'hi' ? 'आपकी सहेजी प्रगति अभी लोड हो रही है। कृपया एक क्षण बाद फिर कहिए।'
+          : voiceLanguage === 'hinglish' ? 'Aapki saved progress abhi load ho rahi hai. Thodi der baad phir boliye.'
+            : voiceLanguage === 'mr' ? 'तुमची जतन केलेली प्रगती अजून लोड होत आहे. थोड्या वेळाने पुन्हा सांगा.'
+              : 'Your saved progress is still loading. Please try again in a moment.'
+      }
       const recent = progress.data?.recent ?? []
       if (!recent.length) return reply('no_lessons_started', voiceLanguage)
       const target = recent.find((r) => r.lesson_status !== 'completed') ?? recent[0]

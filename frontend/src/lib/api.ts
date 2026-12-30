@@ -77,7 +77,7 @@ export async function downloadWithSession(path: string, fallbackName: string): P
   return name
 }
 
-async function request<T>(method: string, path: string, body?: unknown, retried = false): Promise<T> {
+async function request<T>(method: string, path: string, body?: unknown, retried = false, signal?: AbortSignal): Promise<T> {
   let res: Response
   try {
     res = await fetch(apiUrl(path), {
@@ -89,13 +89,14 @@ async function request<T>(method: string, path: string, body?: unknown, retried 
         ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
+      ...(signal ? { signal } : {}),
     })
   } catch {
     throw new ApiError(0, 'Cannot reach the SAARTHI server. Check your internet connection and try again.')
   }
   if (res.status === 401 && !retried && !AUTH_NO_REFRESH.has(path)) {
     const refreshed = await tryRefreshSession()
-    if (refreshed) return request<T>(method, path, body, true)
+    if (refreshed) return request<T>(method, path, body, true, signal)
   }
   const issued = res.headers.get('X-Session-Token')
   if (issued) memoryToken = issued
@@ -113,7 +114,7 @@ async function request<T>(method: string, path: string, body?: unknown, retried 
 
 export const api = {
   get: <T,>(path: string) => request<T>('GET', path),
-  post: <T,>(path: string, body?: unknown) => request<T>('POST', path, body ?? {}),
+  post: <T,>(path: string, body?: unknown, opts?: { signal?: AbortSignal }) => request<T>('POST', path, body ?? {}, false, opts?.signal),
   patch: <T,>(path: string, body: unknown) => request<T>('PATCH', path, body),
   put: <T,>(path: string, body: unknown) => request<T>('PUT', path, body),
 }
