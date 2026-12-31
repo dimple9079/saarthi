@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
 import { useAnnounce } from '../lib/a11y'
@@ -18,7 +18,19 @@ export default function Layout() {
   const { theme, toggle } = useTheme()
   const menuRef = useRef<HTMLDialogElement>(null)
   const menuButtonRef = useRef<HTMLButtonElement>(null)
+  const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine))
   useScrollReveal('main', location.pathname)
+
+  useEffect(() => {
+    const goOnline = () => { setOnline(true); announce('Back online. Live AI Teacher and sync are available again.') }
+    const goOffline = () => { setOnline(false); announce('You are offline. Saved lessons remain available, while live AI Teacher requires connectivity.', 'assertive') }
+    window.addEventListener('online', goOnline)
+    window.addEventListener('offline', goOffline)
+    return () => {
+      window.removeEventListener('online', goOnline)
+      window.removeEventListener('offline', goOffline)
+    }
+  }, [announce])
 
   // Close the mobile menu whenever the route changes (a link inside it was followed).
   useEffect(() => { if (menuRef.current?.open) menuRef.current.close() }, [location.pathname])
@@ -133,6 +145,11 @@ export default function Layout() {
       )}
 
       <main id="main" tabIndex={-1} className="wrap atlas-main py-8 sm:py-10 outline-none">
+        {!online && (
+          <div role="status" aria-live="polite" className="notice notice-warn mb-6">
+            You are currently offline. Previously saved lessons work locally; live Gemini AI Teacher and server sync require an internet connection.
+          </div>
+        )}
         <div key={location.pathname} className="page-enter">
           <Outlet />
         </div>
