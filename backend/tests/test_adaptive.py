@@ -18,6 +18,7 @@ from app.models import (
     QuestionKind,
     QuestionType,
     Role,
+    StemInteraction,
     Subject,
     Topic,
     TopicContent,
@@ -185,3 +186,48 @@ class AdaptiveLearningTests(unittest.TestCase):
         d2_b = next(d for d in rb["diagnoses"] if d["topic_id"] == self.t2_id)
         self.assertEqual(d2_b["hints_used"], 0)
         self.assertFalse(d2_b["alternative_explanation_recommended"])
+
+    def test_stem_viewed_never_grants_mastery_and_independent_attempts_drive_recommendations(self):
+        with Session(self.engine) as db:
+            # Viewed-only STEM solutions must NOT count as evidence or mastery.
+            db.add(StemInteraction(
+                user_id=self.user_a_id, topic_id=self.t2_id, subject="physics",
+                problem_type="ohms_law", params={}, answer="I = 3 A",
+                spoken_summary="Current is 3 amperes.", steps=[], event_type="solution_viewed",
+            ))
+            db.commit()
+
+        r_view = self.client.get("/api/progress/adaptive").json()
+        self.assertFalse(r_view["has_evidence"])
+        self.assertEqual(r_view["stem_solutions_viewed_total"], 1)
+        self.assertEqual(r_view["stem_attempts_total"], 0)
+        d2_view = next(d for d in r_view["diagnoses"] if d["topic_id"] == self.t2_id)
+        self.assertEqual(d2_view["status"], "not_assessed")
+        self.assertEqual(d2_view["stem_solutions_viewed"], 1)
+
+        # Two independent incorrect STEM attempts flag needs_review + alternative_explanation.
+        with Session(self.engine) as db:
+            for i in range(2):
+                db.add(StemInteraction(
+                    user_id=self.user_a_id, topic_id=self.t2_id, subject="physics",
+                    problem_type="ohms_law", params={}, answer="I = 3 A",
+                    spoken_summary="Current is 3 amperes.", steps=[],
+                    event_type="attempted", student_attempt=f"I = {i + 8} A", is_correct=False,
+                ))
+            db.commit()
+
+        r_err = self.client.get("/api/progress/adaptive").json()
+        self.assertTrue(r_err["has_evidence"])
+        self.assertEqual(r_err["stem_attempts_total"], 2)
+        self.assertEqual(r_err["stem_incorrect_total"], 2)
+        d2_err = next(d for d in r_err["diagnoses"] if d["topic_id"] == self.t2_id)
+        self.assertEqual(d2_err["status"], "needs_review")
+        self.assertTrue(d2_err["alternative_explanation_recommended"])
+        self.assertTrue(any(rec["action_type"] == "alternative_explanation" and rec["topic_id"] == self.t2_id for rec in r_err["recommendations"]))
+
+        # Student B remains completely isolated.
+        self.active_user_id = self.user_b_id
+        rb = self.client.get("/api/progress/adaptive").json()
+        self.assertFalse(rb["has_evidence"])
+        self.assertEqual(rb["stem_solutions_viewed_total"], 0)
+        self.assertEqual(rb["stem_attempts_total"], 0)

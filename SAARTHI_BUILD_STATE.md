@@ -92,9 +92,19 @@
 - `backend/tests/test_stem.py`: Verified persistence, idempotency, step updates, attempt evaluation, consistency check, and cross-student `404` isolation (`test_stem` + `test_agent` + `test_mock_exams` = **`20/20`, `1.358s`**).
 - Frontend build exit **`0`** (`80` modules, `380 ms`); Vitest focused = **`4/4` files, `32/32` passed**.
 
+## Milestone 4.3.1 — STEM Adaptive Learning Bridge
+
+- `backend/app/adaptive.py`: Integrated persisted `StemInteraction` evidence strictly per student into `compute_adaptive_summary()` (zero migrations, zero duplicate engines).
+  - Added `stem_solutions_viewed`, `stem_attempts`, `stem_correct`, `stem_incorrect` on `TopicDiagnosis` and `*_total` totals on `AdaptiveSummary`.
+  - Viewed-only solutions (`solution_requested`/`solution_viewed`) **never** set `has_evidence=True` or award mastery.
+  - Repeated incorrect topic-linked STEM attempts (`>= 2`) increment `repeated_mistake_count`, trigger `needs_review` (when no passing assessment exists), and emit `alternative_explanation` recommendations.
+- `backend/tests/test_adaptive.py`: Added `test_stem_viewed_never_grants_mastery_and_independent_attempts_drive_recommendations`.
+- **Backend regression suite:** `test_adaptive` + `test_adaptive_practice` + `test_stem` + `test_mock_exams` + `test_agent` → **`30/30` passed (`1.169s`)**.
+- **Live PostgreSQL 18 + Gemini check:** `LIVE_M431_OK: {'viewed_no_mastery': True, 'incorrect_triggers_review': True, 'status': 'needs_review', 'alt_exp': True, 'gemini_status': 200, 'gemini_ms': 4372, 'gemini_action': 'adaptive_recommendations'}` (temp user removed: `CLEANUP_M431`).
+
 ## Next Concrete Task
 
-1. Review and commit Milestone 4.3 changes on `integration/dec30-recovery` when ready.
+1. Review and commit Milestone 4.3.1 changes on `integration/dec30-recovery` when ready.
 2. Perform **real-world accessibility testing** (physical NVDA + live microphone + browser TTS + blind-student walkthrough including `/exams`, `/stem`, and persistent STEM resume).
 3. Complete independent subject-teacher review for the 4 review-gated showcase chapters (`Current Electricity`, `Straight Lines`, `Chemical Bonding and Molecular Structure`, `Cell: The Unit of Life`) and `Electrochemistry` (Daniell cell).
-4. Optional next engineering enhancement: fold `StemInteraction` `attempted`/`correct` signals directly into `adaptive.py` recommendations, and add per-question time tracking / rubric-grounded subjective grading.
+4. Optional next engineering enhancement: per-question time tracking and rubric-grounded subjective grading beyond `app.grading.grade()`.

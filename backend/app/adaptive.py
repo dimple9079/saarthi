@@ -22,6 +22,7 @@ from app.models import (
     ContentStatus,
     PracticeAnswer,
     Question,
+    StemInteraction,
     Topic,
     TopicProgress,
     User,
@@ -65,6 +66,10 @@ class TopicDiagnosis(BaseModel):
     improvement_delta_percent: int | None = None
     repeated_mistake_count: int = 0
     hints_used: int = 0
+    stem_solutions_viewed: int = 0
+    stem_attempts: int = 0
+    stem_correct: int = 0
+    stem_incorrect: int = 0
     alternative_explanation_recommended: bool = False
     assessment_passed: bool = False
     status: MasteryStatus
@@ -88,6 +93,10 @@ class AdaptiveSummary(BaseModel):
     has_evidence: bool
     completed_chapters: list[str] = []
     topics_to_revise: list[str] = []
+    stem_solutions_viewed_total: int = 0
+    stem_attempts_total: int = 0
+    stem_correct_total: int = 0
+    stem_incorrect_total: int = 0
     weak_topics: list[TopicDiagnosis]
     diagnoses: list[TopicDiagnosis]
     recommendations: list[Recommendation]
@@ -167,6 +176,29 @@ def compute_adaptive_summary(db: Session, user: User) -> AdaptiveSummary:
     for at in attempt_rows:
         attempts_by_topic.setdefault(at.topic_id, []).append(at)
 
+    # Load persisted STEM interactions strictly for this student (viewing never counts as mastery).
+    stem_rows = list(
+        db.scalars(
+            select(StemInteraction).where(StemInteraction.user_id == user.id)
+        )
+    )
+    stem_by_topic: dict[int, list[StemInteraction]] = {}
+    stem_viewed_total = 0
+    stem_attempts_total = 0
+    stem_correct_total = 0
+    stem_incorrect_total = 0
+    for sr in stem_rows:
+        if sr.event_type in ("attempted", "correct"):
+            stem_attempts_total += 1
+            if sr.is_correct is True:
+                stem_correct_total += 1
+            elif sr.is_correct is False:
+                stem_incorrect_total += 1
+        else:
+            stem_viewed_total += 1
+        if sr.topic_id is not None and sr.topic_id in available_ids:
+            stem_by_topic.setdefault(sr.topic_id, []).append(sr)
+
     # Load approved questions referenced in missed answers for explainable feedback.
     missed_qids: set[int] = set()
     for pr in practice_rows:
@@ -185,7 +217,7 @@ def compute_adaptive_summary(db: Session, user: User) -> AdaptiveSummary:
 
     diagnoses: list[TopicDiagnosis] = []
     diag_by_topic: dict[int, TopicDiagnosis] = {}
-    has_evidence = bool(practice_rows or attempt_rows)
+    has_evidence = bool(practice_rows or attempt_rows or stem_attempts_total > 0)
 
     for t in topics:
         prog = progress_rows.get(t.id)
@@ -210,11 +242,23 @@ def compute_adaptive_summary(db: Session, user: User) -> AdaptiveSummary:
         for pr in p_list:
             if not pr.is_correct:
                 wrong_counts[pr.question_id] = wrong_counts.get(pr.question_id, 0) + 1
-        repeated_mistakes = sum(1 for c in wrong_counts.values() if c >= 2)
+        s_list = stem_by_topic.get(t.id, [])
+        s_viewed = sum(1 for sr in s_list if sr.event_type not in ("attempted", "correct"))
+        s_attempts = sum(1 for sr in s_list if sr.event_type in ("attempted", "correct"))
+        s_correct = sum(1 for sr in s_list if sr.event_type in ("attempted", "correct") and sr.is_correct is True)
+        s_incorrect = sum(1 for sr in s_list if sr.event_type in ("attempted", "correct") and sr.is_correct is False)
+        repeated_mistakes = sum(1 for c in wrong_counts.values() if c >= 2) + (1 if s_incorrect >= 2 else 0)
         hints_used = int(prog.hints_used or 0) if prog else 0
         alt_explanation = repeated_mistakes >= 1 or hints_used >= 2
 
         status, difficulty = _classify_status(p_attempts, p_pct, a_attempts, best_a_pct, latest_a_pct, a_passed)
+        # Topic-linked independent STEM failures (without passing assessment) flag needs_review;
+        # viewed solutions alone NEVER alter status or award mastery.
+        if a_attempts == 0 and p_attempts == 0 and s_attempts > 0:
+            if s_incorrect >= 2 or (s_incorrect > s_correct):
+                status, difficulty = "needs_review", "foundational"
+            else:
+                status, difficulty = "developing", "standard"
 
         weak_concepts: list[WeakConcept] = []
         seen_q: set[int] = set()
@@ -280,6 +324,10 @@ def compute_adaptive_summary(db: Session, user: User) -> AdaptiveSummary:
             improvement_delta_percent=improvement_delta,
             repeated_mistake_count=repeated_mistakes,
             hints_used=hints_used,
+            stem_solutions_viewed=s_viewed,
+            stem_attempts=s_attempts,
+            stem_correct=s_correct,
+            stem_incorrect=s_incorrect,
             alternative_explanation_recommended=alt_explanation,
             assessment_passed=a_passed,
             status=status,
@@ -420,6 +468,10 @@ def compute_adaptive_summary(db: Session, user: User) -> AdaptiveSummary:
         has_evidence=has_evidence,
         completed_chapters=completed_chapters,
         topics_to_revise=topics_to_revise,
+        stem_solutions_viewed_total=stem_viewed_total,
+        stem_attempts_total=stem_attempts_total,
+        stem_correct_total=stem_correct_total,
+        stem_incorrect_total=stem_incorrect_total,
         weak_topics=weak_topics,
         diagnoses=diagnoses,
         recommendations=recommendations[:5],
