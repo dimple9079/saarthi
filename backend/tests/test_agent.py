@@ -262,3 +262,117 @@ class VoiceAgentTests(unittest.TestCase):
         self.assertEqual(body["reply"], "Which chapter or topic would you like to open?")
         sys_prompt = provider.seen[0][0].content
         self.assertIn("DO NOT guess resume_last_lesson", sys_prompt)
+
+    def test_multistep_plan_validation_and_persistent_context_lifecycle(self):
+        hdr = {"X-Requested-With": "saarthi"}
+        provider = _StaticProvider(
+            f'{{"action":"open_topic","topic_id":{self.topic_id},'
+            '"plan":["open_topic","delete_user","open_practice","open_assessment","open_practice"],'
+            '"reply":"Starting revision plan for Matrices."}'
+        )
+        set_provider_override(provider)
+        r = self.client.post(
+            "/api/agent/command",
+            headers=hdr,
+            json={"text": "revise matrices, practice, and take a test", "response_language": "en"},
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        body = r.json()
+        self.assertEqual(body["plan"], ["open_topic", "open_practice", "open_assessment"])
+        self.assertEqual(
+            body["plan_status"],
+            [
+                {"step": "open_topic", "status": "current"},
+                {"step": "open_practice", "status": "pending"},
+                {"step": "open_assessment", "status": "pending"},
+            ],
+        )
+
+        # Persisted context is returned via GET and injected on the next turn
+        g = self.client.get("/api/agent/context")
+        self.assertEqual(g.status_code, 200, g.text)
+        ctx = g.json()
+        self.assertFalse(ctx["expired"])
+        self.assertEqual(ctx["topic_id"], self.topic_id)
+        self.assertEqual(ctx["last_action"], "open_topic")
+        self.assertEqual(ctx["pending_plan"], ["open_topic", "open_practice", "open_assessment"])
+
+        follow = _StaticProvider(
+            '{"action":"ask_teacher","topic_id":null,"question":"Explain matrix order simply.","reply":"Asking AI Teacher."}'
+        )
+        set_provider_override(follow)
+        r2 = self.client.post(
+            "/api/agent/command",
+            headers=hdr,
+            json={"text": "isko simple samjhao", "response_language": "hinglish"},
+        )
+        self.assertEqual(r2.status_code, 200, r2.text)
+        self.assertTrue(r2.json()["context_restored"])
+        self.assertIn(f"previous_topic_id={self.topic_id}", follow.seen[0][0].content)
+        self.assertIn("active_plan=open_topic,open_practice,open_assessment@step_1", follow.seen[0][0].content)
+
+        # Reject unapproved topic on PUT /api/agent/context
+        bad = self.client.put("/api/agent/context", headers=hdr, json={"topic_id": self.draft_topic_id})
+        self.assertEqual(bad.status_code, 404)
+
+        # DELETE clears persisted context cleanly
+        d = self.client.delete("/api/agent/context", headers=hdr)
+        self.assertEqual(d.status_code, 200)
+        self.assertIsNone(self.client.get("/api/agent/context").json()["topic_id"])
+
+    def test_persistent_context_ttl_expiry_and_student_isolation(self):
+        from datetime import datetime, timedelta, timezone
+        from app.models import AgentContext
+
+        hdr = {"X-Requested-With": "saarthi"}
+        # Create second student and store context under user_id=2 only
+        with Session(self.engine) as db:
+            other = User(
+                email="other.agent@example.com",
+                password_hash="not-used",
+                display_name="Other Student",
+                role=Role.student,
+                class_level=11,
+            )
+            db.add(other)
+            db.flush()
+            db.add(
+                AgentContext(
+                    user_id=other.id,
+                    subject="physics",
+                    topic_id=self.topic_id,
+                    activity="lesson",
+                    last_action="open_topic",
+                    pending_plan=["open_topic", "open_practice"],
+                    plan_index=0,
+                    expires_at=datetime.now(timezone.utc) + timedelta(hours=12),
+                )
+            )
+            db.commit()
+
+        # Student 1 MUST NOT see Student 2's context
+        self.assertIsNone(self.client.get("/api/agent/context").json()["topic_id"])
+
+        # Expired context for Student 1 is flagged expired and NOT injected as truth
+        with Session(self.engine) as db:
+            db.add(
+                AgentContext(
+                    user_id=self.user_id,
+                    subject="mathematics",
+                    topic_id=self.topic_id,
+                    activity="lesson",
+                    last_action="open_topic",
+                    pending_plan=["open_topic", "open_practice"],
+                    plan_index=0,
+                    expires_at=datetime.now(timezone.utc) - timedelta(minutes=5),
+                )
+            )
+            db.commit()
+
+        self.assertTrue(self.client.get("/api/agent/context").json()["expired"])
+        provider = _StaticProvider('{"action":"unknown","reply":"Which topic?"}')
+        set_provider_override(provider)
+        r = self.client.post("/api/agent/command", headers=hdr, json={"text": "continue that"})
+        self.assertEqual(r.status_code, 200)
+        self.assertFalse(r.json()["context_restored"])
+        self.assertNotIn("previous_topic_id=", provider.seen[0][0].content)

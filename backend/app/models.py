@@ -399,3 +399,28 @@ class StemInteraction(Base):
     request_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class AgentContext(Base):
+    """Student-isolated, TTL-bounded conversational learning context for the central AI agent.
+
+    Strictly separate from authoritative academic progress, grading, and assessment tables.
+    """
+
+    __tablename__ = "agent_contexts"
+    __table_args__ = (
+        UniqueConstraint("user_id", name="uq_agent_context_user"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    subject: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    topic_id: Mapped[int | None] = mapped_column(ForeignKey("topics.id", ondelete="SET NULL"), nullable=True, index=True)
+    activity: Mapped[str] = mapped_column(String(40), default="idle")
+    last_action: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    last_result_summary: Mapped[str | None] = mapped_column(String(240), nullable=True)
+    last_correction: Mapped[str | None] = mapped_column(String(240), nullable=True)
+    pending_plan: Mapped[list] = mapped_column(JSON, default=list)
+    plan_index: Mapped[int] = mapped_column(Integer, default=0)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())

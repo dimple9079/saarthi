@@ -123,6 +123,7 @@ export const api = {
   post: <T,>(path: string, body?: unknown, opts?: { signal?: AbortSignal }) => request<T>('POST', path, body ?? {}, false, opts?.signal),
   patch: <T,>(path: string, body: unknown) => request<T>('PATCH', path, body),
   put: <T,>(path: string, body: unknown) => request<T>('PUT', path, body),
+  delete: <T,>(path: string) => request<T>('DELETE', path),
 }
 
 export const CLASS_LABEL: Record<number, string> = { 11: 'Class XI', 12: 'Class XII' }

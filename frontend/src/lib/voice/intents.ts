@@ -270,7 +270,10 @@ export function parseCommand(raw: string): Intent {
   // Confirmation answers and speech controls are checked first; they are short and unambiguous.
   if (t.split(' ').length <= 4) {
     if (has(t, ['yes', 'yeah', 'yep', 'sure', 'confirm', 'go ahead', 'do it', 'haan', 'han', 'haa', 'haanji', 'haan ji', 'ji haan', 'theek hai', 'thik hai', 'होय', 'हो', 'हाँ', 'हां', 'हाँ जी', 'जी हाँ', 'ठीक है'])) return { type: 'yes' }
-    if (has(t, ['no', 'nope', 'cancel', 'cancel karo', 'dont', 'nahi', 'nahin', 'abhi nahi', 'mat karo', 'नाही', 'नहीं', 'ना', 'रद्द', 'मत करो', 'रद्द करो'])) return { type: 'no' }
+    if (
+      has(t, ['no', 'nope', 'cancel', 'cancel karo', 'dont', 'nahi', 'nahin', 'abhi nahi', 'mat karo', 'नाही', 'नहीं', 'ना', 'रद्द', 'मत करो', 'रद्द करो'])
+      && !t.includes('task') && !t.includes('plan')
+    ) return { type: 'no' }
   }
   if (has(t, ['headphone', 'headphones', 'हेडफोन', 'हेडफ़ोन'])) {
     if (has(t, ['off', 'band', 'disable', 'बंद'])) return { type: 'headphone_mode', on: false }
@@ -289,7 +292,10 @@ export function parseCommand(raw: string): Intent {
     || t.includes('exit interactive') || t.includes('stop quiz') || t.includes('exit quiz')
   ) return { type: 'stop_quiz' }
   if (has(t, ['stop', 'stop speaking', 'quiet', 'chup', 'bas', 'band karo', 'बंद करो', 'चुप', 'बस'])) return { type: 'stop_speaking' }
-  if (has(t, ['pause', 'ruko', 'roko', 'रुको', 'रोको'])) return { type: 'pause_speaking' }
+  if (
+    has(t, ['pause', 'ruko', 'roko', 'रुको', 'रोको'])
+    && !t.includes('task') && !t.includes('plan')
+  ) return { type: 'pause_speaking' }
   if (
     t.includes('last lesson') || t.includes('previous lesson')
     || (t.includes('jahan chhoda') || t.includes('wahin se continue') || t.includes('kal jahan'))
@@ -305,7 +311,10 @@ export function parseCommand(raw: string): Intent {
     (t.includes('resume') || t.includes('continue') || t.includes('open my'))
     && (t.includes('my exam') || t.includes('mock exam') || t.includes('my mock'))
   ) return { type: 'resume_mock_exam' }
-  if (has(t, ['resume', 'continue', 'jari rakho', 'jaari rakho', 'जारी रखो'])) return { type: 'resume_speaking' }
+  if (
+    has(t, ['resume', 'continue', 'jari rakho', 'jaari rakho', 'जारी रखो'])
+    && !t.includes('task') && !t.includes('plan')
+  ) return { type: 'resume_speaking' }
   if (has(t, [
     'start teaching', 'read lesson', 'start lesson', 'start the lesson', 'lesson padhao', 'lesson shuru', 'lesson start', 'lesson sunao',
     'paath shuru', 'paath padhao', 'paath sunao', 'padhana shuru', 'पाठ पढ़ो', 'पाठ शुरू', 'पाठ सुनाओ', 'पाठ पढ़ाओ', 'धडा सुरू करा',

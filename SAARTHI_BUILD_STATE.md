@@ -311,8 +311,59 @@
   - Firefox does not support Chromium's desktop PWA install prompt (`beforeinstallprompt`) or Web Speech `SpeechRecognition` (cloud STT); offline reading, practice, SW caching, local TTS, and reconnect sync all work.
   - Manual verification still required for **NVDA**, **JAWS**, **physical Windows speech clarity**, **Braille display/embosser output**, and **blind-student usability sessions**.
 
+## Milestone 7 — Advanced Central AI Agent
+
+- `backend/app/models.py` + `backend/alembic/versions/b8c9d0e1f2a3_agent_contexts.py`: Added student-isolated, TTL-bounded `AgentContext` (`agent_contexts`, `UniqueConstraint("user_id")`, 24h expiry). Applied cleanly to PostgreSQL 18 (`f7a8b9c0d1e2 -> b8c9d0e1f2a3 (head)`).
+- `backend/app/routers/agent.py`:
+  - Expanded safe multi-step `ALLOWED_WORKFLOW_STEPS` (`open_topic`, `open_practice`, `open_assessment`, `progress`, `ask_teacher`, `adaptive_recommendations`, `open_exams`, `open_stem`).
+  - Added student-isolated `GET /api/agent/context`, `PUT /api/agent/context` (approved-topic validation, `404` on unapproved), and `DELETE /api/agent/context`.
+  - Updated `AGENT_SYSTEM_PROMPT` for structured multi-step `plan`, negation/self-corrections, mixed-language requests (English/Hindi/Hinglish/Marathi), and strict data-vs-instruction prompt-injection safety.
+  - Integrated persisted non-expired `AgentContext` into `POST /api/agent/command`, returning `plan_status` (`current`/`pending`) and `context_restored: bool` while persisting only verified non-`unknown` actions.
+- `frontend/src/lib/voice/workflow.ts`: Extended `WorkflowStep` with `ask_teacher`, `adaptive_recommendations`, `open_exams`, and `open_stem` (routes + localized labels in `en`/`hi`/`hinglish`/`mr`), and added `restoreWorkflow()` and `cancelWorkflowWithSummary()`.
+- **Verification:**
+  - Backend unit tests (`test_agent`, `test_stem`, `test_mock_exams`, `test_adaptive`): **`27/27` passed (`1.899s`)** — includes multi-step plan sanitization, context lifecycle, TTL expiry ignoring stale context, cross-student isolation, and unapproved-topic `404`.
+  - Frontend production build (`tsc -b && vite build`): Exit `0` (`83` modules, `447 ms`).
+  - Frontend voice-agent Vitest (`5/5` files): **`42/42` passed (`2.89s`)** (`workflow.test.ts` 5/5, `agentOrchestration`, `conversationalStem`, `naturalConversation`, `VoiceProvider`).
+  - **Live Gemini (`gemini-3.5-flash-lite`) + PostgreSQL 18 multi-turn proof:**
+    - Turn 1 (`"Position and displacement revise karo, phir practice aur test lena"`, `4062 ms`): `action=open_topic`, `topic_id=1`, `plan=['open_topic','open_practice','open_assessment']`, persisted in `agent_contexts`.
+    - `GET /api/agent/context` (`12 ms`): `topic_id=1`, `subject='physics'`, `expired=False`.
+    - Turn 2 self-correction (`"Nahi, mera matlab sirf AI Teacher se simple explanation tha"`, `3358 ms`): **`context_restored=True`**, resolved `topic_id=1` without repetition, switched to `action=ask_teacher`. Temp user cleaned up (`CLEANUP_M7: 1`).
+
+## Milestone 7.1 — Persistent Agent Context Auto-Restoration
+
+- `frontend/src/lib/api.ts`: Added `api.delete(path)` reusing the existing `request()` helper.
+- `frontend/src/lib/voice/intents.ts`: Guarded `resume_speaking` and `no` so explicit `"task"` / `"plan"` phrases (`"continue my previous task"`, `"cancel that task"`) reach the workflow/context handler instead of colliding.
+- `frontend/src/lib/voice/VoiceProvider.tsx`:
+  - Added once-per-session `GET /api/agent/context` auto-restoration when authenticated, `!auth.loading`, and online (StrictMode-safe via `restoredContextUserIdRef`).
+  - Account switching & logout increment `contextReqIdRef` and reset local context/workflow state so late responses from an old account can never overwrite a newer account.
+  - Restores workflows via `restoreWorkflow()` **without auto-navigating or auto-executing**, announcing the restored plan via `role="status"`.
+  - Added natural local commands (zero LLM required): `"what were we doing?"`, `"continue my previous task"`, and `"cancel that task"` (which calls `DELETE /api/agent/context` so cancelled plans never resume).
+- `frontend/src/lib/voice/contextRestore.test.tsx`: Added 4 focused Vitest tests covering unauthenticated/loading skip, StrictMode single-fetch + no auto-execute + what/continue/cancel flow, expired/empty context handling, and account-switching late-response rejection.
+- `frontend/e2e/agent-context.spec.ts`: Added live Chromium E2E covering persisted multi-step plan in PostgreSQL → full `page.reload()` → no auto-navigation + `"Restored your previous learning plan (3 steps)"` status → `"What were we doing?"` → `"Continue my previous task"` (`/topics/1`) → `"Cancel that task"` (verifies PostgreSQL cleared).
+- **Verification:**
+  - Frontend production build (`tsc -b && vite build`): Exit `0` (`83` modules, `390 ms`).
+  - Full frontend Vitest (unsandboxed): **`38/38` files, `509/509` tests passed** (`13.11s`).
+  - Live Chromium E2E (`e2e/agent-context.spec.ts`, live FastAPI + PostgreSQL 18): **`1/1` passed (`2.8s`, total `3.8s`)**; `CLEANUP_USERS: 2`.
+  - (Milestone 7 file-count correction: Milestone 7 itself changed **7** files — 6 modified + 1 new migration `b8c9d0e1f2a3_agent_contexts.py`.)
+
+## Milestone 7.2 — Advanced Contextual Conversation & Task Recovery
+
+- `frontend/src/lib/voice/workflow.ts`:
+  - Added explicit `WorkflowStepStatus` (`'pending' | 'running' | 'completed' | 'failed' | 'cancelled'`).
+  - Extended `LearningWorkflow` with `workflowId`, `originalRequest`, `requestKey`, `paused`, `stepStates`, and `lastResult`.
+  - Updated `startWorkflow()` (initializes `stepStates` with step 0 `'running'`) and `advanceWorkflow()` (marks current step `'completed'`, next step `'running'`, never repeating completed steps).
+  - Added `markWorkflowStepState()`, `pauseWorkflow()`, `resumePausedWorkflow()`, `getWorkflowSummary()`, and `isPauseWorkflowCommand()`.
+  - Extended `isAdvanceWorkflowCommand()` with `"ab next wala karo"` / `"next wala karo"`.
+- `frontend/src/lib/voice/intents.ts`: Guarded `pause_speaking` with `!t.includes('task') && !t.includes('plan')` so `"pause my task"` / `"task roko"` reach the workflow handler.
+- `frontend/src/lib/voice/VoiceProvider.tsx`: Wired `isPauseWorkflowCommand()` (pauses without losing state and persists summary to `PUT /api/agent/context`) and `resumePausedWorkflow()` into `"continue my previous task"`.
+- `frontend/src/lib/voice/workflow.test.ts` + `frontend/src/lib/voice/contextRestore.test.tsx`: Added tests verifying explicit step states, `workflowId`, `requestKey`, `failed` reporting, pause/resume persistence, and Hinglish advance commands.
+- **Verification:**
+  - Frontend production build (`tsc -b && vite build`): Exit `0` (`83` modules, `440 ms`).
+  - Full frontend Vitest (unsandboxed): **`38/38` files, `510/510` tests passed** (`13.39s`).
+  - Live Chromium E2E (`e2e/agent-context.spec.ts`, live FastAPI + PostgreSQL 18): **`1/1` passed (`2.7s`, total `3.6s`)**; `CLEANUP_USERS: 1`.
+
 ## Next Concrete Task
 
-1. Review and commit Milestone 6.5.2 changes (`4` files) on `integration/dec30-recovery` when ready.
+1. Review and commit Milestone 7 + 7.1 + 7.2 changes (`12` files: 9 modified + 3 new) on `integration/dec30-recovery` when ready.
 2. Execute the **manual NVDA / JAWS / Windows speech / Braille display / embosser / blind-student usability checklist** above.
 3. Complete independent subject-teacher review for the 4 review-gated showcase chapters (`Current Electricity`, `Straight Lines`, `Chemical Bonding and Molecular Structure`, `Cell: The Unit of Life`) and `Electrochemistry` (Daniell cell).

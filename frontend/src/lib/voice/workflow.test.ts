@@ -2,14 +2,21 @@ import { afterEach, describe, expect, it } from 'vitest'
 import {
   WORKFLOW_COMPLETE_EVENT,
   advanceWorkflow,
+  cancelWorkflowWithSummary,
   clearWorkflow,
   describeWorkflowStep,
   detectWorkflowSteps,
   emitWorkflowStepComplete,
   getActiveWorkflow,
+  getWorkflowSummary,
   isAdvanceWorkflowCommand,
+  isPauseWorkflowCommand,
   isStayHereCommand,
+  markWorkflowStepState,
+  pauseWorkflow,
   peekNextWorkflowStep,
+  restoreWorkflow,
+  resumePausedWorkflow,
   startWorkflow,
   workflowRoute,
 } from './workflow'
@@ -89,5 +96,50 @@ describe('learning workflow state and natural detection', () => {
     } finally {
       window.removeEventListener(WORKFLOW_COMPLETE_EVENT, handler)
     }
+  })
+
+  it('restores cross-session workflows, routes extended safe steps, and reports partial completion on cancel', () => {
+    const restored = restoreWorkflow({
+      topicId: 3,
+      topicTitle: 'Matrices',
+      steps: ['open_topic', 'ask_teacher', 'open_stem', 'open_exams', 'adaptive_recommendations'],
+      currentIndex: 2,
+    })
+    expect(restored?.currentIndex).toBe(2)
+    expect(workflowRoute('ask_teacher', 3)).toBe('/topics/3/ask')
+    expect(workflowRoute('open_stem', 3)).toBe('/stem')
+    expect(workflowRoute('open_exams', 3)).toBe('/exams')
+    expect(workflowRoute('adaptive_recommendations', 3)).toBe('/progress')
+
+    expect(cancelWorkflowWithSummary('en')).toMatch(/Matrices.*2 of 5/i)
+    expect(getActiveWorkflow()).toBeNull()
+    expect(cancelWorkflowWithSummary('hinglish')).toMatch(/Koi active plan nahi/i)
+  })
+
+  it('tracks explicit step states, workflowId, pause/resume recovery, and failed step reporting', () => {
+    const wf = startWorkflow(5, 'Vectors', ['open_topic', 'open_practice', 'open_assessment'], {
+      originalRequest: 'revise vectors then practice then test',
+      requestKey: 'rk-vec-1',
+    })
+    expect(wf?.workflowId).toBeTruthy()
+    expect(wf?.requestKey).toBe('rk-vec-1')
+    expect(wf?.stepStates).toEqual(['running', 'pending', 'pending'])
+
+    expect(isPauseWorkflowCommand('pause my task')).toBe(true)
+    expect(isPauseWorkflowCommand('task roko')).toBe(true)
+    expect(isAdvanceWorkflowCommand('ab next wala karo')).toBe(true)
+
+    pauseWorkflow()
+    expect(getWorkflowSummary()?.paused).toBe(true)
+    resumePausedWorkflow()
+    expect(getWorkflowSummary()?.paused).toBe(false)
+
+    markWorkflowStepState('failed', 'Practice fetch failed')
+    expect(getWorkflowSummary()?.failed).toBe(1)
+
+    const next = advanceWorkflow()
+    expect(next?.step).toBe('open_practice')
+    expect(next?.workflow.stepStates).toEqual(['completed', 'running', 'pending'])
+    expect(getWorkflowSummary()?.completed).toBe(1)
   })
 })

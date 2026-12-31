@@ -13,8 +13,14 @@ import {
   describeWorkflowStep,
   detectWorkflowSteps,
   isAdvanceWorkflowCommand,
+  isPauseWorkflowCommand,
   isStayHereCommand,
+  cancelWorkflowWithSummary,
+  getActiveWorkflow,
+  pauseWorkflow,
   peekNextWorkflowStep,
+  restoreWorkflow,
+  resumePausedWorkflow,
   startWorkflow,
   workflowRoute,
   type WorkflowStep,
@@ -536,6 +542,17 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   // A consequential action (assessment submission) waiting for a spoken or typed "yes".
   const pending = useRef<{ action: PageAction; path: string; expires: number; prompt: string } | null>(null)
   const agentInFlightRef = useRef<{ key: string; at: number } | null>(null)
+  const restoredContextUserIdRef = useRef<number | null>(null)
+  const contextReqIdRef = useRef(0)
+  const restoredAgentContextRef = useRef<{
+    subject?: string | null
+    topic_id?: number | null
+    last_action?: string | null
+    last_result_summary?: string | null
+    pending_plan?: string[]
+    plan_index?: number
+    expired?: boolean
+  } | null>(null)
   const autoAdvanceTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const cancelAutoAdvance = useCallback(() => {
     if (autoAdvanceTimer.current !== null) {
@@ -1464,7 +1481,67 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
             break
           }
         }
-        // Priority 3: multi-step learning workflow commands (no LLM required).
+        // Priority 3: multi-step learning workflow & restored-context commands (no LLM required).
+        const normTask = text.trim().toLowerCase().replace(/[.!?।,]+$/g, '')
+        if (user && /^(?:what were we doing|what was i doing|hum kya kar rahe the|kya padh rahe the|active task|current plan|previous task)$/.test(normTask)) {
+          const wf = getActiveWorkflow()
+          const rc = restoredAgentContextRef.current
+          if (wf) {
+            reply = describeWorkflowStep(wf.steps[wf.currentIndex], wf.currentIndex, wf.steps.length, wf.topicTitle, lang)
+          } else if (rc && rc.topic_id) {
+            reply = lang === 'hinglish'
+              ? `Pichhla task: topic ${rc.topic_id}${rc.last_result_summary ? ` (${rc.last_result_summary})` : ''}. Continue karne ke liye "continue my previous task" boliye.`
+              : `Previous task: topic ${rc.topic_id}${rc.last_result_summary ? ` (${rc.last_result_summary})` : ''}. Say "continue my previous task" to resume.`
+          } else {
+            reply = lang === 'hinglish'
+              ? 'Koi active pichhla task nahi mila.'
+              : 'There is no active previous task.'
+          }
+          break
+        }
+        if (user && /^(?:cancel that task|cancel my task|cancel the plan|cancel previous task|stop the plan|task cancel karo|yojana radd karo|plan cancel karo)$/.test(normTask)) {
+          cancelAutoAdvance()
+          reply = cancelWorkflowWithSummary(lang)
+          restoredAgentContextRef.current = null
+          void api.delete('/api/agent/context').catch(() => {})
+          break
+        }
+        if (user && isPauseWorkflowCommand(text)) {
+          cancelAutoAdvance()
+          const paused = pauseWorkflow()
+          if (paused) {
+            void api.put('/api/agent/context', {
+              topic_id: paused.topicId,
+              pending_plan: paused.steps,
+              plan_index: paused.currentIndex,
+              last_result_summary: `Paused at step ${paused.currentIndex + 1} of ${paused.steps.length}`,
+            }).catch(() => {})
+            reply = lang === 'hinglish'
+              ? `Task pause kar diya gaya (step ${paused.currentIndex + 1}/${paused.steps.length}). Continue karne ke liye "continue my previous task" boliye.`
+              : `Paused your task at step ${paused.currentIndex + 1} of ${paused.steps.length}. Say "continue my previous task" to resume.`
+          } else {
+            reply = lang === 'hinglish' ? 'Pause karne ke liye koi active task nahi hai.' : 'There is no active task to pause.'
+          }
+          break
+        }
+        if (user && /^(?:continue my previous task|resume my previous task|resume my task|continue previous plan|continue that task|pichla task continue karo|pichhla task continue karo)$/.test(normTask)) {
+          const wf = resumePausedWorkflow() ?? getActiveWorkflow()
+          const rc = restoredAgentContextRef.current
+          if (wf) {
+            navigate(workflowRoute(wf.steps[wf.currentIndex], wf.topicId))
+            reply = describeWorkflowStep(wf.steps[wf.currentIndex], wf.currentIndex, wf.steps.length, wf.topicTitle, lang)
+          } else if (rc && rc.topic_id) {
+            navigate(`/topics/${rc.topic_id}`)
+            reply = lang === 'hinglish'
+              ? `Pichhla topic ${rc.topic_id} khol rahe hain.`
+              : `Resuming topic ${rc.topic_id}.`
+          } else {
+            reply = lang === 'hinglish'
+              ? 'Koi pichhla task resume karne ke liye nahi hai.'
+              : 'There is no previous task to resume.'
+          }
+          break
+        }
         if (intent.type === 'unknown' && user && isAdvanceWorkflowCommand(text)) {
           const next = advanceWorkflow()
           if (next) {
@@ -1827,23 +1904,75 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => stopListening, [stopListening])
   useEffect(() => {
-    if (previousUser.current && !user) {
-      // Clear temporary conversation context on sign-out so context never leaks between students.
+    const prev = previousUser.current
+    const accountSwitched = Boolean(prev && user && prev.id !== user.id)
+    if ((prev && !user) || accountSwitched) {
+      // Clear temporary conversation context on sign-out or account switch so context never leaks between students.
+      contextReqIdRef.current += 1
+      restoredContextUserIdRef.current = null
+      restoredAgentContextRef.current = null
       cancelAutoAdvance()
       clearConversationHistory()
       clearWorkflow()
       diagramHandlerRef.current = null
       activeStemRef.current = null
       pageContextRef.current = {}
-      // Close the microphone on sign-out but let the "You are signed out" reply finish speaking.
-      const s = sessionRef.current
-      sessionRef.current = null
-      if (s?.active) s.stop('user')
-      setListening(false)
-      setVoiceState('stopped')
+      if (!user) {
+        // Close the microphone on sign-out but let the "You are signed out" reply finish speaking.
+        const s = sessionRef.current
+        sessionRef.current = null
+        if (s?.active) s.stop('user')
+        setListening(false)
+        setVoiceState('stopped')
+      }
     }
     previousUser.current = user
   }, [cancelAutoAdvance, stopListening, user])
+
+  // Automatically restore persisted backend agent context ONCE per authenticated online student session.
+  // Never auto-navigates or auto-executes pending actions on mount.
+  useEffect(() => {
+    if (!user?.id || auth.loading) return
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return
+    if (restoredContextUserIdRef.current === user.id) return
+    restoredContextUserIdRef.current = user.id
+    const uid = user.id
+    const reqId = ++contextReqIdRef.current
+    void api.get<{
+      subject?: string | null
+      topic_id?: number | null
+      last_action?: string | null
+      last_result_summary?: string | null
+      pending_plan?: string[]
+      plan_index?: number
+      expired?: boolean
+    }>('/api/agent/context').then((res) => {
+      // Guard against late responses from a previous account or unmounted/signed-out state.
+      if (reqId !== contextReqIdRef.current || previousUser.current?.id !== uid) return
+      if (!res || res.expired) return
+      if (!res.topic_id && !(Array.isArray(res.pending_plan) && res.pending_plan.length >= 2)) return
+      restoredAgentContextRef.current = res
+      if (res.topic_id && !pageContextRef.current.topic_id) {
+        pageContextRef.current = { ...pageContextRef.current, topic_id: res.topic_id }
+      }
+      if (res.subject && !pageContextRef.current.subject) {
+        pageContextRef.current = { ...pageContextRef.current, subject: res.subject }
+      }
+      if (Array.isArray(res.pending_plan) && res.pending_plan.length >= 2 && res.topic_id) {
+        const wf = restoreWorkflow({
+          topicId: res.topic_id,
+          topicTitle: res.subject ?? 'lesson',
+          steps: res.pending_plan as WorkflowStep[],
+          currentIndex: res.plan_index ?? 0,
+        })
+        if (wf) {
+          announce(`Restored your previous learning plan (${wf.steps.length} steps). Say "continue my previous task" to resume, or "cancel that task" to stop.`)
+        }
+      }
+    }).catch(() => {
+      // Fail silently — restored context is optional convenience, never a blocker.
+    })
+  }, [announce, auth.loading, user?.id])
 
   useEffect(() => {
     const onStepComplete = (event: Event) => {
