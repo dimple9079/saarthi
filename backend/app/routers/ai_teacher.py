@@ -1,9 +1,10 @@
 from datetime import UTC, datetime
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import ratelimit
@@ -165,6 +166,7 @@ class TeachQuestionOut(BaseModel):
 class TeachEvaluateIn(BaseModel):
     question_id: int
     response: str = Field(min_length=1, max_length=500)
+    request_key: str | None = Field(default=None, min_length=1, max_length=64)
 
 
 class TeachEvaluateOut(BaseModel):
@@ -177,6 +179,7 @@ class TeachEvaluateOut(BaseModel):
     next_action: Literal["increase_challenge", "diagnose_and_hint", "alternative_explanation"]
     recommended_mode: Literal["exam", "guided", "alternative"]
     reveal_answer: bool
+    duplicate: bool = False
 
 
 @router.post("/teach/question", response_model=TeachQuestionOut)
@@ -212,8 +215,13 @@ def next_diagnostic_question(data: TeachQuestionIn, db: Session = Depends(get_db
 
 
 @router.post("/teach/evaluate", response_model=TeachEvaluateOut)
-def evaluate_diagnostic_answer(data: TeachEvaluateIn, db: Session = Depends(get_db), user: User = Depends(require_student)):
-    """Deterministically evaluate a student's interactive answer, persist learning evidence, and adapt the next step."""
+def evaluate_diagnostic_answer(
+    data: TeachEvaluateIn,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_student),
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+):
+    """Deterministically evaluate a student's interactive answer with DB-backed request idempotency."""
     q = db.get(Question, data.question_id)
     if q is None or q.status != ContentStatus.approved or q.kind != QuestionKind.practice:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Question not found.")
@@ -223,47 +231,94 @@ def evaluate_diagnostic_answer(data: TeachEvaluateIn, db: Session = Depends(get_
     cleaned = data.response.strip()
     if not cleaned:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Please provide an answer before evaluating.")
+    stored_resp = cleaned[:100]
+    req_key = (idempotency_key or data.request_key or "").strip()[:64] or None
 
-    ok = grade(q, cleaned)
-    db.add(PracticeAnswer(user_id=user.id, question_id=q.id, topic_id=q.topic_id, response=cleaned[:100], is_correct=ok))
-    db.commit()
-
-    if ok:
-        return TeachEvaluateOut(
-            question_id=q.id,
-            topic_id=q.topic_id,
-            is_correct=True,
-            your_answer=response_text(q, cleaned),
-            correct_answer=correct_answer_text(q),
-            feedback=f"Correct! {q.explanation}",
-            next_action="increase_challenge",
-            recommended_mode="exam",
-            reveal_answer=True,
-        )
-
-    summary = compute_adaptive_summary(db, user)
-    diag = next((d for d in summary.diagnoses if d.topic_id == q.topic_id), None)
-    repeated = (diag.repeated_mistake_count if diag else 0) >= 1
-    if repeated:
+    def _build_eval(is_ok: bool, is_dup: bool) -> TeachEvaluateOut:
+        if is_ok:
+            return TeachEvaluateOut(
+                question_id=q.id,
+                topic_id=q.topic_id,
+                is_correct=True,
+                your_answer=response_text(q, cleaned),
+                correct_answer=correct_answer_text(q),
+                feedback=f"Correct! {q.explanation}",
+                next_action="increase_challenge",
+                recommended_mode="exam",
+                reveal_answer=True,
+                duplicate=is_dup,
+            )
+        summary = compute_adaptive_summary(db, user)
+        diag = next((d for d in summary.diagnoses if d.topic_id == q.topic_id), None)
+        repeated = (diag.repeated_mistake_count if diag else 0) >= 1
+        if repeated:
+            return TeachEvaluateOut(
+                question_id=q.id,
+                topic_id=q.topic_id,
+                is_correct=False,
+                your_answer=response_text(q, cleaned),
+                correct_answer=None,
+                feedback="Not quite yet. Repeated confusion detected — let us try an alternative explanation before revealing the final answer.",
+                next_action="alternative_explanation",
+                recommended_mode="alternative",
+                reveal_answer=False,
+                duplicate=is_dup,
+            )
         return TeachEvaluateOut(
             question_id=q.id,
             topic_id=q.topic_id,
             is_correct=False,
             your_answer=response_text(q, cleaned),
             correct_answer=None,
-            feedback="Not quite yet. Repeated confusion detected — let us try an alternative explanation before revealing the final answer.",
-            next_action="alternative_explanation",
-            recommended_mode="alternative",
+            feedback="Not quite yet. Try a guided hint first without revealing the final answer.",
+            next_action="diagnose_and_hint",
+            recommended_mode="guided",
             reveal_answer=False,
+            duplicate=is_dup,
         )
-    return TeachEvaluateOut(
+
+    if req_key:
+        existing = db.scalars(
+            select(PracticeAnswer).where(
+                PracticeAnswer.user_id == user.id,
+                PracticeAnswer.request_key == req_key,
+            )
+        ).first()
+        if existing is not None:
+            if existing.question_id != q.id or existing.response != stored_resp:
+                raise HTTPException(
+                    status.HTTP_409_CONFLICT,
+                    "This submission key was already used for a different question or answer.",
+                )
+            return _build_eval(existing.is_correct, is_dup=True)
+
+    ok = grade(q, cleaned)
+    db.add(PracticeAnswer(
+        user_id=user.id,
         question_id=q.id,
         topic_id=q.topic_id,
-        is_correct=False,
-        your_answer=response_text(q, cleaned),
-        correct_answer=None,
-        feedback="Not quite yet. Try a guided hint first without revealing the final answer.",
-        next_action="diagnose_and_hint",
-        recommended_mode="guided",
-        reveal_answer=False,
-    )
+        response=stored_resp,
+        is_correct=ok,
+        request_key=req_key,
+    ))
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        if req_key:
+            existing = db.scalars(
+                select(PracticeAnswer).where(
+                    PracticeAnswer.user_id == user.id,
+                    PracticeAnswer.request_key == req_key,
+                )
+            ).first()
+            if existing is not None:
+                if existing.question_id != q.id or existing.response != stored_resp:
+                    raise HTTPException(
+                        status.HTTP_409_CONFLICT,
+                        "This submission key was already used for a different question or answer.",
+                    )
+                return _build_eval(existing.is_correct, is_dup=True)
+        raise
+
+    return _build_eval(ok, is_dup=False)

@@ -152,6 +152,16 @@ class PersonalTeacherUnitTests(unittest.TestCase):
             self.assertEqual(e3.json()["recommended_mode"], "exam")
             self.assertTrue(e3.json()["reveal_answer"])
 
+            # 4b. Idempotent retry returns duplicate=True without adding another row; conflict returns 409
+            d1 = client.post("/api/ai-teacher/teach/evaluate", headers={**hdr, "Idempotency-Key": "tk-1"}, json={"question_id": qid, "response": "5"})
+            self.assertEqual(d1.status_code, 200)
+            self.assertFalse(d1.json()["duplicate"])
+            d2 = client.post("/api/ai-teacher/teach/evaluate", headers={**hdr, "Idempotency-Key": "tk-1"}, json={"question_id": qid, "response": "5"})
+            self.assertEqual(d2.status_code, 200)
+            self.assertTrue(d2.json()["duplicate"])
+            conflict = client.post("/api/ai-teacher/teach/evaluate", headers={**hdr, "Idempotency-Key": "tk-1"}, json={"question_id": qid, "response": "6"})
+            self.assertEqual(conflict.status_code, 409)
+
             # 5. Cross-student isolation
             active["id"] = ub_id
             rb = client.get("/api/progress/adaptive").json()

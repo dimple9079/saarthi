@@ -41,6 +41,7 @@ export type PageAction =
   | 'lab_start' | 'lab_components' | 'lab_set_voltage' | 'lab_scale_voltage'
   | 'lab_set_resistance' | 'lab_scale_resistance' | 'lab_current' | 'lab_compare'
   | 'lab_explain_why' | 'lab_repeat' | 'lab_quiz' | 'lab_pause' | 'lab_resume'
+  | 'start_quiz' | 'quiz_hint' | 'stop_quiz'
 type Handlers = Partial<Record<PageAction, (arg?: string) => string | void>>
 
 interface AvailableTopic {
@@ -352,6 +353,7 @@ const ACTION_LABEL: Record<PageAction, string> = {
   lab_scale_voltage: 'Scale voltage', lab_set_resistance: 'Set resistance', lab_scale_resistance: 'Scale resistance',
   lab_current: 'Current reading', lab_compare: 'Compare observations', lab_explain_why: 'Explain current change',
   lab_repeat: 'Repeat experiment', lab_quiz: 'Experiment quiz', lab_pause: 'Pause experiment', lab_resume: 'Resume experiment',
+  start_quiz: 'Start interactive quiz', quiz_hint: 'Quiz hint', stop_quiz: 'Stop interactive quiz',
 }
 
 type RecognitionCtor = new () => Recognition
@@ -901,6 +903,19 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
         } catch (e) {
           reply = e instanceof ApiError ? e.message : pageReply('progress_failed', lang)
         }
+        break
+      }
+      case 'start_quiz':
+      case 'quiz_hint':
+      case 'stop_quiz': {
+        const h = handlers.current[intent.type]
+        if (!h) {
+          reply = intent.type === 'start_quiz'
+            ? 'Open a topic and go to AI Teacher to start an interactive quiz.'
+            : 'No interactive quiz is active on this page.'
+          break
+        }
+        reply = h() || ''
         break
       }
       case 'open_exams': go('/exams', 'mock exams'); break

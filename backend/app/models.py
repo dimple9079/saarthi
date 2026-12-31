@@ -219,6 +219,9 @@ class Question(Base):
 
 class PracticeAnswer(Base):
     __tablename__ = "practice_answers"
+    __table_args__ = (
+        UniqueConstraint("user_id", "request_key", name="uq_practice_answer_user_key"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
@@ -226,6 +229,7 @@ class PracticeAnswer(Base):
     topic_id: Mapped[int] = mapped_column(ForeignKey("topics.id", ondelete="CASCADE"), index=True)
     response: Mapped[str] = mapped_column(String(100))
     is_correct: Mapped[bool]
+    request_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
     answered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

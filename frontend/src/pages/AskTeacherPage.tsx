@@ -74,6 +74,8 @@ export default function AskTeacherPage() {
   } | null>(null)
   const [quizBusy, setQuizBusy] = useState(false)
   const [quizErr, setQuizErr] = useState<string | null>(null)
+  const quizInFlightRef = useRef(false)
+  const quizAttemptKeyRef = useRef<string | null>(null)
 
   async function startQuiz(excludeIds: number[] = quizSeen) {
     if (!topicId) return
@@ -95,6 +97,8 @@ export default function AskTeacherPage() {
       })
       setQuizQ(q)
       setQuizSeen((prev) => prev.includes(q.question_id) ? prev : [...prev, q.question_id])
+      quizInFlightRef.current = false
+      quizAttemptKeyRef.current = null
       announce(`Diagnostic question loaded: ${q.prompt}`)
     } catch (error) {
       const msg = error instanceof ApiError ? error.message : 'Could not load a diagnostic question.'
@@ -105,11 +109,14 @@ export default function AskTeacherPage() {
     }
   }
 
-  async function checkQuizAnswer(e: React.FormEvent) {
-    e.preventDefault()
-    if (!quizQ || !quizAnswer.trim()) return
+  async function evaluateQuizAnswer(answerText: string) {
+    if (!quizQ || !answerText.trim() || quizInFlightRef.current) return false
+    quizInFlightRef.current = true
     setQuizBusy(true)
     setQuizErr(null)
+    if (!quizAttemptKeyRef.current) {
+      quizAttemptKeyRef.current = `teach-${quizQ.question_id}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+    }
     try {
       const res = await api.post<{
         is_correct: boolean
@@ -120,17 +127,28 @@ export default function AskTeacherPage() {
         correct_answer: string | null
       }>('/api/ai-teacher/teach/evaluate', {
         question_id: quizQ.question_id,
-        response: quizAnswer.trim(),
+        response: answerText.trim(),
+        request_key: quizAttemptKeyRef.current,
       })
+      quizAttemptKeyRef.current = null
       setQuizEval(res)
       announce(`${res.is_correct ? 'Correct.' : 'Not quite yet.'} ${res.feedback}`)
+      return true
     } catch (error) {
       const msg = error instanceof ApiError ? error.message : 'Could not evaluate your answer.'
       setQuizErr(msg)
       announce(msg, 'assertive')
+      return false
     } finally {
+      quizInFlightRef.current = false
+      quizAttemptKeyRef.current = null
       setQuizBusy(false)
     }
+  }
+
+  async function checkQuizAnswer(e: React.FormEvent) {
+    e.preventDefault()
+    await evaluateQuizAnswer(quizAnswer)
   }
 
   function applyRecommendedStrategy(nextMode: 'guided' | 'alternative', promptText: string) {
@@ -169,7 +187,61 @@ export default function AskTeacherPage() {
   })
   const voiceLanguage = (user?.voice_response_language ?? 'en') as VoiceLang
   usePageCommands({
-    repeat: () => (!result ? reply('no_teacher_answer', voiceLanguage) : spokenTeacherResult(result)),
+    repeat: () => {
+      if (quizQ) {
+        const opts = quizQ.options ? ' Options: ' + quizQ.options.map((o) => `${o.id.toUpperCase()}: ${o.text}`).join('; ') : ''
+        return `Diagnostic question: ${quizQ.prompt}${opts}`
+      }
+      return !result ? reply('no_teacher_answer', voiceLanguage) : spokenTeacherResult(result)
+    },
+    start_quiz: () => {
+      if (!topicId) return 'Open an approved topic first to start an interactive quiz.'
+      void startQuiz([])
+      return 'Starting an interactive diagnostic quiz on this topic.'
+    },
+    quiz_hint: () => {
+      if (!quizQ) return 'Start an interactive quiz first to request a hint.'
+      applyRecommendedStrategy('guided', `Give me a hint to solve this without telling the final answer: ${quizQ.prompt}`)
+      return 'Asking for a guided hint without revealing the final answer.'
+    },
+    stop_quiz: () => {
+      if (!quizQ) return 'No interactive quiz is active right now.'
+      setQuizQ(null)
+      setQuizEval(null)
+      setQuizAnswer('')
+      return 'Exited interactive quiz.'
+    },
+    select_option: (opt) => {
+      if (!quizQ || !opt) return 'No active multiple-choice quiz question.'
+      const lower = opt.toLowerCase()
+      quizAttemptKeyRef.current = null
+      setQuizAnswer(lower)
+      return `Selected option ${opt.toUpperCase()}. Say check my answer when you are ready.`
+    },
+    dictate_answer: (ans) => {
+      if (!quizQ || !ans?.trim()) return 'Start an interactive quiz first to dictate an answer.'
+      quizAttemptKeyRef.current = null
+      setQuizAnswer(ans.trim().slice(0, 240))
+      return `Saved draft answer: ${ans.trim()}. Say check my answer to evaluate.`
+    },
+    correct_answer: (ans) => {
+      if (!quizQ || !ans?.trim()) return 'No active quiz answer to correct.'
+      quizAttemptKeyRef.current = null
+      setQuizAnswer(ans.trim().slice(0, 240))
+      return `Updated draft answer to: ${ans.trim()}. Say check my answer to evaluate.`
+    },
+    check_answer: () => {
+      if (!quizQ) return 'Start an interactive quiz first.'
+      if (!quizAnswer.trim()) return 'Please provide or dictate an answer before checking.'
+      if (quizInFlightRef.current || quizBusy) return 'Checking your previous answer. Please wait.'
+      void evaluateQuizAnswer(quizAnswer)
+      return 'Checking your answer.'
+    },
+    next_question: () => {
+      if (!topicId) return 'Open an approved topic first.'
+      void startQuiz(quizSeen)
+      return 'Loading the next diagnostic question.'
+    },
     dictate_question: (spoken) => {
       if (!spoken?.trim()) return reply('no_question_heard', voiceLanguage)
       answerByVoice.current = true

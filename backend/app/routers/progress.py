@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.adaptive import AdaptiveSummary, compute_adaptive_summary
 from app.content_access import approved_content, count_approved_topics, topic_has_approved_content, topic_ids_with_approved_content

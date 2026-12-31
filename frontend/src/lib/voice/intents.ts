@@ -36,6 +36,9 @@ export type Intent =
   | { type: 'exam_time_remaining' }
   | { type: 'exam_status' }
   | { type: 'open_stem'; problemType?: string }
+  | { type: 'start_quiz' }
+  | { type: 'quiz_hint' }
+  | { type: 'stop_quiz' }
   | { type: 'explain_graph' }
   | { type: 'graph_axes' }
   | { type: 'graph_next_point' }
@@ -281,6 +284,10 @@ export function parseCommand(raw: string): Intent {
   if (has(t, ['next heading', 'agla heading', 'अगला शीर्षक', 'पुढचे शीर्षक'])) return { type: 'next_heading' }
   if (has(t, ['previous heading', 'pichla heading', 'पिछला शीर्षक', 'मागचे शीर्षक'])) return { type: 'previous_heading' }
   if (has(t, ['read page', 'read this page', 'page overview', 'page padho', 'पेज पढ़ो', 'पान वाचा']) || t === 'padho' || t === 'पढ़ो') return { type: 'read_page' }
+  if (
+    t.includes('stop the interactive') || t.includes('stop interactive')
+    || t.includes('exit interactive') || t.includes('stop quiz') || t.includes('exit quiz')
+  ) return { type: 'stop_quiz' }
   if (has(t, ['stop', 'stop speaking', 'quiet', 'chup', 'bas', 'band karo', 'बंद करो', 'चुप', 'बस'])) return { type: 'stop_speaking' }
   if (has(t, ['pause', 'ruko', 'roko', 'रुको', 'रोको'])) return { type: 'pause_speaking' }
   if (
@@ -306,6 +313,14 @@ export function parseCommand(raw: string): Intent {
   if (has(t, ['next section', 'agla section', 'अगला अनुभाग'])) return { type: 'next_section' }
   if (has(t, ['previous section', 'pichla section', 'पिछला अनुभाग'])) return { type: 'previous_section' }
 
+  if (
+    t.includes('give me a hint') || t.includes('hint please') || t.includes('ek hint')
+    || t.includes('show hint') || t === 'hint'
+  ) return { type: 'quiz_hint' }
+  if (
+    t.includes('start an interactive quiz') || t.includes('start interactive quiz')
+    || t.includes('quiz me') || t.includes('ask me a question') || t.includes('test me on this')
+  ) return { type: 'start_quiz' }
   if (has(t, ['help', 'madad', 'sahayata', 'commands', 'मदद', 'सहायता', 'मदत']) || t.includes('what can i say') || t.includes('kya bol sakta'))
     return { type: 'help' }
   if (has(t, ['focus email', 'email field', 'ईमेल पर'])) return { type: 'focus_email' }

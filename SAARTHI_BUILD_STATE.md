@@ -1,7 +1,7 @@
 # SAARTHI — Build State & Verification Evidence
 
 **Branch:** `integration/dec30-recovery`  
-**Database:** PostgreSQL 18 (`127.0.0.1:5432`, schema at Alembic head `e6f7a8b9c0d1`, seeded idempotently: 105 chapters, 19 showcase topics, 11 approved, 9 in review, 120 questions)  
+**Database:** PostgreSQL 18 (`127.0.0.1:5432`, schema at Alembic head `f7a8b9c0d1e2`, seeded idempotently: 105 chapters, 19 showcase topics, 11 approved, 9 in review, 120 questions)  
 **LLM Provider:** `openai_compatible:gemini-3.5-flash-lite` (configured via untracked, gitignored `backend/.env`)  
 **Braille Runtime:** `lou_translate (Liblouis) 3.40.0` at `C:\Users\sirvi\AppData\Local\Programs\liblouis` (User `PATH` + `LOUIS_TABLEPATH`)
 
@@ -146,8 +146,22 @@
 - `frontend/e2e/interactive-teacher.spec.ts`: Added live Chromium E2E covering `/topics/1/ask` quiz start → question load → answer evaluation → next diagnostic question → clean exit (**`1/1` passed, `2.3s`**, total `3.3s`; temp user removed: `CLEANUP_TEACH_E2E`).
 - Frontend production build (`tsc -b && vite build`): Exit **`0`** (`80` modules, `366 ms`).
 
+## Milestone 5.1.2 — Voice-First Interactive Teaching Intelligence
+
+- `frontend/src/lib/voice/intents.ts`: Added `start_quiz`, `quiz_hint`, and `stop_quiz` intents (with `stop_quiz` placed before generic `stop_speaking` so `"stop the interactive session"` never collides).
+- `frontend/src/lib/voice/VoiceProvider.tsx`: Added `'start_quiz' | 'quiz_hint' | 'stop_quiz'` to `PageAction`, `ACTION_LABEL`, and dispatch switch.
+- `frontend/src/pages/AskTeacherPage.tsx`: Connected the interactive quiz card to `usePageCommands` (`start_quiz`, `quiz_hint`, `stop_quiz`, `select_option`, `dictate_answer`, `correct_answer`, `check_answer`, `next_question`, and context-aware `repeat`). Spoken answers and corrections save as drafts and evaluate **only** when explicitly checked.
+- `frontend/src/lib/voice/quizVoiceIntents.test.ts`: Added focused intent & correction tests.
+- Server-side DB idempotency: `backend/app/models.py` (`PracticeAnswer.request_key` + `UniqueConstraint("user_id", "request_key")`), additive migration `backend/alembic/versions/f7a8b9c0d1e2_practice_answer_request_key.py` applied to PostgreSQL 18 (`f7a8b9c0d1e2 (head)`), `backend/app/routers/ai_teacher.py` (`Idempotency-Key` / `request_key`, `409` on conflict, `duplicate` flag, `IntegrityError` handling), and `quizAttemptKeyRef` retry-key preservation in `AskTeacherPage.tsx`.
+- **Database-level concurrency proof (PostgreSQL 18):** 5 parallel requests sharing one `Idempotency-Key` → **`fresh=1, dups=4, conflict_409=409, new_dup=False, pg_rows=2`** (`EXACTLY_ONCE_PG_VERIFIED: OK`).
+- Backend regression suite: **`40/40` passed (`1.368s`)** across `test_personal_teacher`, `test_ai_teacher_history`, `test_ai_teacher_upgrade`, `test_adaptive`, `test_stem`, `test_mock_exams`, and `test_agent`.
+- Frontend production build (`tsc -b && vite build`): Exit **`0`** (`80` modules, `374 ms`).
+- Frontend focused Vitest (unsandboxed): **`6/6` files, `247/247` passed** (`quizVoiceIntents`, `stemIntents`, `mockExamIntents`, `intents`, `conversationalStem`, `VoiceProvider`).
+- Duplicate-submission fix: Added synchronous `quizInFlightRef` guard + shared `evaluateQuizAnswer()` (`setQuizBusy(true/false)`) in `AskTeacherPage.tsx`, and fixed missing `joinedload` import in `backend/app/routers/progress.py` (which caused `500` on `GET /api/progress`).
+- Playwright E2E (live FastAPI + PostgreSQL 18): **`4/4` passed (`1.2m`)** across `e2e/interactive-teacher.spec.ts` (`2.2s`) and all 3 `e2e/voice-only.spec.ts` tests (`51.3s`, `6.3s`, `10.6s`); temp users removed (`CLEANUP_E2E: removed 4 temp users`).
+
 ## Next Concrete Task
 
-1. Review and commit Milestone 5.1 + 5.1.1 changes on `integration/dec30-recovery` when ready.
-2. Perform **real-world accessibility testing** (physical NVDA + live microphone + browser TTS + blind-student walkthrough including `/exams`, `/stem`, `/topics/1/ask` interactive quiz, and persistent STEM resume).
+1. Review and commit Milestone 5.1.2 changes on `integration/dec30-recovery` when ready.
+2. Perform **real-world accessibility testing** (physical NVDA + live microphone + browser TTS + blind-student walkthrough across Login → Voice Command → Lesson → AI Teacher → Interactive Quiz → STEM Lab → Mock Exam → Braille BRF).
 3. Complete independent subject-teacher review for the 4 review-gated showcase chapters (`Current Electricity`, `Straight Lines`, `Chemical Bonding and Molecular Structure`, `Cell: The Unit of Life`) and `Electrochemistry` (Daniell cell).
