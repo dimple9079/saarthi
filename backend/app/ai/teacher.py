@@ -43,6 +43,9 @@ DEPTH_RULES = {
     "detailed": "Give a thorough step-by-step explanation covering definitions, physical/mathematical meaning, assumptions, units, and signs.",
     "example": "Teach primarily using a clear example grounded in the approved passages. Do not invent new numerical values not present in the passages.",
     "exam": "Frame the answer for CBSE Class XI-XII exams: concise definition, key formula with SI units, step-by-step points, and one common misconception or mistake to avoid.",
+    "analogy": "Explain the concept using a non-visual real-world everyday analogy suitable for a blind student. Do not invent numerical values not present in the approved passages.",
+    "guided": "Guide the student step by step using one short diagnostic question or hint WITHOUT immediately revealing the final answer.",
+    "alternative": "Explain using a different mental model or angle than a textbook definition so repeated confusion is resolved clearly.",
 }
 
 SYSTEM_PROMPT = """You are the AI Teacher in SAARTHI, a voice-first STEM tutor for blind CBSE Class XI and XII Science students who use screen readers.
@@ -62,6 +65,7 @@ Voice-first STEM presentation rules:
 - Finish with a final line in the form: Sources: [1], [2] listing only the passages you used.
 - Depth instruction: {depth_rule}
 {language_rule}
+{student_context_block}
 
 The student is currently studying: {current_topic}."""
 
@@ -139,7 +143,13 @@ def resolve_explanation_mode(requested: str, question: str, quick_explain: bool)
     if quick_explain:
         return "simple"
     q = question.lower()
-    if any(k in q for k in ("example", "udahar", "उदाहरण", "analog")):
+    if any(k in q for k in ("hint", "guide me", "without telling", "answer mat batana", "संकेत")):
+        return "guided"
+    if any(k in q for k in ("different way", "another way", "alternatively", "alag tarike", "differently")):
+        return "alternative"
+    if any(k in q for k in ("analogy", "like in real life", "everyday life", "tulna")):
+        return "analogy"
+    if any(k in q for k in ("example", "udahar", "उदाहरण")):
         return "example"
     if any(k in q for k in ("exam", "board", "marks", "cbse", "derivation", "derive", "prove")):
         return "exam"
@@ -237,6 +247,7 @@ def ask(
     current_topic_title: str | None, quick_explain: bool = False,
     history: list[dict[str, str]] | None = None,
     explanation_mode: str = "auto",
+    student_context: str | None = None,
 ) -> TeacherAnswer:
     passages = build_passages(db)
     safe_history = [
@@ -262,6 +273,10 @@ def ask(
             last_user = next((m.content for m in reversed(safe_history) if m.role == "user"), "")
             if last_user:
                 result = retrieve(passages, last_user, topic_id=topic_id)
+        if not result.relevant and topic_id is not None and current_topic_title and mode in ("analogy", "guided", "alternative"):
+            # Pedagogy/strategy wording ("analogy", "real life", "hint", "without telling") is absent from textbooks.
+            # Retry strictly within the open approved topic using its title; never bypass approved-content grounding.
+            result = retrieve(passages, current_topic_title, topic_id=topic_id)
     if not result.relevant:
         return TeacherAnswer(
             outcome="no_content",
@@ -279,12 +294,18 @@ def ask(
     context = "\n\n".join(
         f"[{i}] {p.subject} - {p.chapter_title} - {p.topic_title} - {p.section}\n{p.text}" for i, p in enumerate(result.passages, 1)
     )
+    context_block = (
+        f"Student learning context (verified persisted evidence — adapt your teaching, do NOT fabricate scores): {student_context}"
+        if student_context
+        else "Student learning context: No prior diagnostic misconceptions recorded for this topic."
+    )
     messages = [
         ChatMessage(
             "system",
             SYSTEM_PROMPT.format(
                 language_rule=LANGUAGE_RULES.get(language, LANGUAGE_RULES["en"]),
                 depth_rule=DEPTH_RULES[mode],
+                student_context_block=context_block,
                 current_topic=current_topic_title or "not specified",
             ),
         ),
