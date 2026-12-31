@@ -36,8 +36,55 @@ export interface PendingOfflineEvent {
   created_at: string
   attempts?: number
   conflict?: boolean
+  permanent_failure?: boolean
   next_retry_at?: number
   last_error?: string
+}
+
+export interface ArchivedOfflineConflict {
+  user_id: number
+  request_key: string
+  status: 'resolved' | 'discarded'
+  archived_at: string
+  original_event: PendingOfflineEvent
+}
+
+const MAX_SYNC_ATTEMPTS = 5
+const conflictArchiveKey = (userId: number) => `saarthi:offline:${userId}:conflict_archive`
+
+export function listArchivedConflicts(userId: number): ArchivedOfflineConflict[] {
+  return readJson<ArchivedOfflineConflict[]>(conflictArchiveKey(userId), [])
+}
+
+export function resolveOfflineConflict(
+  userId: number,
+  requestKey: string,
+  status: 'resolved' | 'discarded' = 'resolved',
+): ArchivedOfflineConflict | null {
+  const queue = listPendingEvents(userId)
+  const target = queue.find((ev) => ev.request_key === requestKey)
+  if (!target) return null
+  const archived: ArchivedOfflineConflict = {
+    user_id: userId,
+    request_key: target.request_key,
+    status,
+    archived_at: new Date().toISOString(),
+    original_event: { ...target, payload: { ...target.payload } },
+  }
+  const archive = listArchivedConflicts(userId).filter((a) => a.request_key !== requestKey)
+  archive.unshift(archived)
+  try {
+    window.localStorage.setItem(conflictArchiveKey(userId), JSON.stringify(archive))
+  } catch {
+    // Archive persistence failed — keep original event in the active queue.
+    return null
+  }
+  writeJson(queueKey(userId), queue.filter((ev) => ev.request_key !== requestKey))
+  return archived
+}
+
+export function discardOfflineConflict(userId: number, requestKey: string): ArchivedOfflineConflict | null {
+  return resolveOfflineConflict(userId, requestKey, 'discarded')
 }
 
 const lessonsKey = (userId: number) => `saarthi:offline:${userId}:lessons`
@@ -209,7 +256,7 @@ export function saveOfflineLessonSafe(
 
 export function getOfflineStorageUsageBytes(userId: number): number {
   let total = 0
-  const keys = [lessonsKey(userId), queueKey(userId), bookmarksKey(userId), notesKey(userId), practiceKey(userId)]
+  const keys = [lessonsKey(userId), queueKey(userId), conflictArchiveKey(userId), bookmarksKey(userId), notesKey(userId), practiceKey(userId)]
   try {
     for (const k of keys) {
       const val = window.localStorage.getItem(k)
@@ -283,8 +330,8 @@ export async function syncPendingEvents(
   const now = Date.now()
   try {
     for (const ev of queue) {
-      if (ev.conflict) {
-        conflicts += 1
+      if (ev.conflict || ev.permanent_failure) {
+        if (ev.conflict) conflicts += 1
         remaining.push(ev)
         continue
       }
@@ -305,6 +352,14 @@ export async function syncPendingEvents(
             attempts,
             conflict: true,
             last_error: err instanceof Error ? err.message : 'Conflict',
+          })
+        } else if (attempts >= MAX_SYNC_ATTEMPTS) {
+          failed += 1
+          remaining.push({
+            ...ev,
+            attempts,
+            permanent_failure: true,
+            last_error: err instanceof Error ? err.message : 'Max retry attempts reached',
           })
         } else {
           failed += 1
@@ -329,6 +384,7 @@ export function clearUserOfflineData(userId: number): void {
   try {
     window.localStorage.removeItem(lessonsKey(userId))
     window.localStorage.removeItem(queueKey(userId))
+    window.localStorage.removeItem(conflictArchiveKey(userId))
     window.localStorage.removeItem(bookmarksKey(userId))
     window.localStorage.removeItem(notesKey(userId))
     window.localStorage.removeItem(practiceKey(userId))

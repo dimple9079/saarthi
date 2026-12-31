@@ -2,17 +2,20 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   clearOfflineGrant,
   clearUserOfflineData,
+  discardOfflineConflict,
   enqueuePendingEvent,
   getOfflineLesson,
   getOfflineNote,
   getOfflinePracticeDraft,
   getOfflineStorageUsageBytes,
   gradeOfflineAnswer,
+  listArchivedConflicts,
   listOfflineBookmarks,
   listOfflineLessons,
   listPendingEvents,
   readOfflineGrant,
   removeOfflineLesson,
+  resolveOfflineConflict,
   saveOfflineGrant,
   saveOfflineLesson,
   saveOfflineLessonSafe,
@@ -173,5 +176,69 @@ describe('Student-isolated offline learning storage and sync queue', () => {
     const syncRes = await syncPendingEvents(1, conflictSender)
     expect(syncRes).toEqual({ synced: 0, failed: 0, conflicts: 1 })
     expect(listPendingEvents(1)[0].conflict).toBe(true)
+
+    // Unrelated event stays untouched when resolving conf-1
+    enqueuePendingEvent(1, '/api/other', { keep: true }, 'other-1')
+    const archived = resolveOfflineConflict(1, 'conf-1')
+    expect(archived?.status).toBe('resolved')
+    expect(archived?.user_id).toBe(1)
+    expect(archived?.original_event.request_key).toBe('conf-1')
+    expect(archived?.original_event.payload).toEqual({ question_id: 1, response: '5', request_key: 'conf-1' })
+    expect(archived?.original_event.last_error).toBe('Conflict')
+    expect(listArchivedConflicts(1)).toHaveLength(1)
+    expect(listPendingEvents(1).map((e) => e.request_key)).toEqual(['other-1'])
+
+    // Explicit discard records a separate 'discarded' archive entry and never re-syncs
+    enqueuePendingEvent(1, '/api/drop', { y: 2 }, 'drop-1')
+    const discarded = discardOfflineConflict(1, 'drop-1')
+    expect(discarded?.status).toBe('discarded')
+    expect(listArchivedConflicts(1).map((a) => `${a.request_key}:${a.status}`)).toEqual([
+      'drop-1:discarded',
+      'conf-1:resolved',
+    ])
+
+    // Syncing only submits pending 'other-1', never archived 'conf-1' or 'drop-1'
+    const sentKeys: string[] = []
+    await syncPendingEvents(1, async (_ep, p) => { sentKeys.push(String(p.request_key)) })
+    expect(sentKeys).toEqual(['other-1'])
+
+    // If archive persistence fails, the active queue event MUST remain intact
+    enqueuePendingEvent(1, '/api/keep', { z: 3 }, 'keep-1')
+    const origSet = Storage.prototype.setItem
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, val: string) {
+      if (key.includes('conflict_archive')) throw new DOMException('Quota exceeded', 'QuotaExceededError')
+      return origSet.call(this, key, val)
+    })
+    expect(resolveOfflineConflict(1, 'keep-1')).toBeNull()
+    expect(listPendingEvents(1).some((e) => e.request_key === 'keep-1')).toBe(true)
+    setItemSpy.mockRestore()
+
+    // Student isolation & logout cleanup
+    enqueuePendingEvent(2, '/api/b', { b: 1 }, 'b-1')
+    resolveOfflineConflict(2, 'b-1')
+    clearUserOfflineData(1)
+    expect(listArchivedConflicts(1)).toHaveLength(0)
+    expect(listArchivedConflicts(2)).toHaveLength(1)
+  })
+
+  it('respects next_retry_at backoff and stops after MAX_SYNC_ATTEMPTS', async () => {
+    enqueuePendingEvent(1, '/api/x', { a: 1 }, 'bk-1')
+    const failSender = async () => { throw new Error('offline') }
+    await syncPendingEvents(1, failSender)
+    const after1 = listPendingEvents(1)[0]
+    expect(after1.attempts).toBe(1)
+    expect(after1.next_retry_at).toBeGreaterThan(Date.now())
+
+    // Premature retry is skipped (attempts stays 1)
+    const skipped = await syncPendingEvents(1, failSender)
+    expect(skipped).toEqual({ synced: 0, failed: 0, conflicts: 0 })
+    expect(listPendingEvents(1)[0].attempts).toBe(1)
+
+    // After 5 attempts, permanent_failure stops infinite retries
+    window.localStorage.setItem('saarthi:offline:1:queue', JSON.stringify([
+      { ...after1, attempts: 4, next_retry_at: Date.now() - 1000 },
+    ]))
+    await syncPendingEvents(1, failSender)
+    expect(listPendingEvents(1)[0].permanent_failure).toBe(true)
   })
 })

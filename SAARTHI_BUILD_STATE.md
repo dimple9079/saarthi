@@ -242,8 +242,58 @@
   - Hardened `syncPendingEvents()` with bounded exponential backoff (`next_retry_at`, capped at 60s), `attempts` / `last_error` tracking, and explicit **`409` conflict preservation** (`conflict: true`, returned in `{ synced, failed, conflicts }`).
 - `frontend/src/lib/offline.test.ts`: Added tests for `QuotaExceededError`, student-isolated byte usage, prior-lesson preservation on failure, and `409` conflict preservation.
 
+## Milestone 6.5.1 — Offline Recovery & Sync Retry Cap
+
+- `frontend/src/lib/offline.ts`:
+  - Added `permanent_failure?: boolean` to `PendingOfflineEvent` and `MAX_SYNC_ATTEMPTS = 5` inside `syncPendingEvents()` to stop infinite retry loops while preserving failed events for inspection.
+  - Added `resolveOfflineConflict(userId, requestKey)` to explicitly dismiss/resolve a preserved conflict or failed queue item.
+- `frontend/src/pages/TopicPage.tsx`:
+  - Switched "Save lesson offline" from `saveOfflineLesson()` to `saveOfflineLessonSafe()`, announcing `quota_exceeded` / `storage_unavailable` with `'assertive'` while preserving previously saved lessons.
+  - Added total offline storage usage (`KB` via `getOfflineStorageUsageBytes(user.id)`) to the save announcement.
+- `frontend/src/lib/offline.test.ts`:
+  - Added test verifying `next_retry_at` backoff skipping premature retries and `permanent_failure: true` after `MAX_SYNC_ATTEMPTS`.
+  - Extended conflict test to assert `resolveOfflineConflict(1, 'conf-1')` removes the conflict entry.
+- **Verification:**
+  - Frontend production build (`tsc -b && vite build`): Exit `0` (`83` modules, `285 ms`).
+  - Frontend focused Vitest (unsandboxed): `5/5` files, `18/18` passed (`offline.test.ts` 7/7, `OfflinePracticePanel.test.tsx` 1/1, `localTts.test.ts` 2/2, `auth.test.tsx` 4/4, `App.routes.test.tsx` 4/4).
+## Milestone 6.5.1.1 — Offline Browser Recovery E2E
+
+- `frontend/src/components/Layout.tsx`: Added accessible `Offline sync conflicts` region (`role="region"`) surfacing `conflict` (HTTP 409) and `permanent_failure` queue items with a `Resolve conflict` button wired to `resolveOfflineConflict(user.id, ev.request_key)` (leaving unrelated pending events intact) and updated sync live announcements to include conflict count.
+- `frontend/e2e/offline-recovery.spec.ts`: Added 5 live Chromium E2E tests covering:
+  1. Simulated `QuotaExceededError` & storage unavailable error → assertive announcement (`Device storage is full` / `Offline storage is unavailable`), storage usage KB display, prior saved lesson preserved.
+  2. Real HTTP 409 sync conflict (live PostgreSQL) → conflict stays queued, visible in `Offline sync conflicts` region, resolved via UI button while unrelated pending event remains untouched.
+  3. Real HTTP Service Worker cache-version update (`saarthi-shell-v1` → `saarthi-shell-v2` via temporary `dist/sw.js` update, restored in `finally`) → obsolete `saarthi-shell-v1` cache deleted, zero `/api/*` in Cache Storage, offline reload succeeds, lessons/notes/drafts/pending queue preserved.
+  4. Persistent Chromium browser restart (`chromium.launchPersistentContext`) → genuine `OfflinePracticePanel` pending event, `OfflineGrant`, and cached lesson survive full browser close/reopen offline; reconnect drains queue to PostgreSQL with exact count (`1` row).
+  5. Two-student account isolation → lessons, notes, bookmarks, grants, and queues isolated; Student A logout clears only Student A's namespace and never deletes Student B's keys.
+- **Verification:**
+  - Frontend production build (`tsc -b && vite build`): Exit `0` (`83` modules, `286 ms`).
+  - Full frontend Vitest (unsandboxed): **`37/37` files, `504/504` tests passed** (`12.82s`).
+  - Playwright offline E2E suite (live FastAPI + PostgreSQL 18): **`12/12` passed** across 8 specs:
+    - Existing 7 specs (`offline-auth`, `offline-journey`, `offline-narration`, `offline-practice-to-sync`, `offline-sync`, `offline`, `pwa-offline`): `7/7` passed.
+    - `offline-recovery.spec.ts`: **`5/5` passed (`14.5s`)**.
+  - PostgreSQL restart-sync proof: `PG_RESTART_SYNC: [('offrec.restart.1798742424774.646@saarthi.app', 1), ('offrec.restart.1798742519356.360@saarthi.app', 1)]` and `('offrec.restart.1798742556776.828@saarthi.app', 1)`. Temp users cleaned up (`19` + `6` removed).
+
+## Milestone 6.5.1.2 — Conflict Data Preservation
+
+- `frontend/src/lib/offline.ts`:
+  - Added `ArchivedOfflineConflict` (`user_id`, `request_key`, `status: 'resolved' | 'discarded'`, `archived_at`, full `original_event`) stored in student-scoped `saarthi:offline:${userId}:conflict_archive`.
+  - Updated `resolveOfflineConflict(userId, requestKey, status = 'resolved')` so resolving never silently deletes a conflicted event — it archives the complete original event (`request_key`, `endpoint`, `payload`, `last_error`, `created_at`, `archived_at`, `user_id`) and removes only that key from the active queue.
+  - Added `discardOfflineConflict(userId, requestKey)` storing an auditable `status: 'discarded'` archive entry.
+  - `syncPendingEvents()` reads only `queueKey(userId)`, so archived events can never accidentally synchronize again.
+  - Included `conflictArchiveKey(userId)` in `getOfflineStorageUsageBytes(userId)` and `clearUserOfflineData(userId)`.
+- `frontend/src/components/Layout.tsx`:
+  - Upgraded `Offline sync conflicts` region to display distinct counts for `pending`, `conflict/stopped`, `resolved`, and `discarded`.
+  - Wired `Resolve (archive)` (preserves full original event) and inline two-step `Discard` → `Confirm discard` / `Cancel` confirmation (no native `window.confirm()` popup).
+  - Added accessible `<details>` panel (`Archived conflict details — never resubmitted automatically`) showing status, `request_key`, `endpoint`, `last_error`, timestamps, and full formatted `payload` JSON.
+- `frontend/src/lib/offline.test.ts`: Added assertions verifying full archived event preservation, `discardOfflineConflict` `status: 'discarded'`, unrelated pending event preservation, archived events never re-syncing, and cross-student archive isolation/cleanup.
+- `frontend/e2e/offline-recovery.spec.ts`: Extended real HTTP 409 conflict E2E to test `Resolve (archive)`, two-step `Discard` → `Cancel` → `Confirm discard`, inspecting archived details, confirming archived events are never resubmitted on `online`, and verifying `conflict_archive` isolation across two students on logout.
+- **Verification:**
+  - Frontend production build (`tsc -b && vite build`): Exit `0` (`83` modules, `302 ms`).
+  - Frontend focused Vitest (unsandboxed): **`5/5` files, `18/18` tests passed** (`3.90s`).
+  - Playwright `e2e/offline-recovery.spec.ts` (live FastAPI + PostgreSQL 18): **`5/5` passed (`15.3s`)**; `PG_RESTART_SYNC: [('offrec.restart.1798742783349.779@saarthi.app', 1)]`; `CLEANUP_USERS: 6`.
+
 ## Next Concrete Task
 
-1. Review and commit Milestone 6.5 changes (`3` files) on `integration/dec30-recovery` when ready.
+1. Review and commit Milestone 6.5.1–6.5.1.2 changes (`6` files) on `integration/dec30-recovery` when ready.
 2. Execute the **manual NVDA / JAWS / Windows speech / Braille display / embosser / blind-student usability checklist** above.
 3. Complete independent subject-teacher review for the 4 review-gated showcase chapters (`Current Electricity`, `Straight Lines`, `Chemical Bonding and Molecular Structure`, `Cell: The Unit of Life`) and `Electrochemistry` (Daniell cell).

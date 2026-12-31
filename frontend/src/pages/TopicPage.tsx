@@ -17,9 +17,10 @@ import { clearLessonPositionBackup, readLessonPositionBackup, saveLessonPosition
 import {
   getOfflineLesson,
   getOfflineNote,
+  getOfflineStorageUsageBytes,
   listOfflineBookmarks,
   removeOfflineLesson,
-  saveOfflineLesson,
+  saveOfflineLessonSafe,
   saveOfflineNote,
   toggleOfflineBookmark,
   type OfflineLesson,
@@ -807,7 +808,7 @@ export default function TopicPage() {
                         tolerance?: number
                       }[]
                     }>(`/api/topics/${data.id}/offline-package`)
-                    const saved = saveOfflineLesson(user.id, {
+                    const res = saveOfflineLessonSafe(user.id, {
                       topic_id: data.id,
                       topic_title: data.title,
                       chapter_title: data.chapter_title,
@@ -819,8 +820,18 @@ export default function TopicPage() {
                       })),
                       practice_questions: pkg.practice_questions ?? [],
                     })
-                    setSavedOffline(saved)
-                    announce(`Saved ${data.title} with ${saved.practice_questions?.length ?? 0} practice question(s) for offline study.`)
+                    if (!res.ok) {
+                      announce(
+                        res.reason === 'quota_exceeded'
+                          ? 'Device storage is full. Remove an older offline lesson and try again.'
+                          : 'Offline storage is unavailable in this browser.',
+                        'assertive',
+                      )
+                      return
+                    }
+                    const kb = Math.max(1, Math.round(getOfflineStorageUsageBytes(user.id) / 1024))
+                    setSavedOffline(res.entry)
+                    announce(`Saved ${data.title} with ${res.entry.practice_questions?.length ?? 0} practice question(s) for offline study. Total offline storage: ${kb} KB.`)
                   } catch {
                     announce('Could not download the offline learning package. Any previously saved copy was preserved.', 'assertive')
                   }

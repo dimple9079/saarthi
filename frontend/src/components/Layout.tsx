@@ -2,7 +2,16 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { api } from '../lib/api'
 import { useAuth } from '../lib/auth'
-import { clearUserOfflineData, syncPendingEvents } from '../lib/offline'
+import {
+  clearUserOfflineData,
+  discardOfflineConflict,
+  listArchivedConflicts,
+  listPendingEvents,
+  resolveOfflineConflict,
+  syncPendingEvents,
+  type ArchivedOfflineConflict,
+  type PendingOfflineEvent,
+} from '../lib/offline'
 import { useAnnounce } from '../lib/a11y'
 import { useTheme } from '../lib/theme'
 import { useScrollReveal } from '../lib/reveal'
@@ -21,14 +30,34 @@ export default function Layout() {
   const menuRef = useRef<HTMLDialogElement>(null)
   const menuButtonRef = useRef<HTMLButtonElement>(null)
   const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine))
+  const [syncIssues, setSyncIssues] = useState<PendingOfflineEvent[]>([])
+  const [archivedConflicts, setArchivedConflicts] = useState<ArchivedOfflineConflict[]>([])
+  const [pendingCount, setPendingCount] = useState(0)
+  const [confirmDiscardKey, setConfirmDiscardKey] = useState<string | null>(null)
   useScrollReveal('main', location.pathname)
 
+  const refreshSyncState = (uid: number | undefined) => {
+    if (!uid) {
+      setSyncIssues([])
+      setArchivedConflicts([])
+      setPendingCount(0)
+      return
+    }
+    const queue = listPendingEvents(uid)
+    setSyncIssues(queue.filter((ev) => ev.conflict || ev.permanent_failure))
+    setPendingCount(queue.filter((ev) => !ev.conflict && !ev.permanent_failure).length)
+    setArchivedConflicts(listArchivedConflicts(uid))
+  }
+
   useEffect(() => {
+    refreshSyncState(user?.id)
     const runSync = async () => {
       if (!user) return
       const res = await syncPendingEvents(user.id, (endpoint, payload) => api.post(endpoint, payload))
-      if (res.synced > 0 || res.failed > 0) {
-        announce(`Offline sync: ${res.synced} synced, ${res.failed} pending retry.`)
+      refreshSyncState(user.id)
+      if (res.synced > 0 || res.failed > 0 || res.conflicts > 0) {
+        const conflictPart = res.conflicts > 0 ? `, ${res.conflicts} conflict(s) need review` : ''
+        announce(`Offline sync: ${res.synced} synced, ${res.failed} pending retry${conflictPart}.`)
       }
     }
     const goOnline = () => {
@@ -164,6 +193,102 @@ export default function Layout() {
           <div role="status" aria-live="polite" className="notice notice-warn mb-6">
             You are currently offline. Previously saved lessons work locally; live Gemini AI Teacher and server sync require an internet connection.
           </div>
+        )}
+        {user && (syncIssues.length > 0 || archivedConflicts.length > 0) && (
+          <section role="region" aria-label="Offline sync conflicts" className="notice notice-warn mb-6">
+            <p className="font-semibold mb-2">
+              Offline sync status: {pendingCount} pending · {syncIssues.length} conflict/stopped ·{' '}
+              {archivedConflicts.filter((a) => a.status === 'resolved').length} resolved ·{' '}
+              {archivedConflicts.filter((a) => a.status === 'discarded').length} discarded.
+            </p>
+            {syncIssues.length > 0 && (
+              <ul className="space-y-2 mb-3">
+                {syncIssues.map((ev) => (
+                  <li key={ev.request_key} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                    <span>
+                      <strong>{ev.conflict ? 'Conflict (HTTP 409)' : 'Sync stopped after retries'}</strong>
+                      {' · '}{ev.endpoint}
+                      {ev.last_error ? ` — ${ev.last_error}` : ''}
+                      {' '}({ev.request_key})
+                    </span>
+                    <span className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        onClick={() => {
+                          const saved = resolveOfflineConflict(user.id, ev.request_key, 'resolved')
+                          setConfirmDiscardKey(null)
+                          refreshSyncState(user.id)
+                          if (saved) {
+                            announce(`Resolved and archived offline sync item ${ev.request_key}. Original details were preserved.`)
+                          } else {
+                            announce(`Could not archive offline sync item ${ev.request_key}. The event was kept in the active queue.`, 'assertive')
+                          }
+                        }}
+                      >
+                        Resolve (archive)
+                      </button>
+                      {confirmDiscardKey === ev.request_key ? (
+                        <>
+                          <button
+                            type="button"
+                            className="btn btn-dark btn-sm"
+                            onClick={() => {
+                              const saved = discardOfflineConflict(user.id, ev.request_key)
+                              setConfirmDiscardKey(null)
+                              refreshSyncState(user.id)
+                              if (saved) {
+                                announce(`Marked offline sync item ${ev.request_key} as discarded in the archive.`)
+                              } else {
+                                announce(`Could not archive discarded item ${ev.request_key}. The event was kept in the active queue.`, 'assertive')
+                              }
+                            }}
+                          >
+                            Confirm discard
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-outline btn-sm"
+                            onClick={() => setConfirmDiscardKey(null)}
+                          >
+                            Cancel
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          onClick={() => setConfirmDiscardKey(ev.request_key)}
+                        >
+                          Discard
+                        </button>
+                      )}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {archivedConflicts.length > 0 && (
+              <details className="text-sm">
+                <summary className="cursor-pointer font-semibold">
+                  Archived conflict details ({archivedConflicts.length}) — never resubmitted automatically
+                </summary>
+                <ul className="mt-2 space-y-2">
+                  {archivedConflicts.map((a) => (
+                    <li key={a.request_key} className="rounded-xl border border-[var(--line)] p-3">
+                      <p className="font-semibold">
+                        Status: {a.status === 'resolved' ? 'Resolved' : 'Discarded'} · {a.request_key}
+                      </p>
+                      <p>Endpoint: {a.original_event.endpoint}</p>
+                      {a.original_event.last_error && <p>Error: {a.original_event.last_error}</p>}
+                      <p>Created: {a.original_event.created_at} · Archived: {a.archived_at}</p>
+                      <pre className="mt-1 overflow-x-auto text-xs">{JSON.stringify(a.original_event.payload, null, 2)}</pre>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </section>
         )}
         <div key={location.pathname} className="page-enter">
           <Outlet />
