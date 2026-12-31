@@ -893,6 +893,11 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
         break
       }
       case 'open_exams': go('/exams', 'mock exams'); break
+      case 'open_stem': {
+        const qs = intent.problemType ? `?type=${encodeURIComponent(intent.problemType)}` : ''
+        go(`/stem${qs}`, 'STEM Lab')
+        break
+      }
       case 'create_mock_exam': {
         const qs = intent.subject ? `?subject=${encodeURIComponent(intent.subject)}` : ''
         go(`/exams${qs}`, intent.subject ? `${intent.subject} mock exam` : 'mock exam')
@@ -1537,6 +1542,11 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
             if (agent.action === 'open_exams') {
               navigate('/exams')
               reply = agent.reply || say('opening', lang, 'mock exams')
+              break
+            }
+            if (agent.action === 'open_stem') {
+              navigate('/stem')
+              reply = agent.reply || say('opening', lang, 'STEM Lab')
               break
             }
             if (agent.action === 'create_mock_exam') {

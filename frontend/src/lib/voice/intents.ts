@@ -35,6 +35,7 @@ export type Intent =
   | { type: 'resume_mock_exam' }
   | { type: 'exam_time_remaining' }
   | { type: 'exam_status' }
+  | { type: 'open_stem'; problemType?: string }
   | { type: 'explain_graph' }
   | { type: 'graph_axes' }
   | { type: 'graph_next_point' }
@@ -345,6 +346,14 @@ export function parseCommand(raw: string): Intent {
   if (t.includes('mock exam') || t.includes('mock exams') || t === 'exams' || t.includes('मॉक परीक्षा')) {
     return { type: 'open_exams' }
   }
+  if (t.includes('stem lab') || t.includes('open stem')) return { type: 'open_stem' }
+  if (t.includes('quadratic equation') || t.includes('quadratic')) return { type: 'open_stem', problemType: 'math_quadratic' }
+  if (t.includes('derivative') || t.includes('slope of polynomial')) return { type: 'open_stem', problemType: 'math_derivative' }
+  if (t.includes('balance') && (t.includes('equation') || t.includes('reaction') || t.includes('chemical'))) return { type: 'open_stem', problemType: 'chemistry_balance' }
+  if (t.includes('half life') || t.includes('half-life')) return { type: 'open_stem', problemType: 'chemistry_half_life' }
+  if (t.includes('punnett')) return { type: 'open_stem', problemType: 'biology_punnett' }
+  if (t.includes('newton') && t.includes('second')) return { type: 'open_stem', problemType: 'physics_force' }
+  if (t.includes('kinematics')) return { type: 'open_stem', problemType: 'physics_kinematics' }
   if (
     t.includes('what should i study') || t.includes('study next') || t.includes('recommend')
     || t.includes('weak topic') || t.includes('weak area') || t.includes('revision plan')

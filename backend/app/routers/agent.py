@@ -57,6 +57,7 @@ ALLOWED_ACTIONS = {
     "adaptive_recommendations",
     "resume_last_lesson",
     "open_exams",
+    "open_stem",
     "create_mock_exam",
     "resume_mock_exam",
     "exam_time_remaining",
@@ -112,6 +113,7 @@ Rules:
 - If the student wants the next/previous lesson section, use "next_section" or "previous_section".
 - If the student wants to know what to study next, their weak areas, or revision recommendations, use action="adaptive_recommendations".
 - If the student wants to open the mock exams page, use action="open_exams".
+- If the student wants to open the deterministic STEM Lab (solve quadratic, balance chemical equation, half-life, Punnett square, kinematics, Ohm's law, graph analysis), use action="open_stem".
 - If the student asks to create or start a mock exam (e.g., "create a mock exam for Chemistry", "start my Physics mock exam"), use action="create_mock_exam" and set "subject" if named. If the request is ambiguous about which subject/chapters they want, return action="unknown" with ONE short clarification question asking which subject or chapters they want.
 - If the student wants to resume an in-progress mock exam, use action="resume_mock_exam".
 - If the student asks how much time is left/remaining in their exam, use action="exam_time_remaining".

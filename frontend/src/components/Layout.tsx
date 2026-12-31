@@ -39,6 +39,7 @@ export default function Layout() {
     ? [
         { to: '/', label: 'Dashboard', end: true },
         { to: '/exams', label: 'Mock exams', end: true },
+        { to: '/stem', label: 'STEM Lab', end: true },
         { to: '/ask', label: 'AI Teacher', end: true },
         { to: '/settings', label: 'Settings', end: true },
         ...(user.role === 'reviewer' ? [{ to: '/review', label: 'Content review' }] : []),
