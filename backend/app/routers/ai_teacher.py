@@ -10,10 +10,11 @@ from app import ratelimit
 from app.adaptive import compute_adaptive_summary
 from app.ai.llm import get_provider
 from app.ai.teacher import ask
-from app.content_access import topic_has_approved_content
+from app.content_access import approved_questions, topic_has_approved_content
 from app.db import get_db
 from app.deps import require_student
-from app.models import AIQueryLog, Topic, TopicProgress, User
+from app.grading import correct_answer_text, grade, response_text
+from app.models import AIQueryLog, ContentStatus, PracticeAnswer, Question, QuestionKind, Topic, TopicProgress, User
 
 router = APIRouter(prefix="/api/ai-teacher", tags=["ai teacher"])
 
@@ -143,4 +144,126 @@ def ask_teacher(data: AskIn, db: Session = Depends(get_db), user: User = Depends
         explanation_mode=result.explanation_mode,
         topic_shift_detected=result.topic_shift_detected,
         math_checks=result.math_checks,
+    )
+
+
+class TeachQuestionIn(BaseModel):
+    topic_id: int
+    exclude_question_ids: list[int] = Field(default_factory=list, max_length=50)
+
+
+class TeachQuestionOut(BaseModel):
+    question_id: int
+    topic_id: int
+    qtype: str
+    prompt: str
+    options: list[dict] | None = None
+    unit: str | None = None
+    source: str = "approved_question_bank"
+
+
+class TeachEvaluateIn(BaseModel):
+    question_id: int
+    response: str = Field(min_length=1, max_length=500)
+
+
+class TeachEvaluateOut(BaseModel):
+    question_id: int
+    topic_id: int
+    is_correct: bool
+    your_answer: str
+    correct_answer: str | None = None
+    feedback: str
+    next_action: Literal["increase_challenge", "diagnose_and_hint", "alternative_explanation"]
+    recommended_mode: Literal["exam", "guided", "alternative"]
+    reveal_answer: bool
+
+
+@router.post("/teach/question", response_model=TeachQuestionOut)
+def next_diagnostic_question(data: TeachQuestionIn, db: Session = Depends(get_db), user: User = Depends(require_student)):
+    """Select one focused diagnostic question strictly from approved content for the interactive teaching cycle."""
+    topic = db.get(Topic, data.topic_id)
+    if topic is None or not topic_has_approved_content(db, topic.id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Topic not found.")
+    qs = approved_questions(db, topic.id, QuestionKind.practice)
+    if not qs:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No approved diagnostic questions available for this topic.")
+    excluded = set(data.exclude_question_ids)
+    # Prefer previously missed or unanswered approved questions.
+    last_results: dict[int, bool] = {}
+    for pa in db.scalars(
+        select(PracticeAnswer)
+        .where(PracticeAnswer.user_id == user.id, PracticeAnswer.topic_id == topic.id)
+        .order_by(PracticeAnswer.answered_at)
+    ):
+        last_results[pa.question_id] = pa.is_correct
+    candidates = [q for q in qs if q.id not in excluded] or qs
+    missed = [q for q in candidates if last_results.get(q.id) is False]
+    unseen = [q for q in candidates if q.id not in last_results]
+    chosen = (missed or unseen or candidates)[0]
+    return TeachQuestionOut(
+        question_id=chosen.id,
+        topic_id=chosen.topic_id,
+        qtype=chosen.qtype.value,
+        prompt=chosen.prompt,
+        options=chosen.options,
+        unit=chosen.unit,
+    )
+
+
+@router.post("/teach/evaluate", response_model=TeachEvaluateOut)
+def evaluate_diagnostic_answer(data: TeachEvaluateIn, db: Session = Depends(get_db), user: User = Depends(require_student)):
+    """Deterministically evaluate a student's interactive answer, persist learning evidence, and adapt the next step."""
+    q = db.get(Question, data.question_id)
+    if q is None or q.status != ContentStatus.approved or q.kind != QuestionKind.practice:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Question not found.")
+    if not topic_has_approved_content(db, q.topic_id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Topic not found.")
+
+    cleaned = data.response.strip()
+    if not cleaned:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Please provide an answer before evaluating.")
+
+    ok = grade(q, cleaned)
+    db.add(PracticeAnswer(user_id=user.id, question_id=q.id, topic_id=q.topic_id, response=cleaned[:100], is_correct=ok))
+    db.commit()
+
+    if ok:
+        return TeachEvaluateOut(
+            question_id=q.id,
+            topic_id=q.topic_id,
+            is_correct=True,
+            your_answer=response_text(q, cleaned),
+            correct_answer=correct_answer_text(q),
+            feedback=f"Correct! {q.explanation}",
+            next_action="increase_challenge",
+            recommended_mode="exam",
+            reveal_answer=True,
+        )
+
+    summary = compute_adaptive_summary(db, user)
+    diag = next((d for d in summary.diagnoses if d.topic_id == q.topic_id), None)
+    repeated = (diag.repeated_mistake_count if diag else 0) >= 1
+    if repeated:
+        return TeachEvaluateOut(
+            question_id=q.id,
+            topic_id=q.topic_id,
+            is_correct=False,
+            your_answer=response_text(q, cleaned),
+            correct_answer=None,
+            feedback="Not quite yet. Repeated confusion detected — let us try an alternative explanation before revealing the final answer.",
+            next_action="alternative_explanation",
+            recommended_mode="alternative",
+            reveal_answer=False,
+        )
+    return TeachEvaluateOut(
+        question_id=q.id,
+        topic_id=q.topic_id,
+        is_correct=False,
+        your_answer=response_text(q, cleaned),
+        correct_answer=None,
+        feedback="Not quite yet. Try a guided hint first without revealing the final answer.",
+        next_action="diagnose_and_hint",
+        recommended_mode="guided",
+        reveal_answer=False,
     )

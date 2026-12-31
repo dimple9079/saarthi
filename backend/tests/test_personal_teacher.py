@@ -78,6 +78,95 @@ class PersonalTeacherUnitTests(unittest.TestCase):
             miss = ask(None, "How should I write quantum gravity in a CBSE exam?", "en", None, None, explanation_mode="exam")
             self.assertEqual(miss.outcome, "no_content")
 
+    def test_interactive_teach_question_evaluate_and_adaptive_loop(self):
+        from fastapi.testclient import TestClient
+        from sqlalchemy import create_engine
+        from sqlalchemy.orm import Session
+        from sqlalchemy.pool import StaticPool
+        from app.db import Base, get_db
+        from app.deps import require_student
+        from app.main import app
+        from app.models import (
+            Availability, Chapter, ContentStatus, Question, QuestionKind, QuestionType,
+            Role, Subject, Topic, TopicContent, User,
+        )
+
+        engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+        Base.metadata.create_all(engine)
+        with Session(engine) as db:
+            ua = User(email="ta@test.app", password_hash="x", display_name="A", role=Role.student, class_level=11)
+            ub = User(email="tb@test.app", password_hash="x", display_name="B", role=Role.student, class_level=11)
+            phy = Subject(slug="physics", name="Physics", name_hi="भौतिकी", sort_order=1)
+            db.add_all([ua, ub, phy])
+            db.flush()
+            ch = Chapter(subject_id=phy.id, class_level=11, number=2, slug="m", title="Motion", availability=Availability.available)
+            db.add(ch)
+            db.flush()
+            t = Topic(chapter_id=ch.id, order=1, slug="pos", title="Position", availability=Availability.available)
+            db.add(t)
+            db.flush()
+            db.add(TopicContent(
+                topic_id=t.id, language="en", version=1, status=ContentStatus.approved,
+                authored_by="Test", sources=[{"title": "NCERT", "publisher": "NCERT", "url": "https://ncert.nic.in"}],
+                body={"summary": "Position", "sections": []},
+            ))
+            q = Question(
+                topic_id=t.id, kind=QuestionKind.practice, qtype=QuestionType.numeric,
+                slug="q-t-1", order=1, language="en", version=1, status=ContentStatus.approved,
+                prompt="A body moves 10 m in 2 s. Find speed.", numeric_answer=5.0, tolerance=0.1,
+                unit="m/s", explanation="Speed = 10 / 2 = 5 m/s.",
+            )
+            db.add(q)
+            db.commit()
+            ua_id, ub_id, tid, qid = ua.id, ub.id, t.id, q.id
+
+        active = {"id": ua_id}
+        app.dependency_overrides[get_db] = lambda: (yield from _yield_session(engine))
+        app.dependency_overrides[require_student] = lambda: Session(engine).get(User, active["id"])
+        client = TestClient(app)
+        hdr = {"X-Requested-With": "saarthi"}
+        try:
+            # 1. Fetch diagnostic question
+            dq = client.post("/api/ai-teacher/teach/question", headers=hdr, json={"topic_id": tid})
+            self.assertEqual(dq.status_code, 200)
+            self.assertEqual(dq.json()["question_id"], qid)
+
+            # 2. First wrong attempt -> guided hint, final answer NOT revealed
+            e1 = client.post("/api/ai-teacher/teach/evaluate", headers=hdr, json={"question_id": qid, "response": "9"})
+            self.assertEqual(e1.status_code, 200)
+            self.assertFalse(e1.json()["is_correct"])
+            self.assertEqual(e1.json()["next_action"], "diagnose_and_hint")
+            self.assertEqual(e1.json()["recommended_mode"], "guided")
+            self.assertFalse(e1.json()["reveal_answer"])
+            self.assertIsNone(e1.json()["correct_answer"])
+
+            # 3. Second wrong attempt -> alternative explanation
+            e2 = client.post("/api/ai-teacher/teach/evaluate", headers=hdr, json={"question_id": qid, "response": "8"})
+            self.assertEqual(e2.json()["next_action"], "alternative_explanation")
+            self.assertEqual(e2.json()["recommended_mode"], "alternative")
+
+            # 4. Correct attempt -> increase_challenge
+            e3 = client.post("/api/ai-teacher/teach/evaluate", headers=hdr, json={"question_id": qid, "response": "5"})
+            self.assertTrue(e3.json()["is_correct"])
+            self.assertEqual(e3.json()["next_action"], "increase_challenge")
+            self.assertEqual(e3.json()["recommended_mode"], "exam")
+            self.assertTrue(e3.json()["reveal_answer"])
+
+            # 5. Cross-student isolation
+            active["id"] = ub_id
+            rb = client.get("/api/progress/adaptive").json()
+            self.assertFalse(rb["has_evidence"])
+        finally:
+            client.close()
+            app.dependency_overrides.clear()
+            engine.dispose()
+
+
+def _yield_session(engine):
+    from sqlalchemy.orm import Session
+    with Session(engine) as db:
+        yield db
+
 
 if __name__ == "__main__":
     unittest.main()

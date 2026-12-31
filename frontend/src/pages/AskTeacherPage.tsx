@@ -24,6 +24,9 @@ const MODES = [
   { v: 'detailed', label: 'Detailed (step by step with units)' },
   { v: 'example', label: 'Example-based (grounded in lesson)' },
   { v: 'exam', label: 'Exam-oriented (CBSE steps & pitfalls)' },
+  { v: 'analogy', label: 'Analogy (non-visual everyday comparison)' },
+  { v: 'guided', label: 'Guided (hint & question, no spoiler)' },
+  { v: 'alternative', label: 'Alternative (different mental model)' },
 ] as const
 
 export default function AskTeacherPage() {
@@ -43,7 +46,7 @@ export default function AskTeacherPage() {
     ? requestedVoiceExplainLanguage : 'en'
   const [question, setQuestion] = useState(voiceExplainRequest ? 'Explain this topic simply.' : voiceQuery ?? '')
   const [lang, setLang] = useState<string>(voiceExplainRequest ? voiceExplainLanguage : user?.explanation_language ?? 'en')
-  const [mode, setMode] = useState<'auto' | 'simple' | 'detailed' | 'example' | 'exam'>('auto')
+  const [mode, setMode] = useState<'auto' | 'simple' | 'detailed' | 'example' | 'exam' | 'analogy' | 'guided' | 'alternative'>('auto')
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<AskResult | null>(null)
   const [asked, setAsked] = useState('')
@@ -51,6 +54,91 @@ export default function AskTeacherPage() {
   const [history, setHistory] = useState<{ role: 'user' | 'assistant'; content: string }[]>(() =>
     voiceQuery ? getConversationHistory() : [],
   )
+  const [quizQ, setQuizQ] = useState<{
+    question_id: number
+    topic_id: number
+    qtype: string
+    prompt: string
+    options: { id: string; text: string }[] | null
+    unit: string | null
+  } | null>(null)
+  const [quizSeen, setQuizSeen] = useState<number[]>([])
+  const [quizAnswer, setQuizAnswer] = useState('')
+  const [quizEval, setQuizEval] = useState<{
+    is_correct: boolean
+    feedback: string
+    next_action: string
+    recommended_mode: 'exam' | 'guided' | 'alternative'
+    reveal_answer: boolean
+    correct_answer: string | null
+  } | null>(null)
+  const [quizBusy, setQuizBusy] = useState(false)
+  const [quizErr, setQuizErr] = useState<string | null>(null)
+
+  async function startQuiz(excludeIds: number[] = quizSeen) {
+    if (!topicId) return
+    setQuizBusy(true)
+    setQuizErr(null)
+    setQuizEval(null)
+    setQuizAnswer('')
+    try {
+      const q = await api.post<{
+        question_id: number
+        topic_id: number
+        qtype: string
+        prompt: string
+        options: { id: string; text: string }[] | null
+        unit: string | null
+      }>('/api/ai-teacher/teach/question', {
+        topic_id: Number(topicId),
+        exclude_question_ids: excludeIds,
+      })
+      setQuizQ(q)
+      setQuizSeen((prev) => prev.includes(q.question_id) ? prev : [...prev, q.question_id])
+      announce(`Diagnostic question loaded: ${q.prompt}`)
+    } catch (error) {
+      const msg = error instanceof ApiError ? error.message : 'Could not load a diagnostic question.'
+      setQuizErr(msg)
+      announce(msg, 'assertive')
+    } finally {
+      setQuizBusy(false)
+    }
+  }
+
+  async function checkQuizAnswer(e: React.FormEvent) {
+    e.preventDefault()
+    if (!quizQ || !quizAnswer.trim()) return
+    setQuizBusy(true)
+    setQuizErr(null)
+    try {
+      const res = await api.post<{
+        is_correct: boolean
+        feedback: string
+        next_action: string
+        recommended_mode: 'exam' | 'guided' | 'alternative'
+        reveal_answer: boolean
+        correct_answer: string | null
+      }>('/api/ai-teacher/teach/evaluate', {
+        question_id: quizQ.question_id,
+        response: quizAnswer.trim(),
+      })
+      setQuizEval(res)
+      announce(`${res.is_correct ? 'Correct.' : 'Not quite yet.'} ${res.feedback}`)
+    } catch (error) {
+      const msg = error instanceof ApiError ? error.message : 'Could not evaluate your answer.'
+      setQuizErr(msg)
+      announce(msg, 'assertive')
+    } finally {
+      setQuizBusy(false)
+    }
+  }
+
+  function applyRecommendedStrategy(nextMode: 'guided' | 'alternative', promptText: string) {
+    setMode(nextMode)
+    setQuestion(promptText)
+    answerByVoice.current = false
+    window.setTimeout(() => formRef.current?.requestSubmit(), 0)
+  }
   const resultRef = useRef<HTMLHeadingElement>(null)
   const formRef = useRef<HTMLFormElement>(null)
   const answerByVoice = useRef(false)
@@ -288,6 +376,91 @@ export default function AskTeacherPage() {
       )}
       </div>
       </div>
+
+      {topicId && (
+        <section aria-labelledby="quiz-heading" className="atlas-panel p-5 sm:p-6 mt-8 max-w-3xl">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+            <h2 id="quiz-heading" className="h2 !mb-0">Interactive teaching check</h2>
+            {!quizQ ? (
+              <button type="button" disabled={quizBusy} className="btn btn-primary btn-sm" onClick={() => void startQuiz([])}>
+                {quizBusy ? 'Loading…' : 'Quiz me interactively'}
+              </button>
+            ) : (
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => { setQuizQ(null); setQuizEval(null); setQuizAnswer(''); announce('Exited interactive quiz.') }}>
+                Exit interactive quiz
+              </button>
+            )}
+          </div>
+          {quizErr && <p role="alert" className="notice notice-bad mb-3">{quizErr}</p>}
+          {!quizQ && (
+            <p className="hint">
+              Practice one approved diagnostic question at a time. Viewing a question or asking for a hint never awards mastery.
+            </p>
+          )}
+          {quizQ && (
+            <form onSubmit={checkQuizAnswer} className="space-y-4">
+              <fieldset className="card-soft p-4">
+                <legend className="font-semibold mb-2">{quizQ.prompt}</legend>
+                {quizQ.qtype === 'mcq' && quizQ.options ? (
+                  <div className="space-y-2">
+                    {quizQ.options.map((o) => (
+                      <label key={o.id} className="option">
+                        <input
+                          type="radio"
+                          name={`teach-q-${quizQ.question_id}`}
+                          value={o.id}
+                          checked={quizAnswer === o.id}
+                          onChange={(e) => setQuizAnswer(e.target.value)}
+                        />
+                        <span>{o.id.toUpperCase()}: {o.text}</span>
+                      </label>
+                    ))}
+                  </div>
+                ) : (
+                  <div>
+                    <label htmlFor="quiz-answer-input" className="label">Your answer{quizQ.unit ? ` (${quizQ.unit})` : ''}</label>
+                    <input
+                      id="quiz-answer-input"
+                      type="text"
+                      className="field"
+                      value={quizAnswer}
+                      onChange={(e) => setQuizAnswer(e.target.value)}
+                    />
+                  </div>
+                )}
+              </fieldset>
+              <div className="flex flex-wrap gap-3">
+                <button type="submit" disabled={quizBusy || !quizAnswer.trim()} className="btn btn-primary btn-sm">
+                  {quizBusy ? 'Checking…' : 'Check answer'}
+                </button>
+                <button type="button" disabled={quizBusy} className="btn btn-outline btn-sm" onClick={() => void startQuiz(quizSeen)}>
+                  Next diagnostic question
+                </button>
+              </div>
+              {quizEval && (
+                <div role="status" aria-live="polite" className={`notice ${quizEval.is_correct ? 'notice-info' : 'notice-warn'} space-y-2`}>
+                  <p className="font-semibold">
+                    {quizEval.is_correct ? 'Correct' : 'Incorrect'} — Next step: {quizEval.next_action} (recommended mode: {quizEval.recommended_mode})
+                  </p>
+                  <p>{quizEval.feedback}</p>
+                  {quizEval.recommended_mode === 'guided' && !quizEval.is_correct && (
+                    <button type="button" className="btn btn-dark btn-sm"
+                      onClick={() => applyRecommendedStrategy('guided', `Give me a hint to solve this without telling the final answer: ${quizQ.prompt}`)}>
+                      Get a guided hint
+                    </button>
+                  )}
+                  {quizEval.recommended_mode === 'alternative' && !quizEval.is_correct && (
+                    <button type="button" className="btn btn-dark btn-sm"
+                      onClick={() => applyRecommendedStrategy('alternative', `Explain the concept behind this question in a different way: ${quizQ.prompt}`)}>
+                      Explain another way
+                    </button>
+                  )}
+                </div>
+              )}
+            </form>
+          )}
+        </section>
+      )}
     </>
   )
 }

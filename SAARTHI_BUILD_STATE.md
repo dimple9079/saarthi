@@ -132,9 +132,22 @@
   - Regression: `test_personal_teacher` + `test_ai_teacher_history` + `test_ai_teacher_upgrade` → **`14/14` passed (`0.337s`)**.
   - Cleanup: `CLEANUP_M502: removed 1 temp users`.
 
+## Milestone 5.1 — Interactive Teaching Intelligence
+
+- `backend/app/routers/ai_teacher.py`: Added `POST /api/ai-teacher/teach/question` (approved question selection prioritizing missed/unseen questions) and `POST /api/ai-teacher/teach/evaluate` (deterministic `app.grading.grade()`, persists `PracticeAnswer` into `adaptive.py`, returns `increase_challenge` / `exam` on correct, `diagnose_and_hint` / `guided` without spoiler on first mistake, `alternative_explanation` / `alternative` on repeated mistake).
+- `frontend/src/pages/AskTeacherPage.tsx`: Exposed all 7 verified teaching strategies (`simple`, `detailed`, `example`, `exam`, `analogy`, `guided`, `alternative`) in the mode selector.
+- `backend/tests/test_personal_teacher.py`: Added `test_interactive_teach_question_evaluate_and_adaptive_loop` (`37/37` backend tests passed in `1.496s`).
+- Frontend build exit **`0`** (`80` modules, `448 ms`).
+- Live PostgreSQL 18 check: `LIVE_M51_OK: {'qid': 1, 'e1_mode': 'guided', 'e1_spoiler': False, 'e2_mode': 'alternative'}` (temp user removed: `CLEANUP_M51`).
+
+## Milestone 5.1.1 — Complete Interactive Teaching Experience
+
+- `frontend/src/pages/AskTeacherPage.tsx`: Added the accessible **"Quiz me interactively"** card (`aria-labelledby="quiz-heading"`) wired to existing `POST /api/ai-teacher/teach/question` and `POST /api/ai-teacher/teach/evaluate`, featuring MCQ/numeric/text inputs, `Check answer`, `Next diagnostic question`, `Exit interactive quiz`, live `role="status"` feedback, and one-click strategy buttons (`Get a guided hint` / `Explain another way`).
+- `frontend/e2e/interactive-teacher.spec.ts`: Added live Chromium E2E covering `/topics/1/ask` quiz start → question load → answer evaluation → next diagnostic question → clean exit (**`1/1` passed, `2.3s`**, total `3.3s`; temp user removed: `CLEANUP_TEACH_E2E`).
+- Frontend production build (`tsc -b && vite build`): Exit **`0`** (`80` modules, `366 ms`).
+
 ## Next Concrete Task
 
-1. Review and commit Milestone 5.0.1 changes on `integration/dec30-recovery` when ready.
-2. Perform **real-world accessibility testing** (physical NVDA + live microphone + browser TTS + blind-student walkthrough including `/exams`, `/stem`, `/ask`, and persistent STEM resume).
+1. Review and commit Milestone 5.1 + 5.1.1 changes on `integration/dec30-recovery` when ready.
+2. Perform **real-world accessibility testing** (physical NVDA + live microphone + browser TTS + blind-student walkthrough including `/exams`, `/stem`, `/topics/1/ask` interactive quiz, and persistent STEM resume).
 3. Complete independent subject-teacher review for the 4 review-gated showcase chapters (`Current Electricity`, `Straight Lines`, `Chemical Bonding and Molecular Structure`, `Cell: The Unit of Life`) and `Electrochemistry` (Daniell cell).
-4. Optional next engineering enhancement: add `exam` to the topic-scoped retrieval fallback tuple in `teacher.py` and expose `analogy`/`guided`/`alternative` in `AskTeacherPage.tsx`.
