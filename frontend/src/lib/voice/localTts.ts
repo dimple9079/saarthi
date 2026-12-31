@@ -8,6 +8,7 @@
  */
 
 const RATE_KEY = 'saarthi:tts:rate'
+let activeGeneration = 0
 
 export function clampSpeechRate(rate: number): number {
   if (!Number.isFinite(rate)) return 1
@@ -59,14 +60,16 @@ export function speakLocalText(
     return { ok: false, reason: 'No local offline voice is installed in this browser. Use your screen reader to read the lesson.' }
   }
   try {
+    const gen = ++activeGeneration
     synth.cancel()
     const u = new SpeechSynthesisUtterance(text)
     u.voice = voice
     u.lang = voice.lang
     u.rate = clampSpeechRate(options?.rate ?? getSavedSpeechRate())
     if (options?.onEnd) {
-      u.onend = options.onEnd
-      u.onerror = options.onEnd
+      const done = () => { if (gen === activeGeneration) options.onEnd?.() }
+      u.onend = done
+      u.onerror = done
     }
     synth.speak(u)
     return { ok: true, voiceName: voice.name }
@@ -84,5 +87,6 @@ export function resumeLocalTts(): void {
 }
 
 export function stopLocalTts(): void {
+  activeGeneration += 1
   try { window.speechSynthesis?.cancel() } catch { /* ignore */ }
 }

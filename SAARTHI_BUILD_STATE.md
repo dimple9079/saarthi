@@ -292,8 +292,27 @@
   - Frontend focused Vitest (unsandboxed): **`5/5` files, `18/18` tests passed** (`3.90s`).
   - Playwright `e2e/offline-recovery.spec.ts` (live FastAPI + PostgreSQL 18): **`5/5` passed (`15.3s`)**; `PG_RESTART_SYNC: [('offrec.restart.1798742783349.779@saarthi.app', 1)]`; `CLEANUP_USERS: 6`.
 
+## Milestone 6.5.2 — Cross-Browser & Final Offline Hardening
+
+- **Environment:** Microsoft Windows 11 Home Single Language · Chromium (`chromium-1260`) · Firefox `162.0.1` (`firefox-1589`) · PostgreSQL 18 (`127.0.0.1:5432`).
+- **Two genuine runtime defects found & fixed:**
+  1. `frontend/public/sw.js`: `install` now extracts same-origin `/assets/*.js` and `/assets/*.css` references from `/index.html` and precaches them atomically inside `cache.addAll()` before `skipWaiting()`. On any install failure (e.g., missing asset or mid-update network drop), the partial cache is deleted and the previous SW stays active — preventing mixed JS/CSS bundles and broken offline reloads.
+  2. `frontend/src/lib/voice/localTts.ts`: Added `activeGeneration` token guard so Firefox's trailing `utterance.onend` fired after `speechSynthesis.cancel()` no longer overwrites `"Narration stopped."` with `"Finished reading offline lesson."`.
+- `frontend/e2e/offline-hardening.spec.ts`: Added live Chromium E2E covering:
+  1. Independent **Build A → Build B** update (genuinely changed JS/CSS asset hashes + `saarthi-shell-v1` → `saarthi-shell-v2`), failed-update rollback (missing Build B JS keeps Build A active with zero lingering `v2` cache), zero mixed assets, zero `/api/*` cached, and full survival of lessons/notes/drafts/pending queue on offline reload.
+  2. Multi-lesson scale storage (Topics 1–4 saved with monotonic byte growth), safe removal of Topic 4 preserving pending queue and archived conflicts, and keyboard-only offline accessibility landmarks & `Tab` traversal.
+- **Verification:**
+  - Production build (`tsc -b && vite build`): Exit `0` (`83` modules, `414 ms`).
+  - Full frontend Vitest (unsandboxed): **`37/37` files, `504/504` tests passed** (`14.19s`), plus `localTts.test.ts` **`2/2`** after Firefox fix.
+  - **Chromium (`chromium-1260`) offline E2E (9 specs, live FastAPI + PostgreSQL 18):** **`14/14` passed (`39.8s`)**, `PG_RESTART_SYNC: [('offrec.restart.1798743149180.444@saarthi.app', 1)]`, `CLEANUP_USERS: 14`.
+  - **Firefox `162.0.1` offline E2E (7 specs, live FastAPI + PostgreSQL 18):** **`7/7` passed** (`offline-auth` 3.8s, `offline-journey` 2.8s, `offline-practice-to-sync` 4.0s, `offline-sync` 1.6s, `offline` 2.2s, `pwa-offline` 1.0s, and `offline-narration` 4.7s after `activeGeneration` fix; `7` total / `7` `localService: true` voices detected, incl. `Microsoft David`, `Microsoft Ravi`, `Microsoft Heera`).
+  - Re-verified `offline-narration.spec.ts` on Chromium after fix: **`1/1` passed (`2.7s`)** (`5` total / `5` `localService: true` voices). Temp users cleaned up (`6` + `2` removed).
+- **Documented browser-specific & manual limitations:**
+  - Firefox does not support Chromium's desktop PWA install prompt (`beforeinstallprompt`) or Web Speech `SpeechRecognition` (cloud STT); offline reading, practice, SW caching, local TTS, and reconnect sync all work.
+  - Manual verification still required for **NVDA**, **JAWS**, **physical Windows speech clarity**, **Braille display/embosser output**, and **blind-student usability sessions**.
+
 ## Next Concrete Task
 
-1. Review and commit Milestone 6.5.1–6.5.1.2 changes (`6` files) on `integration/dec30-recovery` when ready.
+1. Review and commit Milestone 6.5.2 changes (`4` files) on `integration/dec30-recovery` when ready.
 2. Execute the **manual NVDA / JAWS / Windows speech / Braille display / embosser / blind-student usability checklist** above.
 3. Complete independent subject-teacher review for the 4 review-gated showcase chapters (`Current Electricity`, `Straight Lines`, `Chemical Bonding and Molecular Structure`, `Cell: The Unit of Life`) and `Electrochemistry` (Daniell cell).
