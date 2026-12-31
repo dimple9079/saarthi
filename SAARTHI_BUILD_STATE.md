@@ -362,8 +362,35 @@
   - Full frontend Vitest (unsandboxed): **`38/38` files, `510/510` tests passed** (`13.39s`).
   - Live Chromium E2E (`e2e/agent-context.spec.ts`, live FastAPI + PostgreSQL 18): **`1/1` passed (`2.7s`, total `3.6s`)**; `CLEANUP_USERS: 1`.
 
+## Milestone 7.3 — Advanced Agent Planning & Tool Orchestration
+
+- `backend/app/models.py` + `backend/alembic/versions/c9d0e1f2a3b4_agent_executions.py`: Added persistent `AgentExecution` (`agent_executions`, `UniqueConstraint("user_id", "request_key")`) with step status tracking, attempts, idempotency keys, verified results, errors, and lease expiration. Applied cleanly to PostgreSQL 18 (`b8c9d0e1f2a3 -> c9d0e1f2a3b4 (head)`).
+- `backend/app/ai/tools.py`: Centralized typed `TOOL_REGISTRY` with strict Pydantic `extra="forbid"` schemas, risk classification (`read_only` / `reversible` / `consequential`), approved-topic checks, and student-isolated DB execution (`open_topic`, `ask_teacher`, `open_practice`, `open_assessment`, `progress`, `adaptive_recommendations`, `open_exams`, `open_stem`).
+- `backend/app/routers/agent.py`: Added controlled execution endpoints (`POST /api/agent/executions`, `GET /api/agent/executions/latest`, `GET /api/agent/executions/{id}`, `POST /api/agent/executions/{id}/step`, `POST /api/agent/executions/{id}/cancel`, `PATCH /api/agent/executions/{id}/steps/{index}`), idempotent `request_key` / `Idempotency-Key` creation, execution lease concurrency protection (`409`), `MAX_STEP_ATTEMPTS = 3`, stale-lease recovery, and `409` protection on completed steps.
+  - **Real PostgreSQL bug caught & fixed:** In `run_next_execution_step()`, mutating the `steps` JSON list in place skipped SQLAlchemy dirty-tracking on PostgreSQL. Fixed by assigning fresh `[dict(s) for s in steps]` copies and calling `flag_modified(row, "steps")` on every commit.
+- `frontend/src/lib/voice/VoiceProvider.tsx`: Added local voice commands backed by `/api/agent/executions/*` (`"what has been completed"`, `"what is remaining"`, `"retry the failed step"`, `"start that plan"`).
+- `backend/tests/test_agent_orchestrator.py`: Added 6 tests covering allowlist/arg rejection, idempotent creation + cross-student `404`, **partial failure on Step 3 + retry WITHOUT repeating Steps 1–2**, completed-step protection (`409`) + cancel, lease concurrency/recovery, and unapproved-topic fail-closed behavior.
+- **Verification:**
+  - Backend orchestrator + regression (`test_agent_orchestrator`, `test_agent`, `test_stem`, `test_mock_exams`, `test_adaptive`): **`33/33` passed (`1.263s`)**; post-fix `test_agent_orchestrator` + `test_agent`: **`16/16` passed (`0.603s`)**.
+  - Frontend production build (`tsc -b && vite build`): Exit `0` (`83` modules, `392 ms`).
+  - Full frontend Vitest (unsandboxed): **`38/38` files, `510/510` tests passed** (`13.44s`).
+  - **Live PostgreSQL 18 4-step proof:** `PG_M73_SEQ: [('partial', 1, 3), ('partial', 2, 2), ('partial', 3, 1), ('completed', 4, 0)]`, verified real DB outputs (`open_topic` → `/topics/1`, `ask_teacher` → `grounded: True`, `open_practice` → `practice_count: 3`, `open_exams` → `/exams`), duplicate retry returned `duplicate=True`, Student B isolation `{'get': 404, 'step': 404}`, temp users cleaned up (`CLEANUP_M73: 2`).
+
+## Milestone 7.3.1 — Live Gemini-to-Execution Orchestration E2E
+
+- **Real bug caught & fixed in Chromium E2E:** While on `/topics/1/ask`, `AskTeacherPage`'s `dictate_question` handler intercepted `"What has been completed"` and pasted it into the question textbox instead of running the execution status command. Fixed in `frontend/src/lib/voice/VoiceProvider.tsx` by guarding `dictate_question` with `!isTaskControl` for exact-match task/execution control phrases.
+- `frontend/e2e/agent-orchestrator.spec.ts`: Added live Chromium multi-turn E2E verifying persisted 4-step execution (`open_topic`, `ask_teacher`, `open_practice`, `open_exams`) → `"Start that plan"` ×2 (`/topics/1`, `/topics/1/ask`) → full `page.reload()` without auto-executing Steps 3–4 (`status='partial'`, `completed=2`, `remaining=2`) → `"What has been completed"` status announcement → `"Start that plan"` ×2 (`/topics/1/practice`, `/exams`) → PostgreSQL `status='completed'`, `attempts=1` on all 4 steps.
+- **Verification:**
+  - **Live Gemini (`gemini-3.5-flash-lite`) → PostgreSQL 18 proof:**
+    - Prompt: `"Physics ka Motion in a Straight Line lesson kholo, simple explanation do, phir practice karao aur mock test open karo."` (`1648 ms`).
+    - Returned `action='open_topic'`, `topic_id=1`, `plan=['open_topic', 'ask_teacher', 'open_practice', 'open_assessment']`.
+    - All 4 steps executed sequentially with `attempts=1`, duplicate retry returned `duplicate=True`, completed-step `PATCH` returned `409`, separate pending execution cancelled cleanly, Student B isolation returned `404`/`404` (`CLEANUP_M731: 2`).
+  - **Real Chromium E2E (`e2e/agent-orchestrator.spec.ts`):** **`1/1` passed (`3.7s`, total `4.8s`)**.
+  - **Frontend production build (`tsc -b && vite build`):** Exit `0` (`83` modules, `372 ms`).
+  - **Focused Vitest (`VoiceProvider` + `contextRestore`):** **`2/2` files, `29/29` tests passed (`2.46s`)**.
+
 ## Next Concrete Task
 
-1. Review and commit Milestone 7 + 7.1 + 7.2 changes (`12` files: 9 modified + 3 new) on `integration/dec30-recovery` when ready.
+1. Review and commit Milestone 7.3 + 7.3.1 changes (`8` files: 4 modified + 4 new) on `integration/dec30-recovery` when ready.
 2. Execute the **manual NVDA / JAWS / Windows speech / Braille display / embosser / blind-student usability checklist** above.
 3. Complete independent subject-teacher review for the 4 review-gated showcase chapters (`Current Electricity`, `Straight Lines`, `Chemical Bonding and Molecular Structure`, `Cell: The Unit of Life`) and `Electrochemistry` (Daniell cell).

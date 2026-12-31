@@ -17,17 +17,19 @@ import json
 import re
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm.attributes import flag_modified
 
 from app import ratelimit
 from app.ai.llm import ChatMessage, LLMUnavailable, get_provider
+from app.ai.tools import execute_tool, validate_tool_call
 from app.content_access import topic_ids_with_approved_content
 from app.db import get_db
 from app.deps import require_student
-from app.models import AgentContext, Chapter, Topic, User
+from app.models import AgentContext, AgentExecution, Chapter, Topic, User
 from app.stem.math_speech import MathSpeechError, expression_result
 
 router = APIRouter(prefix="/api/agent", tags=["agent"])
@@ -621,3 +623,281 @@ def resolve_agent_command(
         context_restored=persisted_ctx is not None,
         stem_params=stem_params,
     )
+
+
+# ---------------------------------------------------------------------------
+# Controlled Multi-Step Tool Execution Orchestrator (Milestone 7.3)
+# ---------------------------------------------------------------------------
+
+MAX_STEP_ATTEMPTS = 3
+EXECUTION_LEASE_SECONDS = 30
+
+
+class ExecutionStepIn(BaseModel):
+    tool: str = Field(min_length=1, max_length=60)
+    args: dict = Field(default_factory=dict)
+
+
+class ExecutionCreateIn(BaseModel):
+    original_request: str = Field(default="", max_length=400)
+    request_key: str | None = Field(default=None, max_length=64)
+    steps: list[ExecutionStepIn] = Field(min_length=1, max_length=6)
+
+
+class ExecutionOut(BaseModel):
+    id: int
+    request_key: str
+    original_request: str
+    status: str
+    current_index: int
+    steps: list[dict]
+    duplicate: bool = False
+    completed_count: int = 0
+    remaining_count: int = 0
+
+
+def _execution_out(row: AgentExecution, duplicate: bool = False) -> ExecutionOut:
+    steps = list(row.steps or [])
+    completed = sum(1 for s in steps if s.get("status") == "completed")
+    remaining = sum(1 for s in steps if s.get("status") in ("pending", "running", "failed"))
+    return ExecutionOut(
+        id=row.id,
+        request_key=row.request_key,
+        original_request=row.original_request,
+        status=row.status,
+        current_index=row.current_index,
+        steps=steps,
+        duplicate=duplicate,
+        completed_count=completed,
+        remaining_count=remaining,
+    )
+
+
+def _lease_active(row: AgentExecution) -> bool:
+    if row.lease_expires_at is None:
+        return False
+    exp = row.lease_expires_at if row.lease_expires_at.tzinfo else row.lease_expires_at.replace(tzinfo=timezone.utc)
+    return exp > _utcnow()
+
+
+@router.post("/executions", response_model=ExecutionOut, status_code=status.HTTP_201_CREATED)
+def create_execution(
+    data: ExecutionCreateIn,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    db: Session = Depends(get_db),
+    user: User = Depends(require_student),
+) -> ExecutionOut:
+    key = (idempotency_key or data.request_key or "").strip()[:64]
+    if not key:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "A request_key or Idempotency-Key header is required.")
+
+    existing = db.scalar(
+        select(AgentExecution).where(AgentExecution.user_id == user.id, AgentExecution.request_key == key)
+    )
+    if existing is not None:
+        return _execution_out(existing, duplicate=True)
+
+    validated_steps: list[dict] = []
+    now_iso = _utcnow().isoformat()
+    for idx, step in enumerate(data.steps):
+        try:
+            spec, parsed = validate_tool_call(step.tool, step.args)
+        except ValueError as exc:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+        validated_steps.append({
+            "index": idx,
+            "tool": spec.name,
+            "args": parsed.model_dump(),
+            "risk": spec.risk,
+            "status": "pending",
+            "attempts": 0,
+            "idempotency_key": f"{key}:step:{idx}",
+            "result": None,
+            "error": None,
+            "updated_at": now_iso,
+        })
+
+    row = AgentExecution(
+        user_id=user.id,
+        request_key=key,
+        original_request=data.original_request.strip()[:400],
+        status="pending",
+        steps=validated_steps,
+        current_index=0,
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return _execution_out(row)
+
+
+@router.get("/executions/latest", response_model=ExecutionOut | None)
+def get_latest_execution(db: Session = Depends(get_db), user: User = Depends(require_student)):
+    row = db.scalar(
+        select(AgentExecution)
+        .where(AgentExecution.user_id == user.id, AgentExecution.status != "cancelled")
+        .order_by(AgentExecution.id.desc())
+        .limit(1)
+    )
+    return _execution_out(row) if row is not None else None
+
+
+@router.get("/executions/{execution_id}", response_model=ExecutionOut)
+def get_execution(execution_id: int, db: Session = Depends(get_db), user: User = Depends(require_student)) -> ExecutionOut:
+    row = db.scalar(
+        select(AgentExecution).where(AgentExecution.id == execution_id, AgentExecution.user_id == user.id)
+    )
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Execution not found.")
+    return _execution_out(row)
+
+
+@router.post("/executions/{execution_id}/step", response_model=ExecutionOut)
+def run_next_execution_step(
+    execution_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_student),
+) -> ExecutionOut:
+    row = db.scalar(
+        select(AgentExecution).where(AgentExecution.id == execution_id, AgentExecution.user_id == user.id)
+    )
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Execution not found.")
+    if row.status in ("completed", "cancelled"):
+        return _execution_out(row)
+    if _lease_active(row):
+        raise HTTPException(status.HTTP_409_CONFLICT, "This execution is currently running another step.")
+
+    steps = [dict(s) for s in (row.steps or [])]
+    target_idx = next(
+        (i for i, s in enumerate(steps) if s.get("status") in ("pending", "failed", "running")),
+        None,
+    )
+    if target_idx is None:
+        row.status = "completed"
+        row.lease_expires_at = None
+        db.commit()
+        db.refresh(row)
+        return _execution_out(row)
+
+    step = steps[target_idx]
+    attempts = int(step.get("attempts") or 0)
+    if attempts >= MAX_STEP_ATTEMPTS:
+        step["status"] = "failed"
+        step["error"] = "Maximum retry attempts reached."
+        row.steps = steps
+        row.status = "failed"
+        row.lease_expires_at = None
+        db.commit()
+        db.refresh(row)
+        return _execution_out(row)
+
+    # Acquire execution lease and mark step running.
+    row.lease_expires_at = _utcnow() + timedelta(seconds=EXECUTION_LEASE_SECONDS)
+    row.status = "running"
+    step["status"] = "running"
+    step["attempts"] = attempts + 1
+    step["updated_at"] = _utcnow().isoformat()
+    row.steps = [dict(s) for s in steps]
+    flag_modified(row, "steps")
+    row.current_index = target_idx
+    db.commit()
+
+    try:
+        result = execute_tool(db, user, step["tool"], step.get("args"))
+        completed_step = {
+            **step,
+            "status": "completed",
+            "result": result,
+            "error": None,
+            "updated_at": _utcnow().isoformat(),
+        }
+        updated_steps = [dict(s) for s in steps]
+        updated_steps[target_idx] = completed_step
+        next_pending = next((i for i, s in enumerate(updated_steps) if s.get("status") != "completed"), None)
+        row.steps = updated_steps
+        flag_modified(row, "steps")
+        row.current_index = next_pending if next_pending is not None else len(updated_steps) - 1
+        row.status = "completed" if next_pending is None else "partial"
+    except Exception as exc:
+        failed_step = {
+            **step,
+            "status": "failed",
+            "error": str(exc)[:240],
+            "updated_at": _utcnow().isoformat(),
+        }
+        updated_steps = [dict(s) for s in steps]
+        updated_steps[target_idx] = failed_step
+        row.steps = updated_steps
+        flag_modified(row, "steps")
+        row.status = "partial" if any(s.get("status") == "completed" for s in updated_steps) else "failed"
+    finally:
+        row.lease_expires_at = None
+        db.commit()
+        db.refresh(row)
+
+    return _execution_out(row)
+
+
+@router.post("/executions/{execution_id}/cancel", response_model=ExecutionOut)
+def cancel_execution(
+    execution_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_student),
+) -> ExecutionOut:
+    row = db.scalar(
+        select(AgentExecution).where(AgentExecution.id == execution_id, AgentExecution.user_id == user.id)
+    )
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Execution not found.")
+    steps = [dict(s) for s in (row.steps or [])]
+    now_iso = _utcnow().isoformat()
+    for s in steps:
+        if s.get("status") in ("pending", "running"):
+            s["status"] = "cancelled"
+            s["updated_at"] = now_iso
+    row.steps = steps
+    row.status = "cancelled"
+    row.lease_expires_at = None
+    db.commit()
+    db.refresh(row)
+    return _execution_out(row)
+
+
+@router.patch("/executions/{execution_id}/steps/{step_index}", response_model=ExecutionOut)
+def replace_pending_step(
+    execution_id: int,
+    step_index: int,
+    data: ExecutionStepIn,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_student),
+) -> ExecutionOut:
+    row = db.scalar(
+        select(AgentExecution).where(AgentExecution.id == execution_id, AgentExecution.user_id == user.id)
+    )
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Execution not found.")
+    steps = [dict(s) for s in (row.steps or [])]
+    if step_index < 0 or step_index >= len(steps):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Step not found.")
+    if steps[step_index].get("status") == "completed":
+        raise HTTPException(status.HTTP_409_CONFLICT, "Completed steps cannot be replaced.")
+    try:
+        spec, parsed = validate_tool_call(data.tool, data.args)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+    steps[step_index] = {
+        **steps[step_index],
+        "tool": spec.name,
+        "args": parsed.model_dump(),
+        "risk": spec.risk,
+        "status": "pending",
+        "attempts": 0,
+        "result": None,
+        "error": None,
+        "updated_at": _utcnow().isoformat(),
+    }
+    row.steps = steps
+    db.commit()
+    db.refresh(row)
+    return _execution_out(row)

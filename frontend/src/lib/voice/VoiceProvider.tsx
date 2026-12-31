@@ -1424,8 +1424,11 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       }
       default: {
         // Priority 2: page-specific handler (e.g. AskTeacherPage dictates free-form questions directly).
+        // Never capture explicit task/execution control phrases as dictated AI Teacher questions.
+        const normControl = text.trim().toLowerCase().replace(/[.!?।,]+$/g, '')
+        const isTaskControl = /^(?:what has been completed|what is remaining|execution status|plan status|kya complete hua|kya bacha hai|retry the failed step|retry failed step|start that plan|run next execution step|failed step retry karo|what were we doing|what was i doing|hum kya kar rahe the|kya padh rahe the|active task|current plan|previous task|cancel that task|cancel my task|cancel the plan|cancel previous task|stop the plan|task cancel karo|yojana radd karo|plan cancel karo|continue my previous task|resume my previous task|resume my task|continue previous plan|continue that task|pichla task continue karo|pichhla task continue karo|pause my task|pause that task|pause the plan|pause plan|pause task|task roko|plan roko|yojana roko)$/.test(normControl)
         const captureQuestion = handlers.current.dictate_question
-        if (intent.type === 'unknown' && captureQuestion) {
+        if (intent.type === 'unknown' && captureQuestion && !isTaskControl) {
           reply = captureQuestion(text) || say('question_captured', lang)
           break
         }
@@ -1483,6 +1486,57 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
         }
         // Priority 3: multi-step learning workflow & restored-context commands (no LLM required).
         const normTask = text.trim().toLowerCase().replace(/[.!?।,]+$/g, '')
+        // Execution orchestrator status & retry commands (backed by /api/agent/executions/*).
+        if (user && /^(?:what has been completed|what is remaining|execution status|plan status|kya complete hua|kya bacha hai)$/.test(normTask)) {
+          try {
+            const latest = await api.get<{
+              id: number
+              status: string
+              completed_count: number
+              remaining_count: number
+              steps: { tool: string; status: string }[]
+            } | null>('/api/agent/executions/latest')
+            if (!latest) {
+              reply = 'There is no active execution plan.'
+            } else {
+              const done = latest.steps.filter((s) => s.status === 'completed').map((s) => s.tool).join(', ') || 'none'
+              const left = latest.steps.filter((s) => s.status !== 'completed' && s.status !== 'cancelled').map((s) => `${s.tool} (${s.status})`).join(', ') || 'none'
+              reply = `Completed (${latest.completed_count}): ${done}. Remaining (${latest.remaining_count}): ${left}.`
+            }
+          } catch {
+            reply = 'Could not check execution status right now.'
+          }
+          break
+        }
+        if (user && /^(?:retry the failed step|retry failed step|start that plan|run next execution step|failed step retry karo)$/.test(normTask)) {
+          try {
+            const latest = await api.get<{ id: number; status: string } | null>('/api/agent/executions/latest')
+            if (!latest) {
+              reply = 'There is no execution plan to run.'
+            } else {
+              const updated = await api.post<{
+                id: number
+                status: string
+                completed_count: number
+                remaining_count: number
+                steps: { tool: string; status: string; result?: { route?: string } | null; error?: string | null }[]
+              }>(`/api/agent/executions/${latest.id}/step`)
+              const lastDone = [...updated.steps].reverse().find((s) => s.status === 'completed')
+              const failed = updated.steps.find((s) => s.status === 'failed')
+              if (failed) {
+                reply = `Step ${failed.tool} failed: ${failed.error ?? 'error'}. ${updated.completed_count} completed, ${updated.remaining_count} remaining.`
+              } else if (lastDone?.result?.route) {
+                navigate(lastDone.result.route)
+                reply = `Executed ${lastDone.tool} (${updated.completed_count} completed, ${updated.remaining_count} remaining).`
+              } else {
+                reply = `Execution status: ${updated.status} (${updated.completed_count} completed, ${updated.remaining_count} remaining).`
+              }
+            }
+          } catch {
+            reply = 'Could not execute the next step right now.'
+          }
+          break
+        }
         if (user && /^(?:what were we doing|what was i doing|hum kya kar rahe the|kya padh rahe the|active task|current plan|previous task)$/.test(normTask)) {
           const wf = getActiveWorkflow()
           const rc = restoredAgentContextRef.current
