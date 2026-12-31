@@ -367,3 +367,31 @@ class MockExam(Base):
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class StemInteraction(Base):
+    """Persisted deterministic STEM problem solving history owned by a single student."""
+
+    __tablename__ = "stem_interactions"
+    __table_args__ = (
+        UniqueConstraint("user_id", "request_key", name="uq_stem_interaction_user_key"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    topic_id: Mapped[int | None] = mapped_column(ForeignKey("topics.id", ondelete="SET NULL"), nullable=True, index=True)
+    subject: Mapped[str] = mapped_column(String(40))
+    problem_type: Mapped[str] = mapped_column(String(60))
+    params: Mapped[dict] = mapped_column(JSON, default=dict)
+    answer: Mapped[str] = mapped_column(Text)
+    unit: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    spoken_summary: Mapped[str] = mapped_column(Text)
+    steps: Mapped[list] = mapped_column(JSON, default=list)
+    step_index: Mapped[int] = mapped_column(Integer, default=0)
+    # Distinct evidence states; viewing a solution NEVER awards mastery.
+    event_type: Mapped[str] = mapped_column(String(30), default="solution_requested")
+    student_attempt: Mapped[str | None] = mapped_column(String(240), nullable=True)
+    is_correct: Mapped[bool | None] = mapped_column(nullable=True)
+    request_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())

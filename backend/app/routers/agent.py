@@ -59,6 +59,8 @@ ALLOWED_ACTIONS = {
     "open_exams",
     "open_stem",
     "stem_solve",
+    "stem_resume",
+    "stem_history",
     "create_mock_exam",
     "resume_mock_exam",
     "exam_time_remaining",
@@ -116,6 +118,8 @@ Rules:
 - If the student wants to know what to study next, their weak areas, or revision recommendations, use action="adaptive_recommendations".
 - If the student wants to open the mock exams page, use action="open_exams".
 - If the student wants to open the deterministic STEM Lab (without giving specific numbers/equation), use action="open_stem".
+- If the student wants to continue or repeat their previous STEM problem/solution, use action="stem_resume".
+- If the student asks to see or hear their STEM problem history, use action="stem_history".
 - If the student gives a concrete STEM problem with values to solve directly in conversation, use action="stem_solve" and set "stem_params" to the matching solver object (NEVER compute the answer yourself in "reply"). Supported "problem_type" values in stem_params:
   - math_expression: {{"problem_type":"math_expression","expression":"..."}}
   - math_quadratic: {{"problem_type":"math_quadratic","a":num,"b":num,"c":num}}

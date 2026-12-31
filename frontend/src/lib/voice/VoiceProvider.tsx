@@ -1619,6 +1619,38 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
               reply = agent.reply || say('opening', lang, 'STEM Lab')
               break
             }
+            if (agent.action === 'stem_resume') {
+              try {
+                const latest = await api.get<{
+                  interaction_id: number
+                  subject: string
+                  problem_type: string
+                  answer: string
+                  unit: string | null
+                  spoken_summary: string
+                  steps: { index: number; label: string; expression: string; explanation: string }[]
+                  step_index: number
+                }>('/api/stem/latest')
+                activeStemRef.current = { solution: latest, stepIndex: latest.step_index ?? 0 }
+                reply = `Resuming your previous ${latest.subject} problem. ${latest.spoken_summary}`
+              } catch (e) {
+                reply = e instanceof ApiError && e.status === 404
+                  ? 'You do not have a previous STEM problem saved yet.'
+                  : 'Could not load your previous STEM problem right now.'
+              }
+              break
+            }
+            if (agent.action === 'stem_history') {
+              try {
+                const items = await api.get<{ subject: string; answer: string; event_type: string }[]>('/api/stem/history?limit=5')
+                reply = items.length === 0
+                  ? 'You have not solved any STEM problems yet.'
+                  : `Your last ${items.length} STEM problem(s): ` + items.map((it, i) => `${i + 1}. ${it.subject}: ${it.answer} (${it.event_type})`).join('; ') + '.'
+              } catch {
+                reply = 'Could not load your STEM history right now.'
+              }
+              break
+            }
             if (agent.action === 'stem_solve' && agent.stem_params) {
               try {
                 const sol = await api.post<{

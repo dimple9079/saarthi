@@ -1,7 +1,7 @@
 # SAARTHI — Build State & Verification Evidence
 
 **Branch:** `integration/dec30-recovery`  
-**Database:** PostgreSQL 18 (`127.0.0.1:5432`, schema at Alembic head `d4e5f6a7b8c9`, seeded idempotently: 105 chapters, 19 showcase topics, 11 approved, 9 in review, 120 questions)  
+**Database:** PostgreSQL 18 (`127.0.0.1:5432`, schema at Alembic head `e6f7a8b9c0d1`, seeded idempotently: 105 chapters, 19 showcase topics, 11 approved, 9 in review, 120 questions)  
 **LLM Provider:** `openai_compatible:gemini-3.5-flash-lite` (configured via untracked, gitignored `backend/.env`)  
 **Braille Runtime:** `lou_translate (Liblouis) 3.40.0` at `C:\Users\sirvi\AppData\Local\Programs\liblouis` (User `PATH` + `LOUIS_TABLEPATH`)
 
@@ -83,9 +83,18 @@
 - `frontend/src/lib/voice/conversationalStem.test.tsx`: Verified in-conversation `POST /api/stem/solve` execution without leaving `/` plus `next step` / `previous step` / `explain the second step again` (`5/5` files, **`244/244` Vitest passed**; build exit **`0`**, `80` modules, `385 ms`).
 - **Live Gemini + PostgreSQL 18 verification:** `"Find the roots of x squared minus 5x plus 6 equals 0"` → `POST /api/agent/command` `200` (`3827 ms`, `action=stem_solve`, `stem_params={'problem_type': 'math_quadratic', 'a': 1, 'b': -5, 'c': 6}`) → `POST /api/stem/solve` `200` (`answer=x = 3, 2`, `verified=True`); temp user cleaned up (`CLEANUP_M42: OK`).
 
+## Milestone 4.3 — Persistent STEM Learning Intelligence
+
+- `backend/app/models.py` + `backend/alembic/versions/e6f7a8b9c0d1_stem_interactions.py`: Added `StemInteraction` (`stem_interactions`, unique `(user_id, request_key)`). Applied cleanly to PostgreSQL 18 (`e6f7a8b9c0d1 (head)`).
+- `backend/app/stem/engine.py`: Added deterministic `check_explanation_consistency(solution_answer, explanation)` checking key numeric values in supplementary AI Teacher prose.
+- `backend/app/routers/stem.py`: Persisted `POST /api/stem/solve` with idempotent `Idempotency-Key`/`request_key`, plus `GET /api/stem/history`, `GET /api/stem/latest`, `PATCH /api/stem/{id}/step` (`event_type="solution_viewed"`, never mastery), `POST /api/stem/{id}/attempt` (`attempted`/`correct`), and `POST /api/stem/{id}/check-explanation`.
+- `backend/app/routers/agent.py` + `frontend/src/lib/voice/VoiceProvider.tsx`: Added `"stem_resume"` and `"stem_history"` actions for cross-session/device continuity without leaving the conversation.
+- `backend/tests/test_stem.py`: Verified persistence, idempotency, step updates, attempt evaluation, consistency check, and cross-student `404` isolation (`test_stem` + `test_agent` + `test_mock_exams` = **`20/20`, `1.358s`**).
+- Frontend build exit **`0`** (`80` modules, `380 ms`); Vitest focused = **`4/4` files, `32/32` passed**.
+
 ## Next Concrete Task
 
-1. Review and commit Milestone 4.2 changes on `integration/dec30-recovery` when ready.
-2. Perform **real-world accessibility testing** (physical NVDA + live microphone + browser TTS + blind-student walkthrough including `/exams`, `/stem`, and in-conversation STEM follow-ups).
+1. Review and commit Milestone 4.3 changes on `integration/dec30-recovery` when ready.
+2. Perform **real-world accessibility testing** (physical NVDA + live microphone + browser TTS + blind-student walkthrough including `/exams`, `/stem`, and persistent STEM resume).
 3. Complete independent subject-teacher review for the 4 review-gated showcase chapters (`Current Electricity`, `Straight Lines`, `Chemical Bonding and Molecular Structure`, `Cell: The Unit of Life`) and `Electrochemistry` (Daniell cell).
-4. Optional next engineering enhancement: per-question time tracking and rubric-grounded subjective grading beyond `app.grading.grade()`, or persisting STEM-solution-viewed signals in `TopicProgress`.
+4. Optional next engineering enhancement: fold `StemInteraction` `attempted`/`correct` signals directly into `adaptive.py` recommendations, and add per-question time tracking / rubric-grounded subjective grading.

@@ -3,10 +3,15 @@ import unittest
 
 from fastapi.testclient import TestClient
 
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.db import get_db
 from app.deps import require_student
 from app.main import app
-from app.models import User
-from app.stem.engine import StemError, safe_eval_numeric
+from app.models import Base, User
+from app.stem.engine import StemError, check_explanation_consistency, safe_eval_numeric
 from app.stem.solvers import (
     analyze_graph_points,
     balance_chemical_equation,
@@ -94,10 +99,29 @@ class StemSolverUnitTests(unittest.TestCase):
 
 class StemApiTests(unittest.TestCase):
     def setUp(self):
+        self.engine = create_engine(
+            "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
+        )
+        Base.metadata.create_all(self.engine)
+        self.SessionLocal = sessionmaker(bind=self.engine, autoflush=False, expire_on_commit=False)
+        with self.SessionLocal() as db:
+            db.add(User(id=99, email="s@test.app", display_name="Test A", password_hash="x", role="student", class_level=12))
+            db.add(User(id=100, email="s2@test.app", display_name="Test B", password_hash="x", role="student", class_level=12))
+            db.commit()
+
+        def _get_db():
+            db = self.SessionLocal()
+            try:
+                yield db
+            finally:
+                db.close()
+
+        app.dependency_overrides[get_db] = _get_db
         self.client = TestClient(app)
 
     def tearDown(self):
         app.dependency_overrides.clear()
+        self.engine.dispose()
 
     def test_requires_auth_and_csrf_header(self):
         r_csrf = self.client.post("/api/stem/solve", json={"problem_type": "physics_force", "mass_kg": 2, "acceleration_ms2": 3})
@@ -145,6 +169,52 @@ class StemApiTests(unittest.TestCase):
         self.assertEqual(clean, {"problem_type": "chemistry_balance", "equation": "H2 + O2 -> H2O"})
         self.assertIsNone(_sanitize_stem_params({"problem_type": "exec_python", "code": "1+1"}))
         self.assertIsNone(_sanitize_stem_params("not a dict"))
+
+    def test_persistence_idempotency_step_attempt_isolation_and_consistency(self):
+        hdr = {"X-Requested-With": "saarthi"}
+        student_a = User(id=99, email="s@test.app", display_name="Test A", password_hash="x", role="student", class_level=12)
+        student_b = User(id=100, email="s2@test.app", display_name="Test B", password_hash="x", role="student", class_level=12)
+        app.dependency_overrides[require_student] = lambda: student_a
+
+        # Solve with request_key (idempotent retry)
+        r1 = self.client.post("/api/stem/solve", headers={**hdr, "Idempotency-Key": "k-1"}, json={"problem_type": "math_quadratic", "a": 1, "b": -5, "c": 6})
+        self.assertEqual(r1.status_code, 200)
+        iid = r1.json()["interaction_id"]
+        self.assertFalse(r1.json()["duplicate"])
+        self.assertEqual(r1.json()["event_type"], "solution_requested")
+
+        r2 = self.client.post("/api/stem/solve", headers={**hdr, "Idempotency-Key": "k-1"}, json={"problem_type": "math_quadratic", "a": 1, "b": -5, "c": 6})
+        self.assertEqual(r2.json()["interaction_id"], iid)
+        self.assertTrue(r2.json()["duplicate"])
+
+        # Step update marks solution_viewed (never mastery)
+        st = self.client.patch(f"/api/stem/{iid}/step", headers=hdr, json={"step_index": 1})
+        self.assertEqual(st.status_code, 200)
+        self.assertEqual(st.json()["step_index"], 1)
+        self.assertEqual(st.json()["event_type"], "solution_viewed")
+
+        # Independent attempt evaluation (wrong then right)
+        bad_att = self.client.post(f"/api/stem/{iid}/attempt", headers=hdr, json={"answer": "x = 9, 9"})
+        self.assertFalse(bad_att.json()["is_correct"])
+        self.assertEqual(bad_att.json()["event_type"], "attempted")
+
+        ok_att = self.client.post(f"/api/stem/{iid}/attempt", headers=hdr, json={"answer": "x=3,2"})
+        self.assertTrue(ok_att.json()["is_correct"])
+        self.assertEqual(ok_att.json()["event_type"], "correct")
+
+        # Deterministic explanation consistency check
+        good_chk = check_explanation_consistency("x = 3, 2", "The two real roots are 3 and 2.")
+        self.assertTrue(good_chk["consistent"])
+        bad_chk = check_explanation_consistency("x = 3, 2", "The root is 7.")
+        self.assertFalse(bad_chk["consistent"])
+        self.assertEqual(bad_chk["missing_values"], ["3", "2"])
+
+        # Cross-student isolation
+        app.dependency_overrides[require_student] = lambda: student_b
+        self.assertEqual(self.client.get("/api/stem/latest").status_code, 404)
+        self.assertEqual(self.client.get("/api/stem/history").json(), [])
+        self.assertEqual(self.client.patch(f"/api/stem/{iid}/step", headers=hdr, json={"step_index": 0}).status_code, 404)
+        self.assertEqual(self.client.post(f"/api/stem/{iid}/attempt", headers=hdr, json={"answer": "x=3,2"}).status_code, 404)
 
 
 if __name__ == "__main__":

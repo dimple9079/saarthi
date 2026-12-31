@@ -94,3 +94,16 @@ def safe_eval_numeric(expr: str) -> float:
         raise StemError("Only numeric constants and basic operators (+, -, *, /, ^) are allowed.")
 
     return _eval(tree)
+
+
+def check_explanation_consistency(solution_answer: str, explanation: str) -> dict[str, Any]:
+    """Deterministically verify that supplementary AI Teacher prose preserves key numeric values."""
+    import re
+
+    nums = list(dict.fromkeys(re.findall(r"-?\d+(?:\.\d+)?", solution_answer)))
+    missing = [n for n in nums if n not in explanation]
+    return {
+        "consistent": len(missing) == 0,
+        "expected_values": nums,
+        "missing_values": missing,
+    }
