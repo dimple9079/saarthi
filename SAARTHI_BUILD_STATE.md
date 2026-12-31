@@ -389,8 +389,44 @@
   - **Frontend production build (`tsc -b && vite build`):** Exit `0` (`83` modules, `372 ms`).
   - **Focused Vitest (`VoiceProvider` + `contextRestore`):** **`2/2` files, `29/29` tests passed (`2.46s`)**.
 
+## Milestone 7.4 — Unified Learning Intelligence Integration
+
+- `backend/app/ai/tools.py`: Extended `TOOL_REGISTRY` (zero duplication, zero new migrations) with 4 deep intelligence tools returning **verified backend outputs**, not just navigation URLs:
+  1. `teacher_explain` (`TeacherExplainToolArgs`): Calls `app.ai.teacher.ask()` directly with approved-only `topic_id`, `language`, `explanation_mode`, and student-isolated adaptive context; preserves all grounding guards and `SourceRef` attribution.
+  2. `stem_solve` (`StemToolArgs`): Calls existing deterministic solvers (`app.stem.solvers`), persists `StemInteraction` (`event_type='solution_requested'`, never awards mastery), and enforces `request_key` idempotency (`duplicate=True`).
+  3. `practice_question` (`TopicToolArgs`): Selects an approved practice question (prioritizing unseen for this student) without leaking `correct_option`.
+  4. `exam_status` (`EmptyToolArgs`): Queries student-owned `MockExam` rows (`total_exams`, `in_progress_exam_id`, `latest_score`, `latest_passed`).
+  - Also fixed `AdaptiveSummary.diagnoses`, `TopicDiagnosis.status != "insufficient_evidence"`, and `Recommendation.action_type` field mappings in `tools.py`.
+- `backend/tests/test_unified_tools.py`: Added tests covering the unified 6-step workflow (`open_topic` → `teacher_explain` → `stem_solve` → `adaptive_recommendations` → `practice_question` → `exam_status`), `StemInteraction` non-mastery persistence, `request_key` idempotency, student isolation, and unapproved-topic rejection.
+- **Verification:**
+  - **Deterministic backend regression** (`test_unified_tools`, `test_agent_orchestrator`, `test_agent`, `test_stem`, `test_mock_exams`, `test_adaptive`, `test_personal_teacher`): **`40/40` passed (`1.508s`)**.
+  - **Live Gemini (`gemini-3.5-flash-lite`) + PostgreSQL 18 6-step unified workflow (`2084 ms` total):**
+    - `STEP 1 open_topic`: `completed` (`topic_id=1`)
+    - `STEP 2 teacher_explain` (`1953 ms` live Gemini): `completed` (`outcome='answered'`, `grounded=True`)
+    - `STEP 3 stem_solve`: `completed` (`answer='v = 10 m/s, s = 25 m'`, `deterministic=True`)
+    - `STEP 4 adaptive_recommendations`: `completed` (`count=1`)
+    - `STEP 5 practice_question`: `completed` (`question_id=1`, `correct_option` withheld)
+    - `STEP 6 exam_status`: `completed` (`total_exams=0`)
+    - Temp user cleaned up (`CLEANUP_M74: 1`).
+
+## Milestone 7.4.1 — Real Unified Learning Journey E2E
+
+- `frontend/e2e/agent-unified-learning.spec.ts`: Added real Chromium E2E running against live FastAPI + PostgreSQL 18 + live **Gemini (`gemini-3.5-flash-lite`)** (zero mocks):
+  - Creates a persisted 6-step unified execution (`open_topic`, `teacher_explain`, `stem_solve`, `adaptive_recommendations`, `practice_question`, `exam_status`) for approved Topic 1 (`Position and displacement`).
+  - Runs Steps 1–2 via real CommandBar (`"Start that plan"` → `/topics/1`, `/topics/1/ask`) verifying live Gemini `outcome='answered'`, `grounded=true`, and approved `sources`.
+  - Reloads the real browser mid-workflow verifying NO auto-execution (`status='partial'`, `completed=2`, `remaining=4`) and accurate `"What has been completed"` live announcement.
+  - Runs Steps 3–6 sequentially via CommandBar verifying deterministic STEM (`v = 10 m/s`, `event_type='solution_requested'`), `adaptive_recommendations`, `practice_question` with zero `correct_option` leak, and read-only `exam_status` (`total_exams=0`).
+  - Separately verifies `POST /api/exams` (creation using Topic 1's real `chapter_id`, `status='in_progress'`) and `POST /api/exams/{id}/submit` (`status='submitted'`, idempotent key) so `exam_status` is never conflated with exam creation/grading.
+- **Verification:**
+  - Frontend production build (`tsc -b && vite build`): Exit `0` (`83` modules, `478 ms`).
+  - Full frontend Vitest (unsandboxed): **`38/38` files, `510/510` tests passed** (`14.62s`).
+  - Live Chromium E2E (`e2e/agent-unified-learning.spec.ts`): **`1/1` passed (`5.4s`, total `6.5s`)**; `CLEANUP_USERS: 1`.
+- **Honest scope limitations:**
+  - `backend/app/stem/solvers.py` does not currently include a **matrix multiplication** solver (supported deterministic solvers remain `math_expression`, `math_quadratic`, `math_derivative`, `physics_kinematics`, `physics_ohms_law`, `physics_force`, `chemistry_balance`, `chemistry_half_life`, `biology_punnett`, and `graph_analyze`).
+  - Exam **grading-result verification** is not established by the `agent-unified-learning.spec.ts` evidence alone (it verifies creation `status='in_progress'`, submission `status='submitted'`, and separate `exam_status` read-only retrieval).
+
 ## Next Concrete Task
 
-1. Review and commit Milestone 7.3 + 7.3.1 changes (`8` files: 4 modified + 4 new) on `integration/dec30-recovery` when ready.
+1. Review and commit Milestone 7.4 + 7.4.1 changes (`4` files: 2 modified + 2 new) on `integration/dec30-recovery` when ready.
 2. Execute the **manual NVDA / JAWS / Windows speech / Braille display / embosser / blind-student usability checklist** above.
 3. Complete independent subject-teacher review for the 4 review-gated showcase chapters (`Current Electricity`, `Straight Lines`, `Chemical Bonding and Molecular Structure`, `Cell: The Unit of Life`) and `Electrochemistry` (Daniell cell).
