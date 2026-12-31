@@ -113,9 +113,28 @@
   - `guided`: `200` (`4861 ms`), retrieval succeeded; safety guard (`LOW_QUALITY_MESSAGE`) honestly fell back to verbatim approved passages.
   - Student B remained isolated (`has_evidence=False`, `stem_attempts_total=0`); temp users cleaned up (`CLEANUP_M5V`).
 
+## Milestone 5.0.1 — Grounded Teaching Strategy Reliability
+
+- **Root cause reproduced:** Live diagnostic on Topic 1 (`Position and displacement`) proved `guided` (and `analogy`) drafts occasionally introduced illustrative numbers absent from approved passages (e.g., `ungrounded_numbers: {'5'}`), triggering the strict `LOW_QUALITY_MESSAGE` guard.
+- `backend/app/ai/teacher.py`:
+  - Tightened `DEPTH_RULES["analogy"]`, `DEPTH_RULES["guided"]`, and `DEPTH_RULES["alternative"]` to use qualitative wording without inventing numbers.
+  - Added **controlled single-retry regeneration** (max 1 retry) only when `ungrounded_numbers()` is non-empty, passing the offending numbers back to rewrite qualitatively and running the **exact same full validation guards** on the regenerated draft. Zero safety checks weakened.
+- `backend/tests/test_personal_teacher.py`: Added `test_controlled_retry_regenerates_without_ungrounded_numbers`.
+- **Backend regression suite:** `test_personal_teacher` + `test_ai_teacher_history` + `test_ai_teacher_upgrade` + `test_adaptive` + `test_stem` + `test_agent` → **`35/35` passed (`0.980s`)**.
+- **Live 7/7 mode verification (PostgreSQL 18 + `gemini-3.5-flash-lite`, Topic 1 `Position and displacement`, after adding `"exam"` to topic-scoped fallback):**
+  - `simple`: `200` (`2797 ms`), **`answered`**, `sources=4`
+  - `detailed`: `200` (`5012 ms`), **`answered`**, `sources=4`
+  - `example`: `200` (`4869 ms`), **`answered`**, `sources=2`
+  - `exam`: `200` (`1772 ms`), **`answered`**, `sources=4`
+  - `alternative`: `200` (`2618 ms`), **`answered`**, `sources=4`
+  - `analogy`: `200` (`6313 ms`), **`answered`**, `sources=2`
+  - `guided`: `200` (`7832 ms`), **`answered`**, `sources=2`
+  - Regression: `test_personal_teacher` + `test_ai_teacher_history` + `test_ai_teacher_upgrade` → **`14/14` passed (`0.337s`)**.
+  - Cleanup: `CLEANUP_M502: removed 1 temp users`.
+
 ## Next Concrete Task
 
-1. Review and commit Milestone 5 changes on `integration/dec30-recovery` when ready.
+1. Review and commit Milestone 5.0.1 changes on `integration/dec30-recovery` when ready.
 2. Perform **real-world accessibility testing** (physical NVDA + live microphone + browser TTS + blind-student walkthrough including `/exams`, `/stem`, `/ask`, and persistent STEM resume).
 3. Complete independent subject-teacher review for the 4 review-gated showcase chapters (`Current Electricity`, `Straight Lines`, `Chemical Bonding and Molecular Structure`, `Cell: The Unit of Life`) and `Electrochemistry` (Daniell cell).
-4. Optional next engineering enhancement: expose the new `analogy` / `guided` / `alternative` modes in `AskTeacherPage.tsx` UI controls.
+4. Optional next engineering enhancement: add `exam` to the topic-scoped retrieval fallback tuple in `teacher.py` and expose `analogy`/`guided`/`alternative` in `AskTeacherPage.tsx`.

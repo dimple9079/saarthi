@@ -43,9 +43,21 @@ DEPTH_RULES = {
     "detailed": "Give a thorough step-by-step explanation covering definitions, physical/mathematical meaning, assumptions, units, and signs.",
     "example": "Teach primarily using a clear example grounded in the approved passages. Do not invent new numerical values not present in the passages.",
     "exam": "Frame the answer for CBSE Class XI-XII exams: concise definition, key formula with SI units, step-by-step points, and one common misconception or mistake to avoid.",
-    "analogy": "Explain the concept using a non-visual real-world everyday analogy suitable for a blind student. Do not invent numerical values not present in the approved passages.",
-    "guided": "Guide the student step by step using one short diagnostic question or hint WITHOUT immediately revealing the final answer.",
-    "alternative": "Explain using a different mental model or angle than a textbook definition so repeated confusion is resolved clearly.",
+    "analogy": (
+        "Explain the concept using a non-visual real-world everyday analogy suitable for a blind student "
+        "(for example, familiar locations like a doorway, corridor, or desk). Clearly separate the analogy from "
+        "approved textbook facts, state what corresponds to the concept, and mention any limitation briefly. "
+        "Use qualitative words only — do NOT introduce ANY numbers or counts that are not in the approved passages."
+    ),
+    "guided": (
+        "Guide the student step by step with ONE concise hint and ONE focused diagnostic question based on the "
+        "approved passages, WITHOUT immediately revealing the final answer. Use qualitative wording only — do NOT "
+        "introduce ANY illustrative numbers, distances, or step counts that are not in the approved passages."
+    ),
+    "alternative": (
+        "Explain using a different mental model or angle than a textbook definition so repeated confusion is resolved clearly. "
+        "Do NOT invent numbers that are not in the approved passages."
+    ),
 }
 
 SYSTEM_PROMPT = """You are the AI Teacher in SAARTHI, a voice-first STEM tutor for blind CBSE Class XI and XII Science students who use screen readers.
@@ -273,8 +285,8 @@ def ask(
             last_user = next((m.content for m in reversed(safe_history) if m.role == "user"), "")
             if last_user:
                 result = retrieve(passages, last_user, topic_id=topic_id)
-        if not result.relevant and topic_id is not None and current_topic_title and mode in ("analogy", "guided", "alternative"):
-            # Pedagogy/strategy wording ("analogy", "real life", "hint", "without telling") is absent from textbooks.
+        if not result.relevant and topic_id is not None and current_topic_title and mode in ("analogy", "guided", "alternative", "exam"):
+            # Pedagogy/strategy wording ("analogy", "real life", "hint", "without telling", "CBSE exam") is absent from textbooks.
             # Retry strictly within the open approved topic using its title; never bypass approved-content grounding.
             result = retrieve(passages, current_topic_title, topic_id=topic_id)
     if not result.relevant:
@@ -333,21 +345,54 @@ def ask(
             topic_shift_detected=topic_shift,
         )
 
-    cited: list[int] = []
-    m = re.search(r"Sources?\s*[:：]\s*(.+)$", raw, flags=re.IGNORECASE | re.DOTALL)
-    body = raw
-    if m:
-        cited = [int(n) for n in re.findall(r"\d+", m.group(1)) if 1 <= int(n) <= len(result.passages)]
-        body = raw[: m.start()]
-    body = re.sub(r"\s*\[\d+(?:\s*,\s*\d+)*\]", "", body)  # inline citation markers read badly aloud
-    math_res = verify_calculations(body)
+    def _parse_and_validate(raw_text: str):
+        cited_idx: list[int] = []
+        match = re.search(r"Sources?\s*[:：]\s*(.+)$", raw_text, flags=re.IGNORECASE | re.DOTALL)
+        parsed_body = raw_text
+        if match:
+            cited_idx = [int(n) for n in re.findall(r"\d+", match.group(1)) if 1 <= int(n) <= len(result.passages)]
+            parsed_body = raw_text[: match.start()]
+        parsed_body = re.sub(r"\s*\[\d+(?:\s*,\s*\d+)*\]", "", parsed_body)
+        m_res = verify_calculations(parsed_body)
+        bad_nums = ungrounded_numbers(parsed_body, context)
+        return parsed_body, cited_idx, m_res, bad_nums
+
+    body, cited, math_res, bad_nums = _parse_and_validate(raw)
     if math_res.discrepancies:
         fb = _passage_fallback(result, MATH_ERROR_MESSAGE, provider.name, latency, max_passages=8 if quick_explain else 2)
         fb.explanation_mode = mode
         fb.topic_shift_detected = topic_shift
         fb.math_checks = math_res.checked
         return fb
-    if is_degenerate(body) or script_mismatch(body, language) or ungrounded_numbers(body, context):
+
+    # Controlled single-retry regeneration when only ungrounded illustrative numbers caused rejection.
+    # Full revalidation still runs on the regenerated response; never weakens safety checks.
+    if bad_nums and not is_degenerate(body) and not script_mismatch(body, language):
+        retry_nums = ", ".join(sorted(bad_nums)[:6])
+        retry_messages = [
+            *messages,
+            ChatMessage("assistant", raw[:600]),
+            ChatMessage(
+                "user",
+                f"Your previous draft included number(s) not present in the approved passages ({retry_nums}). "
+                "Rewrite using qualitative words only with NO ungrounded numbers, preserving all grounding rules and the Sources line.",
+            ),
+        ]
+        try:
+            retry_raw = provider.complete(retry_messages)
+            latency += int((time.monotonic() - t0) * 1000) - latency
+            if not (SENTINEL in retry_raw.upper().replace(" ", "_")[:40] or retry_raw.strip().upper().startswith("NO_ANSWER")):
+                body, cited, math_res, bad_nums = _parse_and_validate(retry_raw)
+        except LLMUnavailable:
+            pass
+        if math_res.discrepancies:
+            fb = _passage_fallback(result, MATH_ERROR_MESSAGE, provider.name, latency, max_passages=8 if quick_explain else 2)
+            fb.explanation_mode = mode
+            fb.topic_shift_detected = topic_shift
+            fb.math_checks = math_res.checked
+            return fb
+
+    if is_degenerate(body) or script_mismatch(body, language) or bad_nums:
         fb = _passage_fallback(result, LOW_QUALITY_MESSAGE, provider.name, latency, max_passages=8 if quick_explain else 2)
         fb.explanation_mode = mode
         fb.topic_shift_detected = topic_shift
