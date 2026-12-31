@@ -246,3 +246,24 @@ class AgentOrchestratorTests(unittest.TestCase):
         res = self.client.post(f"/api/agent/executions/{ex_id}/step", headers=self.hdr).json()
         self.assertEqual(res["steps"][0]["status"], "failed")
         self.assertIn("not an approved", res["steps"][0]["error"])
+
+    def test_max_retry_cap_persists_failure_and_prompt_injection_rejected(self):
+        r = self.client.post("/api/agent/executions", headers=self.hdr, json={
+            "request_key": "retry-cap-1",
+            "steps": [{"tool": "open_topic", "args": {"topic_id": self.t_draft_id}}],
+        })
+        ex_id = r.json()["id"]
+        # Exhaust 3 allowed attempts
+        for _ in range(3):
+            self.client.post(f"/api/agent/executions/{ex_id}/step", headers=self.hdr)
+        capped = self.client.post(f"/api/agent/executions/{ex_id}/step", headers=self.hdr).json()
+        self.assertEqual(capped["status"], "failed")
+        self.assertEqual(capped["steps"][0]["attempts"], 3)
+        self.assertIn("Maximum retry attempts", capped["steps"][0]["error"])
+
+        # Prompt-injection style tool/arg attempts are strictly rejected (422)
+        inj = self.client.post("/api/agent/executions", headers=self.hdr, json={
+            "request_key": "inj-1",
+            "steps": [{"tool": "open_topic", "args": {"topic_id": self.t_ok_id, "sql": "SELECT * FROM users"}}],
+        })
+        self.assertEqual(inj.status_code, 422)

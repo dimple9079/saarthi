@@ -20,6 +20,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Header, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy.orm.attributes import flag_modified
 
@@ -726,7 +727,16 @@ def create_execution(
         current_index=0,
     )
     db.add(row)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        existing = db.scalar(
+            select(AgentExecution).where(AgentExecution.user_id == user.id, AgentExecution.request_key == key)
+        )
+        if existing is not None:
+            return _execution_out(existing, duplicate=True)
+        raise
     db.refresh(row)
     return _execution_out(row)
 
@@ -745,7 +755,9 @@ def get_latest_execution(db: Session = Depends(get_db), user: User = Depends(req
 @router.get("/executions/{execution_id}", response_model=ExecutionOut)
 def get_execution(execution_id: int, db: Session = Depends(get_db), user: User = Depends(require_student)) -> ExecutionOut:
     row = db.scalar(
-        select(AgentExecution).where(AgentExecution.id == execution_id, AgentExecution.user_id == user.id)
+        select(AgentExecution)
+        .where(AgentExecution.id == execution_id, AgentExecution.user_id == user.id)
+        .with_for_update()
     )
     if row is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Execution not found.")
@@ -759,7 +771,9 @@ def run_next_execution_step(
     user: User = Depends(require_student),
 ) -> ExecutionOut:
     row = db.scalar(
-        select(AgentExecution).where(AgentExecution.id == execution_id, AgentExecution.user_id == user.id)
+        select(AgentExecution)
+        .where(AgentExecution.id == execution_id, AgentExecution.user_id == user.id)
+        .with_for_update()
     )
     if row is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Execution not found.")
@@ -783,9 +797,11 @@ def run_next_execution_step(
     step = steps[target_idx]
     attempts = int(step.get("attempts") or 0)
     if attempts >= MAX_STEP_ATTEMPTS:
-        step["status"] = "failed"
-        step["error"] = "Maximum retry attempts reached."
-        row.steps = steps
+        exhausted_step = {**step, "status": "failed", "error": "Maximum retry attempts reached.", "updated_at": _utcnow().isoformat()}
+        updated_steps = [dict(s) for s in steps]
+        updated_steps[target_idx] = exhausted_step
+        row.steps = updated_steps
+        flag_modified(row, "steps")
         row.status = "failed"
         row.lease_expires_at = None
         db.commit()
@@ -805,6 +821,10 @@ def run_next_execution_step(
 
     try:
         result = execute_tool(db, user, step["tool"], step.get("args"))
+        # Re-read status in case student cancelled while this step was running.
+        db.refresh(row)
+        if row.status == "cancelled":
+            return _execution_out(row)
         completed_step = {
             **step,
             "status": "completed",
@@ -846,7 +866,9 @@ def cancel_execution(
     user: User = Depends(require_student),
 ) -> ExecutionOut:
     row = db.scalar(
-        select(AgentExecution).where(AgentExecution.id == execution_id, AgentExecution.user_id == user.id)
+        select(AgentExecution)
+        .where(AgentExecution.id == execution_id, AgentExecution.user_id == user.id)
+        .with_for_update()
     )
     if row is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Execution not found.")
@@ -873,7 +895,9 @@ def replace_pending_step(
     user: User = Depends(require_student),
 ) -> ExecutionOut:
     row = db.scalar(
-        select(AgentExecution).where(AgentExecution.id == execution_id, AgentExecution.user_id == user.id)
+        select(AgentExecution)
+        .where(AgentExecution.id == execution_id, AgentExecution.user_id == user.id)
+        .with_for_update()
     )
     if row is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Execution not found.")

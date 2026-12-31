@@ -425,8 +425,27 @@
   - `backend/app/stem/solvers.py` does not currently include a **matrix multiplication** solver (supported deterministic solvers remain `math_expression`, `math_quadratic`, `math_derivative`, `physics_kinematics`, `physics_ohms_law`, `physics_force`, `chemistry_balance`, `chemistry_half_life`, `biology_punnett`, and `graph_analyze`).
   - Exam **grading-result verification** is not established by the `agent-unified-learning.spec.ts` evidence alone (it verifies creation `status='in_progress'`, submission `status='submitted'`, and separate `exam_status` read-only retrieval).
 
+## Milestone 7.5 — Agent Reliability, Safety & Production Hardening
+
+- **Four genuine production-hardening fixes in `backend/app/routers/agent.py`:**
+  1. **Duplicate concurrent create safety:** Wrapped `db.commit()` in `create_execution()` with `IntegrityError` handling (rolls back and returns existing execution with `duplicate=True` instead of HTTP `500`).
+  2. **Atomic row-level locking:** Added `.with_for_update()` on single-row `AgentExecution` queries (`get_execution`, `run_next_execution_step`, `cancel_execution`, `replace_pending_step`) for strict concurrent lease protection on PostgreSQL.
+  3. **Max-retry JSON dirty-tracking fix:** Assigned fresh `[dict(s) for s in steps]` + `flag_modified(row, "steps")` inside the `attempts >= MAX_STEP_ATTEMPTS` branch so `"Maximum retry attempts reached."` always persists on PostgreSQL.
+  4. **Mid-execution cancel race protection:** Re-reads `row.status` via `db.refresh(row)` after `execute_tool()` finishes so a step that was cancelled while running (e.g., slow Gemini call) never overwrites `cancelled` back to `partial` or `completed`.
+- `backend/tests/test_agent_orchestrator.py`: Added `test_max_retry_cap_persists_failure_and_prompt_injection_rejected` verifying 3-attempt cap persistence and `422` rejection of injected extra tool arguments (`{"sql": "SELECT * FROM users"}`).
+- **Verification (clearly separated):**
+  - **Deterministic / mocked backend regression** (`test_unified_tools`, `test_agent_orchestrator`, `test_agent`, `test_stem`, `test_mock_exams`, `test_adaptive`, `test_personal_teacher`): **`41/41` passed (`1.434s`)**.
+  - **Real PostgreSQL 18 concurrency stress test:** 5 simultaneous `POST /api/agent/executions` sharing one `Idempotency-Key` → **`statuses: [201, 201, 201, 201, 201], unique_ids: [11], dups: 4`** (`CLEANUP_M75: 1`).
+  - **Production build (`tsc -b && vite build`):** Exit `0` (`83` modules, `378 ms`).
+  - **Full frontend Vitest (unsandboxed):** **`38/38` files, `510/510` tests passed (`13.15s`)**.
+  - **Real Chromium agent E2E suite (3 specs, live FastAPI + PostgreSQL 18 + live Gemini):** **`3/3` passed (`10.5s`)** — `agent-context` (`2.2s`), `agent-orchestrator` (`2.0s`), `agent-unified-learning` (`5.1s`); `CLEANUP_USERS: 3`.
+- **Remaining honest limitations:**
+  - Matrix multiplication solver is not implemented in `backend/app/stem/solvers.py`.
+  - Exam grading-result verification is not established by `agent-unified-learning.spec.ts` alone.
+  - Physical NVDA / JAWS / Windows speech / Braille hardware / blind-student usability testing and independent teacher review of the 4 review-gated chapters + `Electrochemistry` remain pending.
+
 ## Next Concrete Task
 
-1. Review and commit Milestone 7.4 + 7.4.1 changes (`4` files: 2 modified + 2 new) on `integration/dec30-recovery` when ready.
+1. Review and commit Milestone 7.5 changes (`3` files modified) on `integration/dec30-recovery` when ready.
 2. Execute the **manual NVDA / JAWS / Windows speech / Braille display / embosser / blind-student usability checklist** above.
 3. Complete independent subject-teacher review for the 4 review-gated showcase chapters (`Current Electricity`, `Straight Lines`, `Chemical Bonding and Molecular Structure`, `Cell: The Unit of Life`) and `Electrochemistry` (Daniell cell).
