@@ -6,6 +6,7 @@ import {
   getOfflineLesson,
   getOfflineNote,
   getOfflinePracticeDraft,
+  getOfflineStorageUsageBytes,
   gradeOfflineAnswer,
   listOfflineBookmarks,
   listOfflineLessons,
@@ -14,6 +15,7 @@ import {
   removeOfflineLesson,
   saveOfflineGrant,
   saveOfflineLesson,
+  saveOfflineLessonSafe,
   saveOfflineNote,
   saveOfflinePracticeDraft,
   syncPendingEvents,
@@ -69,7 +71,7 @@ describe('Student-isolated offline learning storage and sync queue', () => {
     })
 
     const res = await syncPendingEvents(1, sender)
-    expect(res).toEqual({ synced: 1, failed: 1 })
+    expect(res).toEqual({ synced: 1, failed: 1, conflicts: 0 })
     expect(listPendingEvents(1).map((e) => e.request_key)).toEqual(['req-2'])
   })
 
@@ -130,5 +132,46 @@ describe('Student-isolated offline learning storage and sync queue', () => {
     saveOfflineGrant({ id: 9, display_name: 'Student Nine', class_level: 12 })
     clearOfflineGrant()
     expect(readOfflineGrant()).toBeNull()
+  })
+
+  it('handles QuotaExceededError, isolates storage usage, and preserves 409 conflicts', async () => {
+    saveOfflineLesson(1, {
+      topic_id: 21,
+      topic_title: 'Motion',
+      chapter_title: 'Ch 2',
+      subject_name: 'Physics',
+      summary: 'Summary',
+      sections: [],
+    })
+    expect(getOfflineStorageUsageBytes(1)).toBeGreaterThan(0)
+    expect(getOfflineStorageUsageBytes(2)).toBe(0)
+
+    const quotaSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      const e = new Error('Quota exceeded')
+      e.name = 'QuotaExceededError'
+      throw e
+    })
+    const failedSave = saveOfflineLessonSafe(1, {
+      topic_id: 22,
+      topic_title: 'Too Large',
+      chapter_title: 'Ch 2',
+      subject_name: 'Physics',
+      summary: 'Summary',
+      sections: [],
+    })
+    quotaSpy.mockRestore()
+    expect(failedSave).toEqual({ ok: false, reason: 'quota_exceeded' })
+    // Existing saved lesson remains intact
+    expect(getOfflineLesson(1, 21)?.topic_title).toBe('Motion')
+
+    enqueuePendingEvent(1, '/api/ai-teacher/teach/evaluate', { question_id: 1, response: '5' }, 'conf-1')
+    const conflictSender = async () => {
+      const e = new Error('Conflict') as Error & { status?: number }
+      e.status = 409
+      throw e
+    }
+    const syncRes = await syncPendingEvents(1, conflictSender)
+    expect(syncRes).toEqual({ synced: 0, failed: 0, conflicts: 1 })
+    expect(listPendingEvents(1)[0].conflict).toBe(true)
   })
 })

@@ -234,8 +234,16 @@
   - Real detected voices: **`5` total, `5` `localService: true`** (incl. `Microsoft David - English (United States)`, `Microsoft Ravi - English (India)`, `Microsoft Heera - English (India)`).
   - Verified full `context.setOffline(true)` reload, persistent speaking rate (`1.25×`), `Read lesson aloud` / `Pause` / `Resume` / `Stop` status announcements, and **zero external cloud TTS/STT requests** while offline (`CLEANUP_641: removed 1 temp users`).
 
+## Milestone 6.5 — Offline Production Hardening
+
+- `frontend/src/lib/offline.ts`:
+  - Added `saveOfflineLessonSafe()` returning explicit `{ ok: false, reason: 'quota_exceeded' | 'storage_unavailable' }` without deleting prior saved lessons.
+  - Added `getOfflineStorageUsageBytes(userId)` for student-isolated storage visibility.
+  - Hardened `syncPendingEvents()` with bounded exponential backoff (`next_retry_at`, capped at 60s), `attempts` / `last_error` tracking, and explicit **`409` conflict preservation** (`conflict: true`, returned in `{ synced, failed, conflicts }`).
+- `frontend/src/lib/offline.test.ts`: Added tests for `QuotaExceededError`, student-isolated byte usage, prior-lesson preservation on failure, and `409` conflict preservation.
+
 ## Next Concrete Task
 
-1. Review and commit Milestone 6.4.1 changes (`SAARTHI_BUILD_STATE.md`, `frontend/e2e/offline-narration.spec.ts`) on `integration/dec30-recovery` when ready.
+1. Review and commit Milestone 6.5 changes (`3` files) on `integration/dec30-recovery` when ready.
 2. Execute the **manual NVDA / JAWS / Windows speech / Braille display / embosser / blind-student usability checklist** above.
 3. Complete independent subject-teacher review for the 4 review-gated showcase chapters (`Current Electricity`, `Straight Lines`, `Chemical Bonding and Molecular Structure`, `Cell: The Unit of Life`) and `Electrochemistry` (Daniell cell).

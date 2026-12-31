@@ -34,6 +34,10 @@ export interface PendingOfflineEvent {
   endpoint: string
   payload: Record<string, unknown>
   created_at: string
+  attempts?: number
+  conflict?: boolean
+  next_retry_at?: number
+  last_error?: string
 }
 
 const lessonsKey = (userId: number) => `saarthi:offline:${userId}:lessons`
@@ -187,12 +191,39 @@ function writeJson(key: string, value: unknown): void {
   }
 }
 
-export function saveOfflineLesson(userId: number, lesson: Omit<OfflineLesson, 'saved_at'>): OfflineLesson {
+export function saveOfflineLessonSafe(
+  userId: number,
+  lesson: Omit<OfflineLesson, 'saved_at'>,
+): { ok: true; entry: OfflineLesson } | { ok: false; reason: 'quota_exceeded' | 'storage_unavailable' } {
   const entry: OfflineLesson = { ...lesson, saved_at: new Date().toISOString() }
   const map = readJson<Record<string, OfflineLesson>>(lessonsKey(userId), {})
   map[String(lesson.topic_id)] = entry
-  writeJson(lessonsKey(userId), map)
-  return entry
+  try {
+    window.localStorage.setItem(lessonsKey(userId), JSON.stringify(map))
+    return { ok: true, entry }
+  } catch (err) {
+    const isQuota = err instanceof Error && (err.name === 'QuotaExceededError' || /quota/i.test(err.message))
+    return { ok: false, reason: isQuota ? 'quota_exceeded' : 'storage_unavailable' }
+  }
+}
+
+export function getOfflineStorageUsageBytes(userId: number): number {
+  let total = 0
+  const keys = [lessonsKey(userId), queueKey(userId), bookmarksKey(userId), notesKey(userId), practiceKey(userId)]
+  try {
+    for (const k of keys) {
+      const val = window.localStorage.getItem(k)
+      if (val) total += val.length * 2
+    }
+  } catch {
+    return 0
+  }
+  return total
+}
+
+export function saveOfflineLesson(userId: number, lesson: Omit<OfflineLesson, 'saved_at'>): OfflineLesson {
+  const res = saveOfflineLessonSafe(userId, lesson)
+  return res.ok ? res.entry : { ...lesson, saved_at: new Date().toISOString() }
 }
 
 export function getOfflineLesson(userId: number, topicId: number): OfflineLesson | null {
@@ -240,29 +271,58 @@ export function listPendingEvents(userId: number): PendingOfflineEvent[] {
 export async function syncPendingEvents(
   userId: number,
   sender: (endpoint: string, payload: Record<string, unknown>) => Promise<unknown>,
-): Promise<{ synced: number; failed: number }> {
-  if (activeSyncUsers.has(userId)) return { synced: 0, failed: 0 }
+): Promise<{ synced: number; failed: number; conflicts: number }> {
+  if (activeSyncUsers.has(userId)) return { synced: 0, failed: 0, conflicts: 0 }
   const queue = listPendingEvents(userId)
-  if (!queue.length) return { synced: 0, failed: 0 }
+  if (!queue.length) return { synced: 0, failed: 0, conflicts: 0 }
   activeSyncUsers.add(userId)
   const remaining: PendingOfflineEvent[] = []
   let synced = 0
   let failed = 0
+  let conflicts = 0
+  const now = Date.now()
   try {
     for (const ev of queue) {
+      if (ev.conflict) {
+        conflicts += 1
+        remaining.push(ev)
+        continue
+      }
+      if (ev.next_retry_at && ev.next_retry_at > now) {
+        remaining.push(ev)
+        continue
+      }
       try {
         await sender(ev.endpoint, ev.payload)
         synced += 1
-      } catch {
-        failed += 1
-        remaining.push(ev)
+      } catch (err) {
+        const status = (err as { status?: number } | null)?.status
+        const attempts = (ev.attempts ?? 0) + 1
+        if (status === 409) {
+          conflicts += 1
+          remaining.push({
+            ...ev,
+            attempts,
+            conflict: true,
+            last_error: err instanceof Error ? err.message : 'Conflict',
+          })
+        } else {
+          failed += 1
+          const backoffMs = Math.min(60_000, 1000 * Math.pow(2, Math.min(attempts, 6)))
+          remaining.push({
+            ...ev,
+            attempts,
+            next_retry_at: Date.now() + backoffMs,
+            last_error: err instanceof Error ? err.message : 'Transient sync failure',
+          })
+        }
       }
     }
     writeJson(queueKey(userId), remaining)
   } finally {
     activeSyncUsers.delete(userId)
   }
-  return { synced, failed }
+  return { synced, failed, conflicts }
 }
 
 export function clearUserOfflineData(userId: number): void {
