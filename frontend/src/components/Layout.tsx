@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { api } from '../lib/api'
 import { useAuth } from '../lib/auth'
+import { clearUserOfflineData, syncPendingEvents } from '../lib/offline'
 import { useAnnounce } from '../lib/a11y'
 import { useTheme } from '../lib/theme'
 import { useScrollReveal } from '../lib/reveal'
@@ -22,21 +24,34 @@ export default function Layout() {
   useScrollReveal('main', location.pathname)
 
   useEffect(() => {
-    const goOnline = () => { setOnline(true); announce('Back online. Live AI Teacher and sync are available again.') }
+    const runSync = async () => {
+      if (!user) return
+      const res = await syncPendingEvents(user.id, (endpoint, payload) => api.post(endpoint, payload))
+      if (res.synced > 0 || res.failed > 0) {
+        announce(`Offline sync: ${res.synced} synced, ${res.failed} pending retry.`)
+      }
+    }
+    const goOnline = () => {
+      setOnline(true)
+      announce('Back online. Live AI Teacher and sync are available again.')
+      void runSync()
+    }
     const goOffline = () => { setOnline(false); announce('You are offline. Saved lessons remain available, while live AI Teacher requires connectivity.', 'assertive') }
     window.addEventListener('online', goOnline)
     window.addEventListener('offline', goOffline)
+    if (user && typeof navigator !== 'undefined' && navigator.onLine) void runSync()
     return () => {
       window.removeEventListener('online', goOnline)
       window.removeEventListener('offline', goOffline)
     }
-  }, [announce])
+  }, [announce, user])
 
   // Close the mobile menu whenever the route changes (a link inside it was followed).
   useEffect(() => { if (menuRef.current?.open) menuRef.current.close() }, [location.pathname])
 
   async function handleLogout() {
     menuRef.current?.close()
+    if (user) clearUserOfflineData(user.id)
     await logout()
     announce('You have signed out.')
     navigate('/login', { replace: true, state: null })

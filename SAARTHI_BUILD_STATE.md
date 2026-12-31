@@ -173,9 +173,59 @@
 - [ ] Physical Braille display / embosser check of generated `.brf` files (`ueb-g1`, `ueb-g2`, `hi`).
 - [ ] Blind-student usability session collecting real task-completion feedback.
 
+## Milestone 6.1 — Complete Offline Learning Experience
+
+- `frontend/src/pages/TopicPage.tsx`: Added accessible **"Save lesson offline"** / **"Saved offline (remove)"** button reusing `saveOfflineLesson` / `getOfflineLesson` / `removeOfflineLesson` (saves only approved lesson content) plus offline cached-copy fallback banner with `saved_at` timestamp when API fetch fails.
+- `frontend/src/components/Layout.tsx`: Wired automatic `syncPendingEvents()` on reconnect & authenticated mount (announcing synced/pending counts) and `clearUserOfflineData(user.id)` on logout so student data never leaks.
+- `frontend/e2e/offline.spec.ts`: Live Chromium E2E verifying saving an approved lesson offline, student-namespaced `localStorage` with zero secrets, and automatic cleanup on sign-out (**`1/1` passed, `2.1s`**, total `3.4s`).
+- Frontend build exit **`0`** (`81` modules, `493 ms`); Vitest focused **`2/2` files, `6/6` passed** (`offline.test.ts`, `App.routes.test.tsx`).
+
+## Milestone 6.2 — Offline-First PWA Shell & Bookmarks
+
+- `frontend/public/manifest.webmanifest`: Added installable PWA web manifest (`SAARTHI — Learning Atlas`, standalone display).
+- `frontend/public/sw.js`: Added versioned Service Worker (`saarthi-shell-v1`) caching app shell & static assets only (**strictly skips `/api/*`**, never caches tokens/cookies/student data in shared Cache Storage), cleaning obsolete `saarthi-shell-*` caches without touching `localStorage`.
+- `frontend/index.html` + `frontend/src/main.tsx`: Linked manifest and progressively registered `/sw.js` in production builds (`import.meta.env.PROD`).
+- `frontend/src/lib/offline.ts` + `frontend/src/lib/offline.test.ts`: Added student-isolated `toggleOfflineBookmark` / `listOfflineBookmarks` cleared on sign-out via `clearUserOfflineData`.
+- Build verified: `dist/sw.js` & `dist/manifest.webmanifest` present; Vitest `2/2` files, `7/7` passed.
+- **Live Chromium PWA E2E (`e2e/pwa-offline.spec.ts` + `e2e/offline.spec.ts`):** **`2/2` passed (`4.3s`)** — verified Service Worker activated, `/index.html` cached, **zero `/api/*` entries in Cache Storage**, full browser reload succeeded with `context.setOffline(true)` (`383ms`), and logout cleared student-namespaced offline storage (`2.4s`).
+
+## Milestone 6.3 — Offline Practice & Learning Continuity
+
+- `frontend/src/lib/offline.ts`: Extended student-isolated storage with `getOfflineNote`/`saveOfflineNote`, `getOfflinePracticeDraft`/`saveOfflinePracticeDraft`, deterministic provisional grader `gradeOfflineAnswer()` (MCQ & numeric with tolerance, always returning `provisional: true`), and per-user concurrent sync guard `activeSyncUsers` inside `syncPendingEvents()`.
+- `frontend/src/pages/TopicPage.tsx`: Added accessible offline study notes textarea & bookmark toggle inside the cached offline lesson view (cleared on sign-out via `clearUserOfflineData`).
+- `frontend/src/lib/offline.test.ts`: Added tests covering notes isolation, draft recovery, provisional MCQ/numeric grading, concurrent sync deduplication, and logout cleanup.
+- Frontend production build (`tsc -b && vite build`): Exit **`0`**; Vitest focused passed (see exact totals in report).
+
+## Milestone 6.3.1 — Complete Interactive Offline Practice
+
+- `frontend/src/lib/offline.ts`: Extended `OfflineLesson` with optional `practice_questions?: OfflineSavedQuestion[]`.
+- `frontend/src/components/OfflinePracticePanel.tsx`: Accessible offline MCQ/numeric practice panel with keyboard-first question navigation (`Previous question` / `Next question`), automatic draft persistence via `saveOfflinePracticeDraft()`, deterministic local grading via `gradeOfflineAnswer()`, explicit **`PROVISIONAL · Not server-confirmed`** status banner & live announcements, and idempotent event queuing via `enqueuePendingEvent()`.
+- `frontend/src/pages/TopicPage.tsx`: Mounted `<OfflinePracticePanel>` inside the cached offline lesson view when `savedOffline.practice_questions?.length` > 0.
+- `frontend/src/components/OfflinePracticePanel.test.tsx`: Verified MCQ & numeric answering, draft persistence across remount, `PROVISIONAL` labelling, and idempotent event queuing (**`3/3` files, `9/9` passed**; build exit **`0`**, `82` modules, `394 ms`).
+
+## Milestone 6.3.2 — Automatic Offline Learning Package
+
+- `backend/app/routers/assessment.py`: Added authenticated `GET /api/topics/{topic_id}/offline-package` serving **only approved** MCQ/numeric practice questions (`correct_option` / `numeric_answer` + `tolerance`) for the selected approved topic (`404` on unapproved/missing topics; never cached in shared SW cache because `/api/*` is excluded).
+- `frontend/src/pages/TopicPage.tsx`: Clicking **"Save lesson offline"** now fetches `/api/topics/{id}/offline-package` and saves the lesson + `practice_questions` together atomically in `saveOfflineLesson()`, preserving any prior saved copy on download failure.
+- `frontend/e2e/offline.spec.ts`: Verified downloaded `practice_questions.length > 0` in student-namespaced `localStorage`, zero secrets, and logout cleanup.
+- **Live verification:** Frontend build exit **`0`** (`82` modules, `399 ms`); Playwright `e2e/offline.spec.ts` + `e2e/pwa-offline.spec.ts` = **`2/2` passed (`3.7s`)**; `e2e/offline-journey.spec.ts` = **`1/1` passed (`2.8s`, total `4.1s`)** covering online auth → SW active → download package → zero `/api/*` in Cache Storage → zero secrets in `localStorage` → aborted lesson fetch falls back to cached lesson + `OfflinePracticePanel` → answer & `PROVISIONAL (not server-confirmed)` grading → pending idempotent queue (`len=1`) → sign-out clears `lessons`, `queue`, and `practice` (`CLEANUP_633: removed 1 temp users`).
+
+- **Live offline sync proof (`e2e/offline-sync.spec.ts` + PostgreSQL 18):** **`1/1` passed (`1.8s`, total `3.0s`)** — verified reconnect triggers `Layout.tsx` `syncPendingEvents()`, valid event drains to backend, failed event (`fail-1`) stays preserved in queue, duplicate re-sync with same `request_key` drains cleanly, and PostgreSQL 18 confirms **`practice_answers=1`** (`CLEANUP_634: removed 1 temp users`).
+
+## Milestone 6.3.5 — Secure Offline Authentication Continuity
+
+- `frontend/src/lib/offline.ts`: Added minimal non-credential `OfflineGrant` (`saveOfflineGrant`, `readOfflineGrant`, `clearOfflineGrant`, 24h TTL, stores ONLY `user_id`, `display_name`, `class_level`, `expires_at` — zero passwords, tokens, emails, or cookies).
+- `frontend/src/lib/auth.tsx`: Saves grant on online `/api/auth/me`, `login`, and `register`; clears grant on `401`, `logout`, `logoutAll`, and `BroadcastChannel` `logout`; restores strictly read-only `student` view **only** on transport failure when `!navigator.onLine` and the grant is unexpired. Server revocation cannot be checked while completely offline (documented limitation).
+- `frontend/src/lib/offline.test.ts`: Added unit test verifying no credentials/tokens, expiry deletion, and logout cleanup (**`4/4` Vitest files, `14/14` passed**; build exit **`0`**, `82` modules, `386 ms`).
+- **Live Playwright E2E:** **`4/4` passed (`7.9s`)** across `offline-journey.spec.ts` (`2.9s`), `offline-sync.spec.ts` (`1.6s`), `offline.spec.ts` (`2.0s`), and `pwa-offline.spec.ts` (`279ms`); temp users removed (`CLEANUP_635: removed 3 temp users`).
+
+- **Live real-offline auth E2E (`e2e/offline-auth.spec.ts`):** **`1/1` passed (`2.5s`, total `3.6s`)** — genuine `context.setOffline(true)` + full `page.reload()` on `/topics/1` opens cached lesson & `OfflinePracticePanel`, expired grant denies access (`/login`), reconnect restores normal server session, and logout clears `saarthi:offline:grant` (`CLEANUP_636: removed 1 temp users`).
+- **Security classification:** Non-credential 24h TTL local grant enables read-only offline viewing only (never authorizes `/api/*`). Server-side revocation cannot be checked while offline, and a shared device user with DevTools access could tamper with `localStorage` — server-signed asymmetric grants remain an optional future hardening step.
+
+- **Milestone 6.3.7 — Real-UI Offline Practice-to-Sync E2E (`e2e/offline-practice-to-sync.spec.ts` + full 6-spec suite):** **`6/6` passed (`13.6s`)** — unseeded UI flow: login → SW active → download Topic 1 → `context.setOffline(true)` → full reload on `/topics/1` → answer via `OfflinePracticePanel` → `PROVISIONAL (not server-confirmed)` → reload offline confirms draft persists → reconnect drains queue to PostgreSQL 18 → **`PG_REAL_UI_P2S_COUNT: user_id=55 practice_answers=1`** → logout clears grant (`CLEANUP_637: removed 5 temp users`).
+
 ## Next Concrete Task
 
-1. Review and commit Milestone 6 changes on `integration/dec30-recovery` when ready.
+1. Review and commit Milestone 6.1–6.3.7 changes (`19` files) on `integration/dec30-recovery` when ready.
 2. Execute the **manual NVDA / microphone / Braille / blind-student usability checklist** above.
 3. Complete independent subject-teacher review for the 4 review-gated showcase chapters (`Current Electricity`, `Straight Lines`, `Chemical Bonding and Molecular Structure`, `Cell: The Unit of Life`) and `Electrochemistry` (Daniell cell).
-4. Optional next engineering enhancement: wire a "Save lesson offline" button on `TopicPage.tsx` and automatic reconnect sync trigger in `AuthProvider` calling `syncPendingEvents()`.

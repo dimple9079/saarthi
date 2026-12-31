@@ -7,12 +7,23 @@ import { useApi } from '../lib/useApi'
 import type { Block, TopicDetail, User } from '../lib/types'
 import { Breadcrumbs, ErrorMessage, Loading } from '../components/Status'
 import { LessonBlock, blockHeading } from '../components/LessonBlocks'
+import { OfflinePracticePanel } from '../components/OfflinePracticePanel'
 import { ArrowLeft, ArrowRight, Check } from '../components/Icons'
 import { cancelSpeech, pauseSpeech, resumeSpeech, speak, SPEECH_EVENT, useDiagramCommands, usePageCommands, useVoice, useVoiceContext } from '../lib/voice/VoiceProvider'
 import { say, type VoiceLang } from '../lib/voice/messages'
 import { reply } from '../lib/voice/replies'
 import { emitWorkflowStepComplete } from '../lib/voice/workflow'
 import { clearLessonPositionBackup, readLessonPositionBackup, saveLessonPositionBackup } from '../lib/lessonPositionBackup'
+import {
+  getOfflineLesson,
+  getOfflineNote,
+  listOfflineBookmarks,
+  removeOfflineLesson,
+  saveOfflineLesson,
+  saveOfflineNote,
+  toggleOfflineBookmark,
+  type OfflineLesson,
+} from '../lib/offline'
 import {
   analyzeGraph,
   compareGraphs,
@@ -75,6 +86,20 @@ export default function TopicPage() {
   const { data, error, loading } = useApi<TopicDetail>(`/api/topics/${topicId}?lang=${lang}`)
   const [status, setStatus] = useState<TopicDetail['lesson_status']>(null)
   const [saving, setSaving] = useState(false)
+  const [savedOffline, setSavedOffline] = useState<OfflineLesson | null>(() =>
+    user && topicId ? getOfflineLesson(user.id, Number(topicId)) : null,
+  )
+  const [offlineNoteText, setOfflineNoteText] = useState<string>(() =>
+    user && topicId ? (getOfflineNote(user.id, Number(topicId))?.text ?? '') : '',
+  )
+  const [bookmarked, setBookmarked] = useState<boolean>(() =>
+    user && topicId ? listOfflineBookmarks(user.id).some((b) => b.topic_id === Number(topicId)) : false,
+  )
+  useEffect(() => {
+    setSavedOffline(user && topicId ? getOfflineLesson(user.id, Number(topicId)) : null)
+    setOfflineNoteText(user && topicId ? (getOfflineNote(user.id, Number(topicId))?.text ?? '') : '')
+    setBookmarked(user && topicId ? listOfflineBookmarks(user.id).some((b) => b.topic_id === Number(topicId)) : false)
+  }, [user, topicId])
   const sectionRef = useRef(-1)
   const positionSaveRef = useRef<Promise<void>>(Promise.resolve())
 
@@ -503,6 +528,61 @@ export default function TopicPage() {
   }
 
   if (loading && !data) return <Loading what="lesson" />
+  if ((error || !data) && savedOffline) {
+    return (
+      <article className="max-w-3xl space-y-4">
+        <PageHeading title={savedOffline.topic_title} eyebrow={`${savedOffline.subject_name} · ${savedOffline.chapter_title}`}>
+          {savedOffline.topic_title}
+        </PageHeading>
+        <p role="status" aria-live="polite" className="notice notice-warn">
+          Viewing saved offline copy (last saved {new Date(savedOffline.saved_at).toLocaleString()}). Live Gemini AI Teacher requires connectivity.
+        </p>
+        <p className="font-medium">{savedOffline.summary}</p>
+        {savedOffline.sections.map((sec, idx) => (
+          <section key={idx} className="card-soft p-4">
+            <h2 className="h3">{sec.heading}</h2>
+            <p className="whitespace-pre-line">{sec.text}</p>
+          </section>
+        ))}
+        {user && savedOffline.practice_questions && savedOffline.practice_questions.length > 0 && (
+          <OfflinePracticePanel
+            userId={user.id}
+            topicId={savedOffline.topic_id}
+            questions={savedOffline.practice_questions}
+          />
+        )}
+        {user && (
+          <section aria-labelledby="offline-notes-heading" className="atlas-panel p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 id="offline-notes-heading" className="h3 !mb-0">Local study notes</h2>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() => {
+                  const next = toggleOfflineBookmark(user.id, savedOffline.topic_id, savedOffline.topic_title)
+                  setBookmarked(next)
+                  announce(next ? 'Lesson bookmarked locally.' : 'Bookmark removed.')
+                }}
+              >
+                {bookmarked ? 'Bookmarked (remove)' : 'Bookmark lesson'}
+              </button>
+            </div>
+            <label htmlFor="offline-note-area" className="sr-only">Study notes for {savedOffline.topic_title}</label>
+            <textarea
+              id="offline-note-area"
+              className="field min-h-[5rem]"
+              value={offlineNoteText}
+              onChange={(e) => {
+                setOfflineNoteText(e.target.value)
+                saveOfflineNote(user.id, savedOffline.topic_id, e.target.value)
+              }}
+              placeholder="Write local notes for this lesson (saved on this device)."
+            />
+          </section>
+        )}
+      </article>
+    )
+  }
   if (error || !data) return <ErrorMessage error={error!} />
   const body = data.lesson.body
   const subjectLabel = `${CLASS_LABEL[data.class_level]} ${data.subject_name}`
@@ -632,6 +712,51 @@ export default function TopicPage() {
             {status !== 'completed' && (
               <button type="button" onClick={markComplete} aria-disabled={saving} data-busy={saving} className="btn btn-primary">
                 {saving ? 'Saving…' : 'Mark this lesson as completed'}
+              </button>
+            )}
+            {user && (
+              <button
+                type="button"
+                className="btn btn-outline ml-0 sm:ml-3 mt-2 sm:mt-0"
+                onClick={async () => {
+                  if (savedOffline) {
+                    removeOfflineLesson(user.id, data.id)
+                    setSavedOffline(null)
+                    announce(`Removed offline copy of ${data.title}.`)
+                    return
+                  }
+                  try {
+                    const pkg = await api.get<{
+                      practice_questions: {
+                        id: number
+                        qtype: 'mcq' | 'numeric'
+                        prompt: string
+                        options?: { id: string; text: string }[] | null
+                        unit?: string | null
+                        correct_answer?: string
+                        tolerance?: number
+                      }[]
+                    }>(`/api/topics/${data.id}/offline-package`)
+                    const saved = saveOfflineLesson(user.id, {
+                      topic_id: data.id,
+                      topic_title: data.title,
+                      chapter_title: data.chapter_title,
+                      subject_name: data.subject_name,
+                      summary: data.lesson.body.summary,
+                      sections: data.lesson.body.sections.map((b) => ({
+                        heading: blockHeading(b),
+                        text: textForBlock(b),
+                      })),
+                      practice_questions: pkg.practice_questions ?? [],
+                    })
+                    setSavedOffline(saved)
+                    announce(`Saved ${data.title} with ${saved.practice_questions?.length ?? 0} practice question(s) for offline study.`)
+                  } catch {
+                    announce('Could not download the offline learning package. Any previously saved copy was preserved.', 'assertive')
+                  }
+                }}
+              >
+                {savedOffline ? 'Saved offline (remove)' : 'Save lesson offline'}
               </button>
             )}
           </section>

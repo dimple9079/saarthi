@@ -1,0 +1,11 @@
+{
+  "name": "SAARTHI — Learning Atlas",
+  "short_name": "SAARTHI",
+  "description": "Accessible voice-first CBSE Class XI-XII Science learning platform.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "lang": "en",
+  "icons": []
+}

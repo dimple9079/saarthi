@@ -4,6 +4,7 @@ import type { User } from './types'
 import { clearAllDraftBackups } from './assessmentDraftBackup'
 import { clearAllLessonPositionBackups } from './lessonPositionBackup'
 import { clearAllAssessmentSubmissionKeys } from './assessmentSubmission'
+import { clearOfflineGrant, readOfflineGrant, saveOfflineGrant } from './offline'
 
 interface AuthState {
   user: User | null
@@ -54,16 +55,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const current = await api.get<User>('/api/auth/me')
         if (mountedRef.current) {
           retrySessionRef.current = false
+          saveOfflineGrant(current)
           setUser(current)
           setSignedOut(false)
         }
       } catch (e) {
         if (e instanceof ApiError && e.status === 401) {
           retrySessionRef.current = false
+          clearOfflineGrant()
           if (mountedRef.current && !hasUserRef.current) setUser(null)
         } else {
           // A transport/server failure is not proof that the saved session expired.
           retrySessionRef.current = true
+          if (mountedRef.current && !hasUserRef.current && typeof navigator !== 'undefined' && !navigator.onLine) {
+            const grant = readOfflineGrant()
+            if (grant) {
+              setUser({
+                id: grant.user_id,
+                email: '',
+                display_name: grant.display_name,
+                role: 'student',
+                class_level: grant.class_level,
+                content_language: 'en',
+                explanation_language: 'en',
+                voice_command_language: 'en',
+                voice_response_language: 'en',
+              })
+            }
+          }
           if (mountedRef.current) console.error(e)
         }
       } finally {
@@ -93,6 +112,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           clearAllDraftBackups()
           clearAllLessonPositionBackups()
           clearAllAssessmentSubmissionKeys()
+          clearOfflineGrant()
           signedOutRef.current = true
           retrySessionRef.current = false
           setSignedOut(true)
@@ -119,6 +139,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const u = await api.post<User>('/api/auth/login', { email, password })
     retrySessionRef.current = false
     signedOutRef.current = false
+    saveOfflineGrant(u)
     setUser(u)
     setSignedOut(false)
     broadcastAuth('login')
@@ -134,6 +155,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     })
     retrySessionRef.current = false
     signedOutRef.current = false
+    saveOfflineGrant(u)
     setUser(u)
     setSignedOut(false)
     broadcastAuth('login')
@@ -146,6 +168,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     clearAllDraftBackups()
     clearAllLessonPositionBackups()
     clearAllAssessmentSubmissionKeys()
+    clearOfflineGrant()
     signedOutRef.current = true
     retrySessionRef.current = false
     setSignedOut(true)
@@ -159,6 +182,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     clearAllDraftBackups()
     clearAllLessonPositionBackups()
     clearAllAssessmentSubmissionKeys()
+    clearOfflineGrant()
     signedOutRef.current = true
     retrySessionRef.current = false
     setSignedOut(true)

@@ -116,6 +116,34 @@ def check_practice(question_id: int, data: AnswerIn, db: Session = Depends(get_d
     )
 
 
+@router.get("/topics/{topic_id}/offline-package")
+def offline_practice_package(topic_id: int, db: Session = Depends(get_db), _: User = Depends(require_student)):
+    """Approved MCQ/numeric practice questions for offline provisional grading (never cached in shared SW cache)."""
+    topic = _topic_or_404(db, topic_id)
+    qs = approved_questions(db, topic_id, QuestionKind.practice)
+    items = []
+    for q in qs:
+        if q.qtype == QuestionType.mcq and q.correct_option:
+            items.append({
+                "id": q.id,
+                "qtype": "mcq",
+                "prompt": q.prompt,
+                "options": q.options,
+                "unit": q.unit,
+                "correct_answer": q.correct_option,
+            })
+        elif q.qtype == QuestionType.numeric and q.numeric_answer is not None:
+            items.append({
+                "id": q.id,
+                "qtype": "numeric",
+                "prompt": q.prompt,
+                "unit": q.unit,
+                "correct_answer": str(q.numeric_answer),
+                "tolerance": q.tolerance if q.tolerance is not None else 0.01,
+            })
+    return {"topic_id": topic.id, "topic_title": topic.title, "practice_questions": items}
+
+
 def _attempts(db: Session, user: User, topic_id: int) -> list[AssessmentAttempt]:
     return list(
         db.scalars(

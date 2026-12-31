@@ -7,6 +7,16 @@
  * - Calling clearUserOfflineData(userId) on sign-out removes that student's local data.
  */
 
+export interface OfflineSavedQuestion {
+  id: number
+  qtype: 'mcq' | 'numeric'
+  prompt: string
+  options?: { id: string; text: string }[] | null
+  unit?: string | null
+  correct_answer?: string
+  tolerance?: number
+}
+
 export interface OfflineLesson {
   topic_id: number
   topic_title: string
@@ -14,6 +24,7 @@ export interface OfflineLesson {
   subject_name: string
   summary: string
   sections: { heading: string; text: string }[]
+  practice_questions?: OfflineSavedQuestion[]
   saved_at: string
 }
 
@@ -27,6 +38,137 @@ export interface PendingOfflineEvent {
 
 const lessonsKey = (userId: number) => `saarthi:offline:${userId}:lessons`
 const queueKey = (userId: number) => `saarthi:offline:${userId}:queue`
+const bookmarksKey = (userId: number) => `saarthi:offline:${userId}:bookmarks`
+const notesKey = (userId: number) => `saarthi:offline:${userId}:notes`
+const practiceKey = (userId: number) => `saarthi:offline:${userId}:practice`
+const grantKey = 'saarthi:offline:grant'
+const OFFLINE_GRANT_TTL_MS = 24 * 60 * 60 * 1000
+const activeSyncUsers = new Set<number>()
+
+/** Minimal non-credential grant enabling read-only access to this student's cached lessons while genuinely offline. */
+export interface OfflineGrant {
+  user_id: number
+  display_name: string
+  class_level: 11 | 12
+  expires_at: number
+}
+
+export function saveOfflineGrant(user: { id: number; display_name: string; class_level: number | null }): void {
+  const grant: OfflineGrant = {
+    user_id: user.id,
+    display_name: user.display_name,
+    class_level: user.class_level === 12 ? 12 : 11,
+    expires_at: Date.now() + OFFLINE_GRANT_TTL_MS,
+  }
+  writeJson(grantKey, grant)
+}
+
+export function readOfflineGrant(): OfflineGrant | null {
+  const grant = readJson<OfflineGrant | null>(grantKey, null)
+  if (!grant || typeof grant.user_id !== 'number' || typeof grant.expires_at !== 'number') return null
+  if (grant.expires_at <= Date.now()) {
+    clearOfflineGrant()
+    return null
+  }
+  return grant
+}
+
+export function clearOfflineGrant(): void {
+  try {
+    window.localStorage.removeItem(grantKey)
+  } catch {
+    // Ignore storage errors cleanly.
+  }
+}
+
+export interface OfflineNote {
+  topic_id: number
+  text: string
+  updated_at: string
+}
+
+export function getOfflineNote(userId: number, topicId: number): OfflineNote | null {
+  const map = readJson<Record<string, OfflineNote>>(notesKey(userId), {})
+  return map[String(topicId)] ?? null
+}
+
+export function saveOfflineNote(userId: number, topicId: number, text: string): OfflineNote {
+  const map = readJson<Record<string, OfflineNote>>(notesKey(userId), {})
+  const note: OfflineNote = { topic_id: topicId, text: text.slice(0, 2000), updated_at: new Date().toISOString() }
+  map[String(topicId)] = note
+  writeJson(notesKey(userId), map)
+  return note
+}
+
+export interface OfflinePracticeQuestion {
+  id: number
+  qtype: 'mcq' | 'numeric'
+  correct_answer: string
+  tolerance?: number
+}
+
+export interface OfflinePracticeDraft {
+  topic_id: number
+  answers: Record<string, string>
+  updated_at: string
+}
+
+export function getOfflinePracticeDraft(userId: number, topicId: number): OfflinePracticeDraft | null {
+  const map = readJson<Record<string, OfflinePracticeDraft>>(practiceKey(userId), {})
+  return map[String(topicId)] ?? null
+}
+
+export function saveOfflinePracticeDraft(userId: number, topicId: number, answers: Record<string, string>): OfflinePracticeDraft {
+  const map = readJson<Record<string, OfflinePracticeDraft>>(practiceKey(userId), {})
+  const draft: OfflinePracticeDraft = { topic_id: topicId, answers, updated_at: new Date().toISOString() }
+  map[String(topicId)] = draft
+  writeJson(practiceKey(userId), map)
+  return draft
+}
+
+/** Deterministic local grading for offline MCQ/numeric practice. Always flagged provisional=true. */
+export function gradeOfflineAnswer(
+  q: OfflinePracticeQuestion,
+  response: string,
+): { is_correct: boolean; provisional: true } {
+  const cleaned = response.trim()
+  if (!cleaned) return { is_correct: false, provisional: true }
+  if (q.qtype === 'mcq') {
+    return { is_correct: cleaned.toLowerCase() === q.correct_answer.trim().toLowerCase(), provisional: true }
+  }
+  const got = Number(cleaned)
+  const expected = Number(q.correct_answer)
+  const tol = q.tolerance ?? 0.01
+  if (!Number.isFinite(got) || !Number.isFinite(expected)) {
+    return { is_correct: false, provisional: true }
+  }
+  return { is_correct: Math.abs(got - expected) <= tol, provisional: true }
+}
+
+export interface OfflineBookmark {
+  topic_id: number
+  topic_title: string
+  note?: string
+  created_at: string
+}
+
+export function listOfflineBookmarks(userId: number): OfflineBookmark[] {
+  const map = readJson<Record<string, OfflineBookmark>>(bookmarksKey(userId), {})
+  return Object.values(map).sort((a, b) => b.created_at.localeCompare(a.created_at))
+}
+
+export function toggleOfflineBookmark(userId: number, topicId: number, topicTitle: string, note?: string): boolean {
+  const map = readJson<Record<string, OfflineBookmark>>(bookmarksKey(userId), {})
+  const key = String(topicId)
+  if (map[key]) {
+    delete map[key]
+    writeJson(bookmarksKey(userId), map)
+    return false
+  }
+  map[key] = { topic_id: topicId, topic_title: topicTitle, ...(note ? { note: note.slice(0, 300) } : {}), created_at: new Date().toISOString() }
+  writeJson(bookmarksKey(userId), map)
+  return true
+}
 
 function readJson<T>(key: string, fallback: T): T {
   try {
@@ -99,21 +241,27 @@ export async function syncPendingEvents(
   userId: number,
   sender: (endpoint: string, payload: Record<string, unknown>) => Promise<unknown>,
 ): Promise<{ synced: number; failed: number }> {
+  if (activeSyncUsers.has(userId)) return { synced: 0, failed: 0 }
   const queue = listPendingEvents(userId)
   if (!queue.length) return { synced: 0, failed: 0 }
+  activeSyncUsers.add(userId)
   const remaining: PendingOfflineEvent[] = []
   let synced = 0
   let failed = 0
-  for (const ev of queue) {
-    try {
-      await sender(ev.endpoint, ev.payload)
-      synced += 1
-    } catch {
-      failed += 1
-      remaining.push(ev)
+  try {
+    for (const ev of queue) {
+      try {
+        await sender(ev.endpoint, ev.payload)
+        synced += 1
+      } catch {
+        failed += 1
+        remaining.push(ev)
+      }
     }
+    writeJson(queueKey(userId), remaining)
+  } finally {
+    activeSyncUsers.delete(userId)
   }
-  writeJson(queueKey(userId), remaining)
   return { synced, failed }
 }
 
@@ -121,6 +269,9 @@ export function clearUserOfflineData(userId: number): void {
   try {
     window.localStorage.removeItem(lessonsKey(userId))
     window.localStorage.removeItem(queueKey(userId))
+    window.localStorage.removeItem(bookmarksKey(userId))
+    window.localStorage.removeItem(notesKey(userId))
+    window.localStorage.removeItem(practiceKey(userId))
   } catch {
     // Ignore storage errors cleanly.
   }
