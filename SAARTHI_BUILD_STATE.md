@@ -230,9 +230,12 @@
 - `frontend/src/pages/TopicPage.tsx`: Added accessible **`Offline narration controls`** toolbar (`Read lesson aloud`, `Pause`, `Resume`, `Stop`, `Speed` selector, `voiceschanged` listener, live `role="status"` readout) inside the cached offline lesson view. Explicitly states that cloud speech recognition & Gemini AI Teacher require connectivity while keyboard/screen-reader controls work offline.
 - `frontend/src/lib/voice/localTts.test.ts`: Verified speaking-rate clamping/persistence and strict `localService === true` filtering.
 - Frontend production build (`tsc -b && vite build`): Exit **`0`** (`83` modules, `374 ms`); Vitest **`4/4` files, `12/12` passed**.
+- **Milestone 6.4.1 — Live Chromium offline narration E2E (`e2e/offline-narration.spec.ts`):** **`1/1` passed (`2.5s`)** on Windows + Chromium:
+  - Real detected voices: **`5` total, `5` `localService: true`** (incl. `Microsoft David - English (United States)`, `Microsoft Ravi - English (India)`, `Microsoft Heera - English (India)`).
+  - Verified full `context.setOffline(true)` reload, persistent speaking rate (`1.25×`), `Read lesson aloud` / `Pause` / `Resume` / `Stop` status announcements, and **zero external cloud TTS/STT requests** while offline (`CLEANUP_641: removed 1 temp users`).
 
 ## Next Concrete Task
 
-1. Review and commit Milestone 6.4 changes (`4` files) on `integration/dec30-recovery` when ready.
+1. Review and commit Milestone 6.4.1 changes (`SAARTHI_BUILD_STATE.md`, `frontend/e2e/offline-narration.spec.ts`) on `integration/dec30-recovery` when ready.
 2. Execute the **manual NVDA / JAWS / Windows speech / Braille display / embosser / blind-student usability checklist** above.
 3. Complete independent subject-teacher review for the 4 review-gated showcase chapters (`Current Electricity`, `Straight Lines`, `Chemical Bonding and Molecular Structure`, `Cell: The Unit of Life`) and `Electrochemistry` (Daniell cell).
