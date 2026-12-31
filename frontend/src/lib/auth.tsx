@@ -39,11 +39,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signedOutRef = useRef(false)
   const checkingSessionRef = useRef(false)
   const retrySessionRef = useRef(false)
+  const mountedRef = useRef(true)
   hasUserRef.current = Boolean(user)
   signedOutRef.current = signedOut
 
   useEffect(() => {
-    let mounted = true
+    mountedRef.current = true
     const checkSession = async (initial = false) => {
       if (checkingSessionRef.current || signedOutRef.current) return
       if (!initial && !retrySessionRef.current) return
@@ -51,7 +52,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!hasUserRef.current) setLoading(true)
       try {
         const current = await api.get<User>('/api/auth/me')
-        if (mounted) {
+        if (mountedRef.current) {
           retrySessionRef.current = false
           setUser(current)
           setSignedOut(false)
@@ -59,15 +60,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       } catch (e) {
         if (e instanceof ApiError && e.status === 401) {
           retrySessionRef.current = false
-          if (mounted && !hasUserRef.current) setUser(null)
+          if (mountedRef.current && !hasUserRef.current) setUser(null)
         } else {
           // A transport/server failure is not proof that the saved session expired.
           retrySessionRef.current = true
-          if (mounted) console.error(e)
+          if (mountedRef.current) console.error(e)
         }
       } finally {
         checkingSessionRef.current = false
-        if (mounted) setLoading(false)
+        if (mountedRef.current) setLoading(false)
       }
     }
     const retryWhenOnline = () => { void checkSession() }
@@ -75,7 +76,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     window.addEventListener('focus', retryWhenOnline)
     void checkSession(true)
     return () => {
-      mounted = false
+      mountedRef.current = false
       window.removeEventListener('online', retryWhenOnline)
       window.removeEventListener('focus', retryWhenOnline)
     }

@@ -6,6 +6,19 @@ import { DANIELL_CELL_DIAGRAM } from './diagramData'
 import { DiagramExplorer } from './diagramExplorer'
 import { useDiagramCommands, useVoice, VoiceProvider } from './VoiceProvider'
 
+vi.mock('../auth', () => ({
+  useAuth: () => ({
+    user: {
+      voice_command_language: 'en',
+      voice_response_language: 'en',
+      class_level: 11,
+    },
+    setUser: vi.fn(),
+    logout: vi.fn(),
+    logoutAll: vi.fn(),
+  }),
+}))
+
 let voiceApi: ReturnType<typeof useVoice>
 
 function Harness({ explorer }: { explorer: { handleCommand: (raw: string) => string | null } | null }) {

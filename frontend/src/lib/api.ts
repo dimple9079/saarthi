@@ -18,22 +18,23 @@ export const clearMemoryToken = () => { memoryToken = null }
 export const hasMemoryToken = () => memoryToken !== null
 
 // Single-flight refresh hook so concurrent 401s rotate the refresh cookie exactly once.
-let refreshInFlight: Promise<boolean> | null = null
+type RefreshOutcome = 'ok' | 'unauthenticated' | 'network_error'
+let refreshInFlight: Promise<RefreshOutcome> | null = null
 const AUTH_NO_REFRESH = new Set(['/api/auth/login', '/api/auth/register', '/api/auth/refresh', '/api/auth/logout'])
 
-async function tryRefreshSession(): Promise<boolean> {
+async function tryRefreshSession(): Promise<RefreshOutcome> {
   if (!refreshInFlight) {
     refreshInFlight = fetch(apiUrl('/api/auth/refresh'), {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'X-Requested-With': 'saarthi', ...sessionHeaders() },
     })
-      .then((res) => {
+      .then((res): RefreshOutcome => {
         const issued = res.headers.get('X-Session-Token')
         if (issued) memoryToken = issued
-        return res.ok
+        return res.ok ? 'ok' : 'unauthenticated'
       })
-      .catch(() => false)
+      .catch((): RefreshOutcome => 'network_error')
       .finally(() => { refreshInFlight = null })
   }
   return refreshInFlight
@@ -98,7 +99,10 @@ async function request<T>(method: string, path: string, body?: unknown, retried 
   }
   if (res.status === 401 && !retried && !AUTH_NO_REFRESH.has(path)) {
     const refreshed = await tryRefreshSession()
-    if (refreshed) return request<T>(method, path, body, true, signal)
+    if (refreshed === 'ok') return request<T>(method, path, body, true, signal)
+    if (refreshed === 'network_error') {
+      throw new ApiError(0, 'Cannot reach the SAARTHI server. Check your internet connection and try again.')
+    }
   }
   const issued = res.headers.get('X-Session-Token')
   if (issued) memoryToken = issued

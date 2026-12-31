@@ -549,8 +549,8 @@ describe('VoiceProvider agent fallback and natural conversation', () => {
     vi.mocked(globalThis.fetch).mockRejectedValue(new Error('network down'))
     renderVoice()
     let replyText = ''
-    await act(async () => { replyText = (await runCommand?.('isko aur simple karo')) ?? '' })
-    expect(replyText).toContain('samajh nahi aaya')
+    await act(async () => { replyText = (await runCommand?.('blorb zzz unclear')) ?? '' })
+    expect(replyText).toMatch(/not sure what you meant/i)
   })
 
   it('pauses and prompts the student for their doubt on pause_and_ask', async () => {

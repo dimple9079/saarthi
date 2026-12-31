@@ -11,6 +11,7 @@ export type Intent =
   | { type: 'set_language'; field: 'content_language' | 'explanation_language' | 'voice_command_language' | 'voice_response_language'; value: 'en' | 'hi' | 'hinglish' | 'mr' }
   | { type: 'register' }
   | { type: 'sign_in' }
+  | { type: 'use_demo' }
   | { type: 'focus_email' }
   | { type: 'focus_password' }
   | { type: 'focus_name' }
@@ -29,6 +30,11 @@ export type Intent =
   | { type: 'progress' }
   | { type: 'adaptive_recommendations' }
   | { type: 'resume_last_lesson'; subject?: SubjectSlug }
+  | { type: 'open_exams' }
+  | { type: 'create_mock_exam'; subject?: SubjectSlug }
+  | { type: 'resume_mock_exam' }
+  | { type: 'exam_time_remaining' }
+  | { type: 'exam_status' }
   | { type: 'explain_graph' }
   | { type: 'graph_axes' }
   | { type: 'graph_next_point' }
@@ -258,9 +264,9 @@ export function parseCommand(raw: string): Intent {
   if (questionMatch) return { type: 'dictate_question', question: questionMatch[1].trim() }
 
   // Confirmation answers and speech controls are checked first; they are short and unambiguous.
-  if (t.split(' ').length <= 3) {
-    if (has(t, ['yes', 'yeah', 'yep', 'confirm', 'haan', 'han', 'haa', 'haanji', 'haan ji', 'ji haan', 'theek hai', 'thik hai', 'होय', 'हो', 'हाँ', 'हां', 'हाँ जी', 'जी हाँ', 'ठीक है'])) return { type: 'yes' }
-    if (has(t, ['no', 'nope', 'cancel', 'nahi', 'nahin', 'mat karo', 'नाही', 'नहीं', 'ना', 'रद्द'])) return { type: 'no' }
+  if (t.split(' ').length <= 4) {
+    if (has(t, ['yes', 'yeah', 'yep', 'sure', 'confirm', 'go ahead', 'do it', 'haan', 'han', 'haa', 'haanji', 'haan ji', 'ji haan', 'theek hai', 'thik hai', 'होय', 'हो', 'हाँ', 'हां', 'हाँ जी', 'जी हाँ', 'ठीक है'])) return { type: 'yes' }
+    if (has(t, ['no', 'nope', 'cancel', 'cancel karo', 'dont', 'nahi', 'nahin', 'abhi nahi', 'mat karo', 'नाही', 'नहीं', 'ना', 'रद्द', 'मत करो', 'रद्द करो'])) return { type: 'no' }
   }
   if (has(t, ['headphone', 'headphones', 'हेडफोन', 'हेडफ़ोन'])) {
     if (has(t, ['off', 'band', 'disable', 'बंद'])) return { type: 'headphone_mode', on: false }
@@ -287,6 +293,10 @@ export function parseCommand(raw: string): Intent {
     'resume lesson', 'continue lesson', 'lesson resume', 'lesson continue', 'lesson jari rakho', 'lesson jaari rakho',
     'paath jari rakho', 'paath jaari rakho', 'lesson wahi se', 'पाठ फिर से शुरू', 'पाठ जारी रखो', 'पाठ आगे सुनाओ', 'धडा पुढे सुरू करा',
   ])) return { type: 'resume_lesson' }
+  if (
+    (t.includes('resume') || t.includes('continue') || t.includes('open my'))
+    && (t.includes('my exam') || t.includes('mock exam') || t.includes('my mock'))
+  ) return { type: 'resume_mock_exam' }
   if (has(t, ['resume', 'continue', 'jari rakho', 'jaari rakho', 'जारी रखो'])) return { type: 'resume_speaking' }
   if (has(t, [
     'start teaching', 'read lesson', 'start lesson', 'start the lesson', 'lesson padhao', 'lesson shuru', 'lesson start', 'lesson sunao',
@@ -303,12 +313,38 @@ export function parseCommand(raw: string): Intent {
   if (has(t, ['focus class', 'class field', 'कक्षा पर'])) return { type: 'focus_class' }
   if (has(t, ['register', 'registration', 'signup', 'sign up', 'create account', 'खाता बनाएं', 'खाता बनाएँ']))
     return { type: 'register' }
+  if (has(t, [
+    'use demo', 'demo use', 'demo login', 'login with demo', 'sign in with demo',
+    'demo account', 'fill demo', 'demo sign in', 'demo use karo', 'demo se login',
+    'डेमो लॉगिन', 'डेमो अकाउंट', 'डेमो यूज़ करो', 'डेमो यूज करो', 'डेमो से लॉगिन करो', 'डेमो से लॉगिन',
+  ])) {
+    return { type: 'use_demo' }
+  }
   if (has(t, ['sign in', 'signin', 'log in', 'login'])) return { type: 'sign_in' }
   if (has(t, PREV) && has(t, QUESTION)) return { type: 'previous_question' }
   if (has(t, NEXT) && has(t, QUESTION)) return { type: 'next_question' }
   if (has(t, ['repeat', 'again', 'dobara', 'dubara', 'phir se', 'fir se', 'firse', 'पुन्हा', 'दोबारा', 'फिर से', 'दुबारा']) || t.includes('say that again'))
     return { type: 'repeat' }
-  if (has(t, ['submit', 'jama', 'जमा', 'सबमिट']) || t.includes('finish test') || t.includes('finish assessment')) return { type: 'submit' }
+  if (has(t, ['submit', 'jama', 'जमा', 'सबमिट']) || t.includes('finish test') || t.includes('finish assessment') || t.includes('finish exam') || t.includes('submit exam') || t.includes('submit my exam')) return { type: 'submit' }
+  if (
+    t.includes('how much time') || t.includes('time remaining') || t.includes('time left')
+    || t.includes('minutes left') || t.includes('kitna time') || t.includes('kitna samay')
+    || t.includes('कितना समय') || t.includes('कितना वक्त')
+  ) return { type: 'exam_time_remaining' }
+  if (
+    t.includes('exam status') || t.includes('am i ready') || t.includes('exam readiness')
+    || t.includes('mock exam status') || t.includes('परीक्षा स्थिति')
+  ) return { type: 'exam_status' }
+  if (
+    (t.includes('create') || t.includes('start') || t.includes('new') || t.includes('make') || t.includes('banao') || t.includes('shuru'))
+    && (t.includes('mock exam') || (t.includes('exam') && (t.includes('chapter') || t.includes('mock') || Object.values(SUBJECTS).some((names) => has(t, names)))))
+  ) {
+    const subj = (Object.entries(SUBJECTS) as [SubjectSlug, string[]][]).find(([, names]) => has(t, names))?.[0]
+    return { type: 'create_mock_exam', ...(subj ? { subject: subj } : {}) }
+  }
+  if (t.includes('mock exam') || t.includes('mock exams') || t === 'exams' || t.includes('मॉक परीक्षा')) {
+    return { type: 'open_exams' }
+  }
   if (
     t.includes('what should i study') || t.includes('study next') || t.includes('recommend')
     || t.includes('weak topic') || t.includes('weak area') || t.includes('revision plan')
@@ -333,6 +369,13 @@ export function parseCommand(raw: string): Intent {
 
   if (has(t, NEXT) && has(t, TOPIC)) return { type: 'next_topic' }
   if (has(t, PREV) && has(t, TOPIC)) return { type: 'previous_topic' }
+
+  // Defer negated corrections (e.g. "No not practice, take me to the assessment") and vague
+  // demonstrative references (e.g. "open that one chapter we talked about") to the live agent
+  // instead of mis-matching a single keyword locally.
+  const hasCorrectionOrNegation = /\b(?:no not|not practice|not assessment|not lesson|instead of|don't open|dont open|mat kholo)\b|मत खोलो/u.test(t)
+  const hasVagueReference = /\b(?:that one chapter|that chapter|that one topic|that topic|we talked about|wo wala|woh wala)\b|वो वाला/u.test(t)
+  if (hasCorrectionOrNegation || hasVagueReference) return { type: 'unknown', text: raw }
 
   const topicIndex = topicIndexFrom(t)
   if (topicIndex !== null) return { type: 'open_topic_number', index: topicIndex }

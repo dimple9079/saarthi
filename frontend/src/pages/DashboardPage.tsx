@@ -104,7 +104,12 @@ export default function DashboardPage() {
           </section>
 
           <section aria-labelledby="assess-heading" data-reveal style={{ ['--d' as string]: '80ms' }}>
-            <h2 id="assess-heading" className="h2">Assessment results</h2>
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+              <h2 id="assess-heading" className="h2 !mb-0">Assessment results</h2>
+              <Link to="/exams" className="btn btn-outline btn-sm">
+                Mock exams &amp; readiness<ArrowUpRight />
+              </Link>
+            </div>
             {p.assessments.length > 0 ? (
               <ul className="card divide-y divide-[var(--line-soft)]">
                 {p.assessments.map((a) => (

@@ -38,6 +38,7 @@ export default function Layout() {
   const items: Item[] = user
     ? [
         { to: '/', label: 'Dashboard', end: true },
+        { to: '/exams', label: 'Mock exams', end: true },
         { to: '/ask', label: 'AI Teacher', end: true },
         { to: '/settings', label: 'Settings', end: true },
         ...(user.role === 'reviewer' ? [{ to: '/review', label: 'Content review' }] : []),

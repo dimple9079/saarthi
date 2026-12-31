@@ -99,7 +99,7 @@ export default function SettingsPage() {
       </form>
       <section aria-labelledby="commands-heading" className="mt-12 card-soft p-5 sm:p-7">
         <h2 id="commands-heading" className="h2">Commands</h2>
-        <p className="mb-2">Use the Command box at the top of every page. Type a command, or use "Speak a command" if your browser supports speech recognition. Commands are understood by fixed rules, not by AI, so they work offline and give the same result every time.</p>
+        <p className="mb-2">Use the Command box at the top of every page, or press Alt+Shift+V / &ldquo;Speak a command&rdquo; to talk naturally. Common actions use fast local rules (working offline and consistently); open-ended natural questions fall back to the controlled AI agent and AI Teacher when configured.</p>
         <ul className="prose-list">
           <li>Open a subject: "open physics", "biology kholo", "गणित खोलो".</li>
           <li>List topics: "list topics" or "topics batao". Open by number: "open topic number two" or "dusra topic kholo". You can also open by name, for example "open motion graphs".</li>

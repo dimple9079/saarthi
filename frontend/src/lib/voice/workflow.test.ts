@@ -30,6 +30,7 @@ describe('learning workflow state and natural detection', () => {
       'progress',
     ])
     expect(detectWorkflowSteps('only practice')).toEqual([])
+    expect(detectWorkflowSteps('No not practice, take me to the assessment for this topic')).toEqual([])
   })
 
   it('filters out unsafe steps and advances Lesson -> Practice -> Assessment -> Progress', () => {

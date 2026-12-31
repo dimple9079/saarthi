@@ -1,7 +1,9 @@
+from datetime import UTC, datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app import ratelimit
@@ -10,7 +12,7 @@ from app.ai.teacher import ask
 from app.content_access import topic_has_approved_content
 from app.db import get_db
 from app.deps import require_student
-from app.models import AIQueryLog, Topic, User
+from app.models import AIQueryLog, Topic, TopicProgress, User
 
 router = APIRouter(prefix="/api/ai-teacher", tags=["ai teacher"])
 
@@ -101,6 +103,15 @@ def ask_teacher(data: AskIn, db: Session = Depends(get_db), user: User = Depends
             latency_ms=result.latency_ms,
         )
     )
+    if topic is not None and result.outcome == "answered" and "hint" in data.question.lower():
+        now = datetime.now(UTC)
+        updated = db.execute(
+            update(TopicProgress)
+            .where(TopicProgress.user_id == user.id, TopicProgress.topic_id == topic.id)
+            .values(hints_used=TopicProgress.hints_used + 1, last_opened_at=now)
+        ).rowcount
+        if not updated:
+            db.add(TopicProgress(user_id=user.id, topic_id=topic.id, hints_used=1, last_opened_at=now))
     db.commit()
     return AskOut(
         outcome=result.outcome,

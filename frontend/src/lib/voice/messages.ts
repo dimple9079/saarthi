@@ -15,9 +15,9 @@ type Key =
 const M: Record<Key, Record<ExistingVoiceLang, (x?: string) => string>> = {
   opening: { en: (x) => `Opening ${x}.`, hi: (x) => `${x} खोल रहे हैं।`, hinglish: (x) => `${x} khol rahe hain.` },
   not_understood: {
-    en: () => 'Sorry, I did not understand that command. Say help to hear the commands.',
-    hi: () => 'माफ़ कीजिए, यह आदेश समझ नहीं आया। आदेश सुनने के लिए मदद बोलिए।',
-    hinglish: () => 'Sorry, yeh command samajh nahi aaya. Commands sunne ke liye help boliye.',
+    en: () => 'I am not sure what you meant. Would you like me to explain this topic, start practice, or open another chapter?',
+    hi: () => 'मुझे ठीक से समझ नहीं आया। क्या आप यह टॉपिक समझना चाहते हैं, अभ्यास शुरू करना चाहते हैं, या कोई दूसरा अध्याय खोलना चाहते हैं?',
+    hinglish: () => 'Mujhe theek se samajh nahi aaya. Kya aap yeh topic samajhna chahte hain, practice shuru karna chahte hain, ya koi aur chapter kholna chahte hain?',
   },
   topic_not_found: {
     en: (x) => `No available topic matches ${x}.`,
@@ -86,19 +86,19 @@ const M: Record<Key, Record<ExistingVoiceLang, (x?: string) => string>> = {
     hinglish: () => 'Speech recognition service se connect nahi ho paya. Internet check kariye, ya command type kariye.',
   },
   confirm_submit: {
-    en: () => 'Do you want to submit the assessment now? Say yes to submit, or no to cancel.',
-    hi: () => 'क्या आप अभी टेस्ट जमा करना चाहते हैं? जमा करने के लिए हाँ बोलिए, या रद्द करने के लिए नहीं।',
-    hinglish: () => 'Kya aap abhi assessment submit karna chahte hain? Submit ke liye haan boliye, ya cancel ke liye nahi.',
+    en: () => 'Should I submit your assessment now?',
+    hi: () => 'क्या मैं अभी आपका टेस्ट जमा कर दूँ?',
+    hinglish: () => 'Kya main abhi aapka assessment submit kar doon?',
   },
   confirm_signin: {
-    en: () => 'Do you want to sign in now? Say yes to continue, or no to cancel.',
-    hi: () => 'क्या आप अभी साइन इन करना चाहते हैं? आगे बढ़ने के लिए हाँ, या रद्द करने के लिए नहीं बोलिए।',
-    hinglish: () => 'Kya aap abhi sign in karna chahte hain? Aage badhne ke liye haan boliye, ya cancel ke liye nahi.',
+    en: () => 'Should I sign you in now?',
+    hi: () => 'क्या मैं अभी आपको साइन इन कर दूँ?',
+    hinglish: () => 'Kya main abhi aapko sign in kar doon?',
   },
   confirm_register: {
-    en: () => 'Do you want to create this account now? Say yes to continue, or no to cancel.',
-    hi: () => 'क्या आप अभी यह खाता बनाना चाहते हैं? आगे बढ़ने के लिए हाँ, या रद्द करने के लिए नहीं बोलिए।',
-    hinglish: () => 'Kya aap abhi account banana chahte hain? Aage badhne ke liye haan boliye, ya cancel ke liye nahi.',
+    en: () => 'Should I create this account now?',
+    hi: () => 'क्या मैं अभी यह खाता बना दूँ?',
+    hinglish: () => 'Kya main abhi yeh account bana doon?',
   },
   headphone_on: {
     en: () => 'Headphone mode is on. While I am speaking you can say stop, pause, repeat, or next section to interrupt me. Use headphones, otherwise the microphone may hear my voice.',
@@ -111,9 +111,9 @@ const M: Record<Key, Record<ExistingVoiceLang, (x?: string) => string>> = {
     hinglish: () => 'Headphone mode off hai. Mere bolne ke baad chhote gap mein ruko ya band karo boliye, ya Escape dabaiye.',
   },
   answer_heard: {
-    en: (x) => `I heard ${x}. Say yes or confirm answer to enter it, say correct answer is followed by your correction, or say no to cancel.`,
-    hi: (x) => `मैंने ${x} सुना। जवाब दर्ज करने के लिए हाँ या जवाब पक्का बोलें, सुधार के लिए जवाब बदलो के बाद सही जवाब बोलें, या रद्द करने के लिए नहीं बोलें।`,
-    hinglish: (x) => `Maine ${x} suna. Enter karne ke liye haan ya confirm answer boliye, correction ke liye jawab badlo ke baad sahi jawab boliye, ya cancel ke liye nahi boliye.`,
+    en: (x) => `I heard ${x}. Should I enter that, or would you like to change or cancel it?`,
+    hi: (x) => `मैंने ${x} सुना। क्या इसे दर्ज कर दूँ, या आप इसे बदलना या रद्द करना चाहते हैं?`,
+    hinglish: (x) => `Maine ${x} suna. Kya ise enter kar doon, ya aap ise change ya cancel karna chahte hain?`,
   },
   answer_entered: {
     en: (x) => `Entered ${x}.`,
@@ -214,7 +214,7 @@ const M: Record<Key, Record<ExistingVoiceLang, (x?: string) => string>> = {
 
 const MR: Partial<Record<Key, (x?: string) => string>> = {
   opening: (x) => `${x} उघडत आहे.`,
-  not_understood: () => 'माफ करा, तुमची आज्ञा समजली नाही. मदतीसाठी मदत म्हणा.',
+  not_understood: () => 'मला नीट समजले नाही. तुम्हाला हा विषय समजून घ्यायचा आहे, सराव सुरू करायचा आहे, की दुसरे प्रकरण उघडायचे आहे?',
   topic_not_found: (x) => `${x} शी जुळणारा उपलब्ध धडा सापडला नाही.`,
   not_here: (x) => `${x} या पानावर उपलब्ध नाही.`,
   help: () => 'तुम्ही विषय किंवा धडा उघडा, धड्यांची यादी सांगा, दुसरा धडा उघडा, पुढचा किंवा मागचा प्रश्न, उत्तर सांगा, उत्तर निश्चित करा, उत्तर बदला, उत्तर रद्द करा, प्रगती सांगा, धडा सोप्या भाषेत समजावून सांगा, शिक्षकांना विचारा, मागे जा किंवा मदत असे म्हणू शकता.',
@@ -229,9 +229,9 @@ const MR: Partial<Record<Key, (x?: string) => string>> = {
   mic_denied: () => 'मायक्रोफोनची परवानगी बंद आहे. ब्राउझर सेटिंगमध्ये या साइटसाठी परवानगी द्या किंवा आदेश टाइप करा.',
   mic_missing: () => 'मायक्रोफोन सापडला नाही. मायक्रोफोन जोडा किंवा आदेश टाइप करा.',
   mic_network: () => 'आवाज ओळख सेवा उपलब्ध नाही. इंटरनेट तपासा किंवा आदेश टाइप करा.',
-  confirm_submit: () => 'तुम्हाला ही चाचणी आत्ताच जमा करायची आहे का? होय म्हणा किंवा रद्द करण्यासाठी नाही म्हणा.',
-  confirm_signin: () => 'आत्ता साइन इन करायचे आहे का? पुढे जाण्यासाठी होय किंवा रद्द करण्यासाठी नाही म्हणा.',
-  confirm_register: () => 'हे खाते तयार करायचे आहे का? पुढे जाण्यासाठी होय किंवा रद्द करण्यासाठी नाही म्हणा.',
+  confirm_submit: () => 'मी आत्ताच तुमची चाचणी जमा करू का?',
+  confirm_signin: () => 'मी आत्ता तुम्हाला साइन इन करू का?',
+  confirm_register: () => 'मी आत्ता हे खाते तयार करू का?',
   answer_heard: (x) => `प्रश्न ${x} साठीचे उत्तर ऐकले. नोंदवण्यासाठी होय किंवा उत्तर निश्चित करा, सुधारण्यासाठी योग्य उत्तर सांगा किंवा रद्द करण्यासाठी नाही म्हणा.`,
   answer_entered: (x) => `${x} नोंदवले.`,
   answer_discarded: (x) => `प्रश्न ${x} साठी सांगितलेले उत्तर काढून टाकले.`,

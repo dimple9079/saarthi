@@ -27,4 +27,10 @@ describe('natural conversation intents', () => {
     expect(parseCommand('tactile diagrams')).toEqual({ type: 'formats' })
     expect(parseCommand('ब्रेल फाइल')).toEqual({ type: 'formats' })
   })
+
+  it('defers ambiguous demonstrative references and negated corrections to the live agent', () => {
+    expect(parseCommand('open that one chapter we talked about').type).toBe('unknown')
+    expect(parseCommand('No not practice, take me to the assessment for this topic').type).toBe('unknown')
+    expect(parseCommand('wo wala topic khol do').type).toBe('unknown')
+  })
 })

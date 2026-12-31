@@ -244,3 +244,21 @@ class VoiceAgentTests(unittest.TestCase):
             body = r.json()
             self.assertEqual(body["action"], expected)
             self.assertEqual(body["response_language"], lang)
+
+    def test_ambiguous_reference_preserves_clarification_reply_and_prompt_rule(self):
+        hdr = {"X-Requested-With": "saarthi"}
+        provider = _StaticProvider(
+            '{"action":"unknown","topic_id":null,"reply":"Which chapter or topic would you like to open?"}'
+        )
+        set_provider_override(provider)
+        r = self.client.post(
+            "/api/agent/command",
+            headers=hdr,
+            json={"text": "open that chapter we talked about", "response_language": "en"},
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        body = r.json()
+        self.assertEqual(body["action"], "unknown")
+        self.assertEqual(body["reply"], "Which chapter or topic would you like to open?")
+        sys_prompt = provider.seen[0][0].content
+        self.assertIn("DO NOT guess resume_last_lesson", sys_prompt)

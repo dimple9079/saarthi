@@ -162,3 +162,26 @@ class AdaptiveLearningTests(unittest.TestCase):
         app.dependency_overrides.pop(require_student, None)
         r = self.client.get("/api/progress/adaptive")
         self.assertEqual(r.status_code, 401)
+
+    def test_hints_used_isolated_and_triggers_alternative_explanation(self):
+        hdr = {"X-Requested-With": "saarthi"}
+        # Record 2 hints for Student A on topic 2.
+        h1 = self.client.post(f"/api/progress/topics/{self.t2_id}/hint", headers=hdr)
+        h2 = self.client.post(f"/api/progress/topics/{self.t2_id}/hint", headers=hdr)
+        self.assertEqual(h1.status_code, 200, h1.text)
+        self.assertEqual(h2.status_code, 200, h2.text)
+        self.assertEqual(h2.json()["hints_used"], 2)
+
+        # Student A gets alternative_explanation recommendation.
+        ra = self.client.get("/api/progress/adaptive").json()
+        d2 = next(d for d in ra["diagnoses"] if d["topic_id"] == self.t2_id)
+        self.assertEqual(d2["hints_used"], 2)
+        self.assertTrue(d2["alternative_explanation_recommended"])
+        self.assertTrue(any(rec["action_type"] == "alternative_explanation" and rec["topic_id"] == self.t2_id for rec in ra["recommendations"]))
+
+        # Student B remains completely isolated (0 hints used).
+        self.active_user_id = self.user_b_id
+        rb = self.client.get("/api/progress/adaptive").json()
+        d2_b = next(d for d in rb["diagnoses"] if d["topic_id"] == self.t2_id)
+        self.assertEqual(d2_b["hints_used"], 0)
+        self.assertFalse(d2_b["alternative_explanation_recommended"])

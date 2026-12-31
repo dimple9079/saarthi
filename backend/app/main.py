@@ -11,7 +11,7 @@ from sqlalchemy import text
 
 from app.config import get_settings, production_problems
 from app.db import engine
-from app.routers import accessible, agent, ai_teacher, assessment, auth, curriculum, progress, review
+from app.routers import accessible, agent, ai_teacher, assessment, auth, curriculum, mock_exams, progress, review
 
 settings = get_settings()
 if settings.environment == "production":
@@ -148,6 +148,7 @@ app.include_router(auth.router)
 app.include_router(curriculum.router)
 app.include_router(progress.router)
 app.include_router(assessment.router)
+app.include_router(mock_exams.router)
 app.include_router(ai_teacher.router)
 app.include_router(agent.router)
 app.include_router(accessible.router)

@@ -90,7 +90,7 @@ describe('QuestionField voice answers', () => {
   it('speaks answer confirmation instructions in the selected response language', () => {
     render(<Harness question={shortAnswer} language="hi" />)
     fireEvent.click(screen.getByRole('button', { name: 'Dictate' }))
-    expect(screen.getByLabelText('Voice response')).toHaveTextContent('जवाब पक्का')
+    expect(screen.getByLabelText('Voice response')).toHaveTextContent('दर्ज कर दूँ')
     expect(screen.getByLabelText('Voice response')).toHaveTextContent('प्रश्न 1')
   })
 })

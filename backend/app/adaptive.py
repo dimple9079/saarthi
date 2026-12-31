@@ -31,6 +31,7 @@ MasteryStatus = Literal["not_assessed", "needs_review", "developing", "proficien
 DifficultyLevel = Literal["foundational", "standard", "challenge"]
 RecommendationKind = Literal[
     "revise_prerequisite",
+    "alternative_explanation",
     "review_topic",
     "practice_topic",
     "take_assessment",
@@ -59,7 +60,12 @@ class TopicDiagnosis(BaseModel):
     practice_accuracy_percent: int | None = None
     assessment_attempts: int = 0
     best_assessment_percent: int | None = None
+    previous_assessment_percent: int | None = None
     latest_assessment_percent: int | None = None
+    improvement_delta_percent: int | None = None
+    repeated_mistake_count: int = 0
+    hints_used: int = 0
+    alternative_explanation_recommended: bool = False
     assessment_passed: bool = False
     status: MasteryStatus
     recommended_difficulty: DifficultyLevel
@@ -80,6 +86,8 @@ class Recommendation(BaseModel):
 
 class AdaptiveSummary(BaseModel):
     has_evidence: bool
+    completed_chapters: list[str] = []
+    topics_to_revise: list[str] = []
     weak_topics: list[TopicDiagnosis]
     diagnoses: list[TopicDiagnosis]
     recommendations: list[Recommendation]
@@ -194,7 +202,17 @@ def compute_adaptive_summary(db: Session, user: User) -> AdaptiveSummary:
         a_attempts = len(a_list)
         best_a_pct = max((_pct(a.score, a.total) or 0 for a in a_list), default=None) if a_list else None
         latest_a_pct = _pct(a_list[-1].score, a_list[-1].total) if a_list else None
+        prev_a_pct = _pct(a_list[-2].score, a_list[-2].total) if len(a_list) >= 2 else None
+        improvement_delta = (latest_a_pct - prev_a_pct) if (latest_a_pct is not None and prev_a_pct is not None) else None
         a_passed = any(a.passed for a in a_list)
+
+        wrong_counts: dict[int, int] = {}
+        for pr in p_list:
+            if not pr.is_correct:
+                wrong_counts[pr.question_id] = wrong_counts.get(pr.question_id, 0) + 1
+        repeated_mistakes = sum(1 for c in wrong_counts.values() if c >= 2)
+        hints_used = int(prog.hints_used or 0) if prog else 0
+        alt_explanation = repeated_mistakes >= 1 or hints_used >= 2
 
         status, difficulty = _classify_status(p_attempts, p_pct, a_attempts, best_a_pct, latest_a_pct, a_passed)
 
@@ -257,7 +275,12 @@ def compute_adaptive_summary(db: Session, user: User) -> AdaptiveSummary:
             practice_accuracy_percent=p_pct,
             assessment_attempts=a_attempts,
             best_assessment_percent=best_a_pct,
+            previous_assessment_percent=prev_a_pct,
             latest_assessment_percent=latest_a_pct,
+            improvement_delta_percent=improvement_delta,
+            repeated_mistake_count=repeated_mistakes,
+            hints_used=hints_used,
+            alternative_explanation_recommended=alt_explanation,
             assessment_passed=a_passed,
             status=status,
             recommended_difficulty=difficulty,
@@ -304,6 +327,19 @@ def compute_adaptive_summary(db: Session, user: User) -> AdaptiveSummary:
                 f"You struggled with {d.topic_title}, and {prev.title} is the prerequisite topic right before it in {d.chapter_title}.",
                 f"Revise {prev.title} and try foundational practice first.",
             )
+        if d.alternative_explanation_recommended:
+            reasons: list[str] = []
+            if d.repeated_mistake_count > 0:
+                reasons.append(f"repeated mistakes on {d.repeated_mistake_count} question(s)")
+            if d.hints_used >= 2:
+                reasons.append(f"{d.hints_used} hints requested")
+            add_rec(
+                "alternative_explanation",
+                topic_map[d.topic_id],
+                "foundational",
+                f"Persistent difficulty detected in {d.topic_title} ({', '.join(reasons)}).",
+                f"Ask the AI Teacher for an alternative, step-by-step explanation of {d.topic_title} before retrying practice.",
+            )
         add_rec(
             "review_topic",
             topic_map[d.topic_id],
@@ -311,6 +347,22 @@ def compute_adaptive_summary(db: Session, user: User) -> AdaptiveSummary:
             d.explanation,
             f"Review the missed concept explanations and retry {d.topic_title} practice at foundational difficulty.",
         )
+
+    # 1b. Non-weak topics where repeated mistakes or heavy hint use signal a conceptual gap.
+    for d in diagnoses:
+        if d.status != "needs_review" and d.alternative_explanation_recommended:
+            reasons = []
+            if d.repeated_mistake_count > 0:
+                reasons.append(f"repeated mistakes on {d.repeated_mistake_count} question(s)")
+            if d.hints_used >= 2:
+                reasons.append(f"{d.hints_used} hints requested")
+            add_rec(
+                "alternative_explanation",
+                topic_map[d.topic_id],
+                "foundational",
+                f"You may benefit from a different explanation of {d.topic_title} ({', '.join(reasons)}).",
+                f"Ask the AI Teacher for a simpler analogy or step-by-step example for {d.topic_title}.",
+            )
 
     # 2. Started/completed topics awaiting assessment evidence.
     for d in diagnoses:
@@ -357,8 +409,17 @@ def compute_adaptive_summary(db: Session, user: User) -> AdaptiveSummary:
             f"Open {first.title} to begin.",
         )
 
+    completed_chapters = [
+        ch_topics[0].chapter.title
+        for ch_topics in chapters.values()
+        if ch_topics and all(diag_by_topic[ct.id].lesson_status == "completed" for ct in ch_topics)
+    ]
+    topics_to_revise = [d.topic_title for d in weak_topics]
+
     return AdaptiveSummary(
         has_evidence=has_evidence,
+        completed_chapters=completed_chapters,
+        topics_to_revise=topics_to_revise,
         weak_topics=weak_topics,
         diagnoses=diagnoses,
         recommendations=recommendations[:5],

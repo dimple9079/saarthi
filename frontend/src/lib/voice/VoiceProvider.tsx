@@ -31,7 +31,7 @@ export type PageAction =
   | 'select_option' | 'dictate_answer' | 'confirm_answer' | 'correct_answer' | 'cancel_answer'
   | 'edit_answer'
   | 'dictate_question' | 'send_question' | 'start_lesson'
-  | 'next_section' | 'previous_section' | 'resume_lesson' | 'mark_complete' | 'focus_email' | 'focus_password' | 'focus_name' | 'focus_class'
+  | 'next_section' | 'previous_section' | 'resume_lesson' | 'mark_complete' | 'focus_email' | 'focus_password' | 'focus_name' | 'focus_class' | 'use_demo'
   | 'set_language' | 'help' | 'confirmation_prompt' | 'logout' | 'logout_all'
   | 'explain_graph' | 'graph_axes' | 'graph_next_point' | 'graph_prev_point' | 'graph_start_point'
   | 'graph_interval' | 'graph_value_at' | 'graph_increasing' | 'graph_extrema'
@@ -340,7 +340,7 @@ const ACTION_LABEL: Record<PageAction, string> = {
   select_option: 'Select an option', dictate_answer: 'Answer', confirm_answer: 'Confirm answer',
   correct_answer: 'Correct answer', cancel_answer: 'Cancel answer', start_lesson: 'Start lesson', resume_lesson: 'Resume lesson',
   dictate_question: 'Question', send_question: 'Send question', next_section: 'Next section', previous_section: 'Previous section',
-  focus_email: 'Email', focus_password: 'Password', focus_name: 'Name', focus_class: 'Class', help: 'Help',
+  focus_email: 'Email', focus_password: 'Password', focus_name: 'Name', focus_class: 'Class', use_demo: 'Demo account', help: 'Help',
   set_language: 'Change language setting', confirmation_prompt: 'Confirmation', edit_answer: 'Edit answer', mark_complete: 'Mark lesson completed', logout: 'Sign out', logout_all: 'Sign out of all devices',
   explain_graph: 'Explain graph', graph_axes: 'Describe axes', graph_next_point: 'Next graph point', graph_prev_point: 'Previous graph point',
   graph_start_point: 'Starting graph point', graph_interval: 'Graph interval', graph_value_at: 'Graph value', graph_increasing: 'Increasing intervals',
@@ -400,12 +400,33 @@ export function formatProgressReply(progress: ProgressSummary, lang: VoiceLang):
 
 export interface AdaptiveSummary {
   has_evidence: boolean
-  weak_topics: { topic_id: number; topic_title: string; status: string; recommended_difficulty: string; explanation: string }[]
+  completed_chapters?: string[]
+  topics_to_revise?: string[]
+  weak_topics: {
+    topic_id: number
+    topic_title: string
+    status: string
+    recommended_difficulty: string
+    explanation: string
+    improvement_delta_percent?: number | null
+    repeated_mistake_count?: number
+    hints_used?: number
+    alternative_explanation_recommended?: boolean
+  }[]
   recommendations: { action_type: string; topic_id: number; topic_title: string; recommended_difficulty: string; reason: string; next_step: string }[]
 }
 
 export function formatAdaptiveReply(summary: AdaptiveSummary, lang: VoiceLang): string {
   const parts: string[] = []
+  if (summary.completed_chapters && summary.completed_chapters.length > 0) {
+    const chNames = summary.completed_chapters.slice(0, 3).join(', ')
+    parts.push(
+      lang === 'hi' ? `पूर्ण अध्याय: ${chNames}।`
+        : lang === 'hinglish' ? `Completed chapters: ${chNames}.`
+          : lang === 'mr' ? `पूर्ण प्रकरणे: ${chNames}.`
+            : `Completed chapters: ${chNames}.`,
+    )
+  }
   if (summary.weak_topics.length > 0) {
     const names = summary.weak_topics.slice(0, 3).map((t) => t.topic_title).join(', ')
     parts.push(
@@ -414,6 +435,37 @@ export function formatAdaptiveReply(summary: AdaptiveSummary, lang: VoiceLang): 
           : lang === 'mr' ? `पुन्हा अभ्यासासाठी कमकुवत विषय: ${names}.`
             : `Topics needing review: ${names}.`,
     )
+    const repeated = summary.weak_topics.filter((t) => (t.repeated_mistake_count ?? 0) > 0)
+    if (repeated.length > 0) {
+      const total = repeated.reduce((sum, t) => sum + (t.repeated_mistake_count ?? 0), 0)
+      parts.push(
+        lang === 'hi' ? `${total} प्रश्नों में बार-बार गलती हुई है।`
+          : lang === 'hinglish' ? `${total} questions mein baar-baar galti hui hai.`
+            : lang === 'mr' ? `${total} प्रश्नांमध्ये पुन्हा चुका झाल्या आहेत.`
+              : `You have repeated mistakes on ${total} practice question(s).`,
+      )
+    }
+    const deltaTopic = summary.weak_topics.find((t) => typeof t.improvement_delta_percent === 'number')
+    if (deltaTopic && typeof deltaTopic.improvement_delta_percent === 'number') {
+      const d = deltaTopic.improvement_delta_percent
+      const trend = d > 0 ? `+${d}%` : `${d}%`
+      parts.push(
+        lang === 'hi' ? `${deltaTopic.topic_title} में पिछली परीक्षा की तुलना में ${trend} बदलाव।`
+          : lang === 'hinglish' ? `${deltaTopic.topic_title} mein pichhle test ke comparison mein ${trend} change.`
+            : lang === 'mr' ? `${deltaTopic.topic_title} मध्ये मागील चाचणीच्या तुलनेत ${trend} बदल.`
+              : `${deltaTopic.topic_title} changed by ${trend} compared with your previous test.`,
+      )
+    }
+    const hintTopics = summary.weak_topics.filter((t) => (t.hints_used ?? 0) >= 2)
+    if (hintTopics.length > 0) {
+      const totalHints = hintTopics.reduce((sum, t) => sum + (t.hints_used ?? 0), 0)
+      parts.push(
+        lang === 'hi' ? `इन विषयों में ${totalHints} बार संकेत लिए गए हैं, इसलिए वैकल्पिक आसान व्याख्या की सलाह दी जाती है।`
+          : lang === 'hinglish' ? `In topics mein ${totalHints} hints liye gaye hain, isliye alternative explanation recommend ki jaati hai.`
+            : lang === 'mr' ? `या विषयांमध्ये ${totalHints} वेळा संकेत घेतले गेले आहेत, त्यामुळे पर्यायी स्पष्टीकरण सुचवले जाते.`
+              : `${totalHints} hints were used on these topics, so an alternative explanation is recommended.`,
+      )
+    }
   } else if (!summary.has_evidence) {
     parts.push(
       lang === 'hi' ? 'अभी कोई अभ्यास या टेस्ट डेटा नहीं है।'
@@ -470,6 +522,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   pathRef.current = location.pathname
   // A consequential action (assessment submission) waiting for a spoken or typed "yes".
   const pending = useRef<{ action: PageAction; path: string; expires: number; prompt: string } | null>(null)
+  const agentInFlightRef = useRef<{ key: string; at: number } | null>(null)
   const autoAdvanceTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const cancelAutoAdvance = useCallback(() => {
     if (autoAdvanceTimer.current !== null) {
@@ -839,6 +892,68 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
         }
         break
       }
+      case 'open_exams': go('/exams', 'mock exams'); break
+      case 'create_mock_exam': {
+        const qs = intent.subject ? `?subject=${encodeURIComponent(intent.subject)}` : ''
+        go(`/exams${qs}`, intent.subject ? `${intent.subject} mock exam` : 'mock exam')
+        reply = intent.subject
+          ? `Opening mock exams for ${intent.subject}. Review the question count and duration, then create and start your exam.`
+          : 'Opening mock exams. Choose your subject or chapters, question count, and duration to start.'
+        break
+      }
+      case 'resume_mock_exam': {
+        try {
+          const list = await api.get<{ id: number; title: string; status: string; remaining_seconds: number }[]>('/api/exams')
+          const activeExam = list.find((ex) => ex.status === 'in_progress')
+          if (!activeExam) {
+            go('/exams', 'mock exams')
+            reply = 'You do not have an in-progress mock exam right now. Opening mock exams so you can start a new one.'
+          } else {
+            navigate(`/exams?examId=${activeExam.id}`)
+            const mins = Math.floor(activeExam.remaining_seconds / 60)
+            const secs = activeExam.remaining_seconds % 60
+            reply = `Resuming ${activeExam.title}. Time remaining: ${mins} minutes and ${secs} seconds.`
+          }
+        } catch (e) {
+          reply = e instanceof ApiError ? e.message : 'Could not load your mock exams right now.'
+        }
+        break
+      }
+      case 'exam_time_remaining': {
+        try {
+          const list = await api.get<{ id: number; title: string; status: string; remaining_seconds: number }[]>('/api/exams')
+          const activeExam = list.find((ex) => ex.status === 'in_progress')
+          if (!activeExam) {
+            reply = 'You do not have an active mock exam running right now.'
+          } else {
+            const mins = Math.floor(activeExam.remaining_seconds / 60)
+            const secs = activeExam.remaining_seconds % 60
+            reply = `${activeExam.title} has ${mins} minutes and ${secs} seconds remaining.`
+          }
+        } catch (e) {
+          reply = e instanceof ApiError ? e.message : 'Could not check remaining exam time.'
+        }
+        break
+      }
+      case 'exam_status': {
+        try {
+          const [list, readiness] = await Promise.all([
+            api.get<{ id: number; title: string; status: string; score: number | null; total_marks: number; remaining_seconds: number }[]>('/api/exams'),
+            api.get<{ status: string; readiness_percent: number | null; confidence: string; assessment_attempts: number; mock_exams_submitted: number }>('/api/exams/readiness'),
+          ])
+          const activeExam = list.find((ex) => ex.status === 'in_progress')
+          const activePart = activeExam
+            ? `Active exam: ${activeExam.title}, ${Math.floor(activeExam.remaining_seconds / 60)} minutes remaining. `
+            : 'No mock exam is currently in progress. '
+          const readyPart = readiness.status === 'insufficient_evidence'
+            ? 'Insufficient evidence for an exam readiness estimate yet.'
+            : `Exam readiness estimate: ${readiness.readiness_percent} percent (${readiness.status}, ${readiness.confidence} confidence, based on ${readiness.assessment_attempts} assessments and ${readiness.mock_exams_submitted} mock exams).`
+          reply = activePart + readyPart
+        } catch (e) {
+          reply = e instanceof ApiError ? e.message : 'Could not check exam status right now.'
+        }
+        break
+      }
       case 'adaptive_recommendations': {
         try {
           const summary = await api.get<AdaptiveSummary>('/api/progress/adaptive')
@@ -1001,6 +1116,14 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
         reply = h ? (h() || '') : say('not_here', lang, ACTION_LABEL[intent.type])
         break
       }
+      case 'use_demo': {
+        if (pathRef.current !== '/login' || !handlers.current.use_demo) {
+          reply = say('not_here', lang, ACTION_LABEL.use_demo)
+          break
+        }
+        reply = handlers.current.use_demo() || ''
+        break
+      }
       case 'open_subject': {
         let cls = intent.classLevel
         if (!cls) {
@@ -1141,6 +1264,16 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
         break
       }
       case 'open_topic': {
+        // Let an active Scientific Diagram Explorer handle commands like "diagram kholo" / "open diagram"
+        // before falling back to topic lookup (unrelated open_topic queries return null and proceed normally).
+        const activeDiagram = diagramHandlerRef.current
+        if (activeDiagram) {
+          const diagramReply = activeDiagram(text)
+          if (diagramReply !== null) {
+            reply = diagramReply
+            break
+          }
+        }
         if (!topics.current) {
           try {
             topics.current = await api.get<AvailableTopic[]>('/api/available-topics')
@@ -1275,6 +1408,12 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
         }
         // Priority 4: context-aware backend Agent for unresolved natural-language requests.
         if (intent.type === 'unknown' && user) {
+          const dedupeKey = `${pathRef.current}::${normalise(text)}`
+          const nowMs = Date.now()
+          if (agentInFlightRef.current && agentInFlightRef.current.key === dedupeKey && nowMs - agentInFlightRef.current.at < 1200) {
+            return ''
+          }
+          agentInFlightRef.current = { key: dedupeKey, at: nowMs }
           const controller = new AbortController()
           const timer = window.setTimeout(() => controller.abort(), 10_000)
           try {
@@ -1395,6 +1534,50 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
               reply = agent.reply ? `${agent.reply} ${summary}` : summary
               break
             }
+            if (agent.action === 'open_exams') {
+              navigate('/exams')
+              reply = agent.reply || say('opening', lang, 'mock exams')
+              break
+            }
+            if (agent.action === 'create_mock_exam') {
+              const qs = agent.subject ? `?subject=${encodeURIComponent(agent.subject)}` : ''
+              navigate(`/exams${qs}`)
+              reply = agent.reply || (agent.subject
+                ? `Opening mock exams for ${agent.subject}.`
+                : 'Opening mock exams. Choose your subject and chapters to start.')
+              break
+            }
+            if (agent.action === 'resume_mock_exam') {
+              const list = await api.get<{ id: number; title: string; status: string; remaining_seconds: number }[]>('/api/exams')
+              const activeExam = list.find((ex) => ex.status === 'in_progress')
+              if (!activeExam) {
+                navigate('/exams')
+                reply = 'No in-progress mock exam found. Opening mock exams so you can start one.'
+              } else {
+                navigate(`/exams?examId=${activeExam.id}`)
+                reply = agent.reply || `Resuming ${activeExam.title}.`
+              }
+              break
+            }
+            if (agent.action === 'exam_time_remaining') {
+              const list = await api.get<{ id: number; title: string; status: string; remaining_seconds: number }[]>('/api/exams')
+              const activeExam = list.find((ex) => ex.status === 'in_progress')
+              if (!activeExam) {
+                reply = 'You do not have an active mock exam running right now.'
+              } else {
+                const mins = Math.floor(activeExam.remaining_seconds / 60)
+                const secs = activeExam.remaining_seconds % 60
+                reply = `${activeExam.title} has ${mins} minutes and ${secs} seconds remaining.`
+              }
+              break
+            }
+            if (agent.action === 'exam_status') {
+              const readiness = await api.get<{ status: string; readiness_percent: number | null; confidence: string }>('/api/exams/readiness')
+              reply = readiness.status === 'insufficient_evidence'
+                ? 'Insufficient evidence for an exam readiness estimate yet.'
+                : `Exam readiness estimate: ${readiness.readiness_percent} percent (${readiness.status}, ${readiness.confidence} confidence).`
+              break
+            }
             if (agent.action === 'adaptive_recommendations') {
               const a = await api.get<AdaptiveSummary>('/api/progress/adaptive')
               const summary = formatAdaptiveReply(a, lang)
@@ -1430,10 +1613,42 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
               reply = h ? (h() || agent.reply || '') : say('not_here', lang, ACTION_LABEL[agent.action as PageAction])
               break
             }
+            if (agent.action === 'unknown' && agent.reply?.trim()) {
+              reply = agent.reply.trim().slice(0, 200)
+              break
+            }
           } catch {
-            /* Fall back to standard not_understood message if the agent is offline, times out, or is unavailable. */
+            if (controller.signal.aborted) {
+              reply = lang === 'hi'
+                ? 'सहायक से उत्तर आने में समय लगा। कृपया दोबारा कोशिश करें या मदद कहें।'
+                : lang === 'mr'
+                  ? 'सहाय्यकाकडून उत्तर येण्यास वेळ लागला. कृपया पुन्हा प्रयत्न करा किंवा मदत म्हणा.'
+                  : lang === 'hinglish'
+                    ? 'Assistant ka reply aane mein zyada time laga. Please dobara try karein ya help boliye.'
+                    : 'The assistant took too long to respond. Please try again or say help.'
+              break
+            }
+            /* Fall back to standard not_understood message if the agent is offline or unavailable. */
           } finally {
             window.clearTimeout(timer)
+            if (agentInFlightRef.current?.key === dedupeKey) agentInFlightRef.current = null
+          }
+          // Natural educational questions route straight to AI Teacher even if the agent classifier is offline.
+          const isEducationalQuestion = /\?|\b(?:what|why|how|when|where|explain|example|define|difference|easy|simple|samjhao|samjha|batao|kya|kyu|kyun|kaise|udaharan)\b|क्या|क्यों|कैसे|समझाओ|समझा|उदाहरण|अंतर/i.test(text)
+          if (isEducationalQuestion) {
+            const q = text.trim().slice(0, 500)
+            const targetTopicId = topicId ? Number(topicId) : (pageContextRef.current.topic_id ?? null)
+            const target = targetTopicId ? `/topics/${targetTopicId}/ask` : '/ask'
+            const qs = new URLSearchParams({ voice_q: q, request: String(Date.now()) })
+            navigate(`${target}?${qs.toString()}`)
+            reply = lang === 'hi'
+              ? 'मैं आपका सवाल AI Teacher से पूछ रही हूँ।'
+              : lang === 'mr'
+                ? 'मी तुमचा प्रश्न AI Teacher ला विचारत आहे.'
+                : lang === 'hinglish'
+                  ? 'Main aapka sawal AI Teacher se pooch rahi hoon.'
+                  : 'Let me ask the AI Teacher about that.'
+            break
           }
         }
         reply = say('not_understood', lang)

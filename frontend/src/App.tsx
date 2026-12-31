@@ -15,6 +15,7 @@ import AssessmentPage from './pages/AssessmentPage'
 import AskTeacherPage from './pages/AskTeacherPage'
 import SettingsPage from './pages/SettingsPage'
 import AccessibleFormatsPage from './pages/AccessibleFormatsPage'
+import MockExamsPage from './pages/MockExamsPage'
 import { ReviewListPage, ReviewTopicPage } from './pages/ReviewPage'
 
 function RequireAuth({ children }: { children: ReactNode }) {
@@ -36,6 +37,9 @@ export default function App() {
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
         <Route path="/" element={<RequireAuth><DashboardPage /></RequireAuth>} />
+        <Route path="/dashboard" element={<RequireAuth><Navigate to="/" replace /></RequireAuth>} />
+        <Route path="/progress" element={<RequireAuth><Navigate to="/" replace /></RequireAuth>} />
+        <Route path="/exams" element={<RequireAuth><MockExamsPage /></RequireAuth>} />
         <Route path="/class/:classLevel/:subject" element={<RequireAuth><SubjectPage /></RequireAuth>} />
         <Route path="/chapters/:chapterId" element={<RequireAuth><ChapterPage /></RequireAuth>} />
         <Route path="/topics/:topicId" element={<RequireAuth><TopicPage /></RequireAuth>} />

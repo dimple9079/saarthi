@@ -27,9 +27,18 @@ export default function LoginPage() {
   useEffect(() => {
     if (errorCount) errorRef.current?.focus()
   }, [errorCount])
+  const fillDemo = () => {
+    setEmail('demo.student@saarthi.app')
+    setPassword('saarthi-demo-2026')
+    const msg = 'Local demo account details filled in. Press Sign in, or say sign in and answer yes.'
+    announce(msg)
+    document.getElementById('email')?.focus()
+    return msg
+  }
   usePageCommands({
     focus_email: () => focusField('email', 'Email'),
     focus_password: () => focusField('password', 'Password'),
+    use_demo: () => (import.meta.env.DEV ? fillDemo() : 'Demo account is available only in local development.'),
     help: () => say('auth_help', rememberedVoiceLanguages().response),
     submit: () => {
       if (submitInFlight.current) return reply('signin_in_progress', rememberedVoiceLanguages().response)
@@ -143,7 +152,7 @@ export default function LoginPage() {
               <p>Demo account credentials are available only in the local development build.</p>
             </div>
             <div className="ticket-tab">
-              <button type="button" className="btn btn-dark btn-sm !px-3" onClick={() => { setEmail('demo.student@saarthi.app'); setPassword('saarthi-demo-2026'); announce('Local demo account details filled in. Press Sign in.'); document.getElementById('email')?.focus() }}>
+              <button type="button" className="btn btn-dark btn-sm !px-3" onClick={fillDemo}>
                 Use demo
               </button>
             </div>

@@ -56,6 +56,11 @@ ALLOWED_ACTIONS = {
     "progress",
     "adaptive_recommendations",
     "resume_last_lesson",
+    "open_exams",
+    "create_mock_exam",
+    "resume_mock_exam",
+    "exam_time_remaining",
+    "exam_status",
     "explain_graph",
     "graph_axes",
     "graph_next_point",
@@ -106,7 +111,13 @@ Rules:
 - If the student wants to hear/read the current question, next/previous question, or MCQ options, use "read_question", "next_question", "previous_question", or "read_options".
 - If the student wants the next/previous lesson section, use "next_section" or "previous_section".
 - If the student wants to know what to study next, their weak areas, or revision recommendations, use action="adaptive_recommendations".
+- If the student wants to open the mock exams page, use action="open_exams".
+- If the student asks to create or start a mock exam (e.g., "create a mock exam for Chemistry", "start my Physics mock exam"), use action="create_mock_exam" and set "subject" if named. If the request is ambiguous about which subject/chapters they want, return action="unknown" with ONE short clarification question asking which subject or chapters they want.
+- If the student wants to resume an in-progress mock exam, use action="resume_mock_exam".
+- If the student asks how much time is left/remaining in their exam, use action="exam_time_remaining".
+- If the student asks about their exam status or exam readiness (e.g., "am I ready for my exam?"), use action="exam_status".
 - If the student wants to resume their last/previous lesson (e.g., "Mujhe Physics ka last lesson continue karna hai", "Kal jahan chhoda tha wahin se continue karo"), use action="resume_last_lesson" and set "subject" if named.
+- If the student refers to an ambiguous chapter or topic (e.g., "open that chapter we talked about", "wo wala topic kholo") and there is no matching context or conversation history, DO NOT guess resume_last_lesson or any topic_id; return action="unknown" with ONE short, natural clarification question in "reply" asking which chapter or topic they mean.
 - If the student wants to explore or explain a graph on the lesson page, use "explain_graph", "graph_axes", "graph_next_point", "graph_prev_point", "graph_extrema", "graph_slope", "graph_intersection", "graph_compare", or "graph_simple".
 - If the student wants to explore or navigate an equation/math expression step by step, use "math_read_all", "math_explain_current", "math_enter_inside", "math_go_out", "math_next", "math_previous", "math_where_am_i", or "math_reset".
 - If the student asks for a hint without revealing the answer (e.g., "Is question ka hint do, answer mat batana"), use action="ask_teacher" and write a standalone question asking for a conceptual hint ONLY (never reveal the final answer).

@@ -145,6 +145,9 @@ export function describeWorkflowStep(
  */
 export function detectWorkflowSteps(raw: string): WorkflowStep[] {
   const text = raw.toLowerCase()
+  if (/\b(?:no not|not practice|not assessment|not lesson|instead of|don't open|dont open|mat kholo)\b|मत खोलो/u.test(text)) {
+    return []
+  }
   const found: Array<{ step: WorkflowStep; pos: number }> = []
   const pushFirst = (step: WorkflowStep, pattern: RegExp) => {
     const match = pattern.exec(text)

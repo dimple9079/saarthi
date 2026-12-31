@@ -173,6 +173,7 @@ class TopicProgress(Base):
     topic_id: Mapped[int] = mapped_column(ForeignKey("topics.id", ondelete="CASCADE"))
     lesson_status: Mapped[str] = mapped_column(String(20), default="started")  # started|completed
     lesson_section: Mapped[int] = mapped_column(Integer, default=-1, server_default="-1")
+    hints_used: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     first_opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     last_opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -323,3 +324,46 @@ class ContentReview(Base):
     checks: Mapped[list] = mapped_column(JSON, default=list)  # e.g. ["ncert_alignment", "units", "answer_key"]
     notes: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class HintEvent(Base):
+    """Idempotency ledger for student hint requests (exactly-once increments)."""
+
+    __tablename__ = "hint_events"
+    __table_args__ = (
+        UniqueConstraint("user_id", "topic_id", "request_key", name="uq_hint_event_user_topic_key"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    topic_id: Mapped[int] = mapped_column(ForeignKey("topics.id", ondelete="CASCADE"), index=True)
+    request_key: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class MockExam(Base):
+    """Persisted multi-chapter timed mock exam snapshot owned by a single student."""
+
+    __tablename__ = "mock_exams"
+    __table_args__ = (
+        UniqueConstraint("user_id", "submission_key", name="uq_mock_exam_user_submission_key"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    subject_slug: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    class_level: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    chapter_ids: Mapped[list] = mapped_column(JSON, default=list)
+    question_ids: Mapped[list] = mapped_column(JSON, default=list)
+    duration_minutes: Mapped[int] = mapped_column(Integer, default=20)
+    total_marks: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[str] = mapped_column(String(20), default="in_progress")  # in_progress|submitted|expired
+    answers: Mapped[dict] = mapped_column(JSON, default=dict)
+    score: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    passed: Mapped[bool | None] = mapped_column(nullable=True)
+    results: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    submission_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
