@@ -224,8 +224,15 @@
 
 - **Milestone 6.3.7 — Real-UI Offline Practice-to-Sync E2E (`e2e/offline-practice-to-sync.spec.ts` + full 6-spec suite):** **`6/6` passed (`13.6s`)** — unseeded UI flow: login → SW active → download Topic 1 → `context.setOffline(true)` → full reload on `/topics/1` → answer via `OfflinePracticePanel` → `PROVISIONAL (not server-confirmed)` → reload offline confirms draft persists → reconnect drains queue to PostgreSQL 18 → **`PG_REAL_UI_P2S_COUNT: user_id=55 practice_answers=1`** → logout clears grant (`CLEANUP_637: removed 5 temp users`).
 
+## Milestone 6.4 — Offline Voice & Accessibility Intelligence
+
+- `frontend/src/lib/voice/localTts.ts`: Strictly filters `speechSynthesis.getVoices()` to `localService === true` (never claims cloud voices work offline), handles missing TTS/voices honestly with screen-reader text fallback, supports `pauseLocalTts`, `resumeLocalTts`, `stopLocalTts`, and persists clamped speaking rate (`0.75×`–`1.5×`).
+- `frontend/src/pages/TopicPage.tsx`: Added accessible **`Offline narration controls`** toolbar (`Read lesson aloud`, `Pause`, `Resume`, `Stop`, `Speed` selector, `voiceschanged` listener, live `role="status"` readout) inside the cached offline lesson view. Explicitly states that cloud speech recognition & Gemini AI Teacher require connectivity while keyboard/screen-reader controls work offline.
+- `frontend/src/lib/voice/localTts.test.ts`: Verified speaking-rate clamping/persistence and strict `localService === true` filtering.
+- Frontend production build (`tsc -b && vite build`): Exit **`0`** (`83` modules, `374 ms`); Vitest **`4/4` files, `12/12` passed**.
+
 ## Next Concrete Task
 
-1. Review and commit Milestone 6.1–6.3.7 changes (`19` files) on `integration/dec30-recovery` when ready.
-2. Execute the **manual NVDA / microphone / Braille / blind-student usability checklist** above.
+1. Review and commit Milestone 6.4 changes (`4` files) on `integration/dec30-recovery` when ready.
+2. Execute the **manual NVDA / JAWS / Windows speech / Braille display / embosser / blind-student usability checklist** above.
 3. Complete independent subject-teacher review for the 4 review-gated showcase chapters (`Current Electricity`, `Straight Lines`, `Chemical Bonding and Molecular Structure`, `Cell: The Unit of Life`) and `Electrochemistry` (Daniell cell).

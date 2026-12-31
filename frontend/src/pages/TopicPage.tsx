@@ -49,6 +49,15 @@ import { OhmsLawLabPanel } from '../components/OhmsLawLabPanel'
 import { DiagramExplorerPanel } from '../components/DiagramExplorerPanel'
 import { getDiagramForTopic } from '../lib/voice/diagramData'
 import { DiagramExplorer } from '../lib/voice/diagramExplorer'
+import {
+  getSavedSpeechRate,
+  pauseLocalTts,
+  pickLocalVoice,
+  resumeLocalTts,
+  saveSpeechRate,
+  speakLocalText,
+  stopLocalTts,
+} from '../lib/voice/localTts'
 
 const LANG_NAME: Record<string, string> = { en: 'English', hi: 'Hindi' }
 
@@ -95,6 +104,16 @@ export default function TopicPage() {
   const [bookmarked, setBookmarked] = useState<boolean>(() =>
     user && topicId ? listOfflineBookmarks(user.id).some((b) => b.topic_id === Number(topicId)) : false,
   )
+  const [speechRate, setSpeechRate] = useState<number>(() => getSavedSpeechRate())
+  const [ttsStatus, setTtsStatus] = useState<string>('')
+  const [hasLocalVoice, setHasLocalVoice] = useState<boolean>(() => Boolean(pickLocalVoice('en')))
+  useEffect(() => {
+    const refreshVoices = () => setHasLocalVoice(Boolean(pickLocalVoice('en')))
+    const synth = typeof window !== 'undefined' ? window.speechSynthesis : undefined
+    synth?.addEventListener?.('voiceschanged', refreshVoices)
+    refreshVoices()
+    return () => synth?.removeEventListener?.('voiceschanged', refreshVoices)
+  }, [])
   useEffect(() => {
     setSavedOffline(user && topicId ? getOfflineLesson(user.id, Number(topicId)) : null)
     setOfflineNoteText(user && topicId ? (getOfflineNote(user.id, Number(topicId))?.text ?? '') : '')
@@ -535,8 +554,59 @@ export default function TopicPage() {
           {savedOffline.topic_title}
         </PageHeading>
         <p role="status" aria-live="polite" className="notice notice-warn">
-          Viewing saved offline copy (last saved {new Date(savedOffline.saved_at).toLocaleString()}). Live Gemini AI Teacher requires connectivity.
+          Viewing saved offline copy (last saved {new Date(savedOffline.saved_at).toLocaleString()}). Live Gemini AI Teacher and cloud speech recognition require connectivity; keyboard and screen-reader controls work offline.
         </p>
+        <section aria-label="Offline narration controls" className="atlas-panel p-4 space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => {
+                const fullText = [savedOffline.topic_title, savedOffline.summary, ...savedOffline.sections.map((s) => `${s.heading}. ${s.text}`)].join('. ')
+                const res = speakLocalText(fullText, {
+                  rate: speechRate,
+                  lang: 'en',
+                  onEnd: () => setTtsStatus('Finished reading offline lesson.'),
+                })
+                const msg = res.ok ? `Reading offline lesson with local voice ${res.voiceName}.` : res.reason
+                setTtsStatus(msg)
+                announce(msg)
+              }}
+            >
+              Read lesson aloud
+            </button>
+            <button type="button" className="btn btn-outline btn-sm" onClick={() => { pauseLocalTts(); setTtsStatus('Narration paused.'); announce('Narration paused.') }}>
+              Pause
+            </button>
+            <button type="button" className="btn btn-outline btn-sm" onClick={() => { resumeLocalTts(); setTtsStatus('Narration resumed.'); announce('Narration resumed.') }}>
+              Resume
+            </button>
+            <button type="button" className="btn btn-outline btn-sm" onClick={() => { stopLocalTts(); setTtsStatus('Narration stopped.'); announce('Narration stopped.') }}>
+              Stop
+            </button>
+            <label htmlFor="offline-tts-rate" className="text-sm font-medium ml-2">Speed</label>
+            <select
+              id="offline-tts-rate"
+              className="field !w-auto !py-1"
+              value={String(speechRate)}
+              onChange={(e) => {
+                const next = saveSpeechRate(Number(e.target.value))
+                setSpeechRate(next)
+                announce(`Speaking speed set to ${next} times.`)
+              }}
+            >
+              <option value="0.75">0.75×</option>
+              <option value="1">1×</option>
+              <option value="1.25">1.25×</option>
+              <option value="1.5">1.5×</option>
+            </select>
+          </div>
+          <p role="status" aria-live="polite" className="hint">
+            {ttsStatus || (hasLocalVoice
+              ? 'Local offline voice detected on this device.'
+              : 'No local offline voice detected; use your screen reader (NVDA, JAWS, or VoiceOver) to read this lesson.')}
+          </p>
+        </section>
         <p className="font-medium">{savedOffline.summary}</p>
         {savedOffline.sections.map((sec, idx) => (
           <section key={idx} className="card-soft p-4">
