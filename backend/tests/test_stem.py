@@ -133,6 +133,19 @@ class StemApiTests(unittest.TestCase):
         )
         self.assertEqual(bad.status_code, 422)
 
+    def test_agent_stem_params_sanitizer(self):
+        from app.routers.agent import _sanitize_stem_params
+
+        clean = _sanitize_stem_params({
+            "problem_type": "chemistry_balance",
+            "equation": "H2 + O2 -> H2O",
+            "__evil__": "rm -rf /",
+            "a": True,
+        })
+        self.assertEqual(clean, {"problem_type": "chemistry_balance", "equation": "H2 + O2 -> H2O"})
+        self.assertIsNone(_sanitize_stem_params({"problem_type": "exec_python", "code": "1+1"}))
+        self.assertIsNone(_sanitize_stem_params("not a dict"))
+
 
 if __name__ == "__main__":
     unittest.main()

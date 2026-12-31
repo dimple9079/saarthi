@@ -509,6 +509,17 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   responseLangRef.current = voiceResponseLanguage
   const handlers = useRef<Handlers>({})
   const diagramHandlerRef = useRef<((text: string) => string | null) | null>(null)
+  const activeStemRef = useRef<{
+    solution: {
+      subject: string
+      problem_type: string
+      answer: string
+      unit: string | null
+      spoken_summary: string
+      steps: { index: number; label: string; expression: string; explanation: string }[]
+    }
+    stepIndex: number
+  } | null>(null)
   const registerDiagram = useCallback((handler: (text: string) => string | null) => {
     diagramHandlerRef.current = handler
     return () => {
@@ -1327,6 +1338,21 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
         break
       }
       case 'repeat': {
+        if (activeStemRef.current) {
+          const normR = normalise(text)
+          const stState = activeStemRef.current
+          const ordR = normR.match(/\b(?:step\s+(\d+)|(first|second|third|fourth|fifth)\s+step)\b/)
+          if (ordR && stState.solution.steps.length > 0) {
+            const wordMap: Record<string, number> = { first: 1, second: 2, third: 3, fourth: 4, fifth: 5 }
+            const num = ordR[1] ? Number(ordR[1]) : wordMap[ordR[2]]
+            const st = stState.solution.steps[num - 1]
+            if (st) {
+              stState.stepIndex = num - 1
+              reply = `Step ${st.index} of ${stState.solution.steps.length}: ${st.label}. ${st.expression}. ${st.explanation}`
+              break
+            }
+          }
+        }
         const h = handlers.current.repeat
         reply = h ? (h() || '') : lastReply.current || say('nothing_to_repeat', lang)
         break
@@ -1377,6 +1403,49 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
           const diagramReply = diagramHandler(text)
           if (diagramReply !== null) {
             reply = diagramReply
+            break
+          }
+        }
+        // Priority 2.7: follow-up commands on the active in-conversation STEM solution (no navigation required).
+        if (intent.type === 'unknown' && activeStemRef.current) {
+          const lowerStem = normalise(text)
+          const stState = activeStemRef.current
+          const steps = stState.solution.steps
+          const speakStepAt = (idx: number) => {
+            const st = steps[idx]
+            if (!st) return 'No step available at that index.'
+            stState.stepIndex = idx
+            return `Step ${st.index} of ${steps.length}: ${st.label}. ${st.expression}. ${st.explanation}`
+          }
+          const ordinalMatch = lowerStem.match(/\b(?:step\s+(\d+)|(first|second|third|fourth|fifth)\s+step)\b/)
+          if (ordinalMatch && steps.length > 0) {
+            const wordMap: Record<string, number> = { first: 1, second: 2, third: 3, fourth: 4, fifth: 5 }
+            const num = ordinalMatch[1] ? Number(ordinalMatch[1]) : wordMap[ordinalMatch[2]]
+            if (num >= 1 && num <= steps.length) {
+              reply = speakStepAt(num - 1)
+              break
+            }
+          }
+          if (lowerStem.includes('next step') || lowerStem.includes('agla step')) {
+            reply = stState.stepIndex < steps.length - 1
+              ? speakStepAt(stState.stepIndex + 1)
+              : `That was the last step. Final answer: ${stState.solution.answer}.`
+            break
+          }
+          if (lowerStem.includes('previous step') || lowerStem.includes('pichla step')) {
+            reply = stState.stepIndex > 0
+              ? speakStepAt(stState.stepIndex - 1)
+              : speakStepAt(0)
+            break
+          }
+          if (lowerStem.includes('repeat step') || lowerStem.includes('same step')) {
+            reply = speakStepAt(stState.stepIndex)
+            break
+          }
+          if (lowerStem.includes('why') && (lowerStem.includes('formula') || lowerStem.includes('method') || lowerStem.includes('this'))) {
+            const q = `Explain why the formula or method works for this verified ${stState.solution.subject} solution without changing the answer (${stState.solution.answer}): ${stState.solution.spoken_summary}`
+            navigate(`/ask?${new URLSearchParams({ voice_q: q, request: String(Date.now()) }).toString()}`)
+            reply = 'Asking the AI Teacher to explain why this formula works while keeping the verified answer.'
             break
           }
         }
@@ -1431,6 +1500,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
               question: string | null
               reply: string
               plan?: string[]
+              stem_params?: Record<string, unknown> | null
             }>('/api/agent/command', {
               text: text.trim().slice(0, 300),
               current_path: pathRef.current,
@@ -1547,6 +1617,24 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
             if (agent.action === 'open_stem') {
               navigate('/stem')
               reply = agent.reply || say('opening', lang, 'STEM Lab')
+              break
+            }
+            if (agent.action === 'stem_solve' && agent.stem_params) {
+              try {
+                const sol = await api.post<{
+                  subject: string
+                  problem_type: string
+                  answer: string
+                  unit: string | null
+                  spoken_summary: string
+                  steps: { index: number; label: string; expression: string; explanation: string }[]
+                }>('/api/stem/solve', agent.stem_params)
+                activeStemRef.current = { solution: sol, stepIndex: 0 }
+                const cue = sol.steps.length > 0 ? ' Say next step or repeat step 2 to hear individual steps.' : ''
+                reply = `${sol.spoken_summary}${cue}`
+              } catch (e) {
+                reply = e instanceof ApiError ? e.message : 'Could not solve that STEM problem with the provided values.'
+              }
               break
             }
             if (agent.action === 'create_mock_exam') {
@@ -1698,6 +1786,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       clearConversationHistory()
       clearWorkflow()
       diagramHandlerRef.current = null
+      activeStemRef.current = null
       pageContextRef.current = {}
       // Close the microphone on sign-out but let the "You are signed out" reply finish speaking.
       const s = sessionRef.current

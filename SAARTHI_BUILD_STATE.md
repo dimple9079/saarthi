@@ -74,9 +74,18 @@
 - `frontend/src/lib/voice/stemIntents.test.ts`: `1/1` passed (combined Vitest run `4/4` files, `223/223` passed).
 - `frontend/e2e/stem-lab.spec.ts`: `1/1` passed (`3.4s`) on live FastAPI + PostgreSQL 18 covering Math quadratic + step nav, Physics Ohm's Law + `alert` validation, Chemistry nested balancing, Biology Punnett square, and Graph trend analysis.
 
+## Milestone 4.2 — Conversational STEM Intelligence (In-Conversation Solver)
+
+- `backend/app/routers/agent.py`: Added `"stem_solve"` to `ALLOWED_ACTIONS`, validated `stem_params` via `_sanitize_stem_params()` (strict allowlist of `problem_type` & scalar/list keys; rejects booleans, unknown keys, oversized strings/arrays), and instructed Gemini to extract structured parameters without computing answers itself.
+- `frontend/src/lib/voice/VoiceProvider.tsx`: Added `activeStemRef` (cleared on sign-out for cross-student isolation), direct in-conversation `POST /api/stem/solve` execution without navigating to `/stem`, step navigation (`next step`, `previous step`, `repeat step N`, `explain the second step again` in both `case 'repeat':` and priority 2.7), and AI Teacher formula follow-up grounded in the verified answer.
+- `frontend/src/lib/voice/intents.ts`: Excluded `step` from bare 2-word `next`/`previous` question matching so `"next step"` / `"previous step"` stay deterministic.
+- `backend/tests/test_stem.py`: Added `test_agent_stem_params_sanitizer` (`test_stem.py` + `test_agent.py` = **`16/16` passed, `0.353s`**).
+- `frontend/src/lib/voice/conversationalStem.test.tsx`: Verified in-conversation `POST /api/stem/solve` execution without leaving `/` plus `next step` / `previous step` / `explain the second step again` (`5/5` files, **`244/244` Vitest passed**; build exit **`0`**, `80` modules, `385 ms`).
+- **Live Gemini + PostgreSQL 18 verification:** `"Find the roots of x squared minus 5x plus 6 equals 0"` → `POST /api/agent/command` `200` (`3827 ms`, `action=stem_solve`, `stem_params={'problem_type': 'math_quadratic', 'a': 1, 'b': -5, 'c': 6}`) → `POST /api/stem/solve` `200` (`answer=x = 3, 2`, `verified=True`); temp user cleaned up (`CLEANUP_M42: OK`).
+
 ## Next Concrete Task
 
-1. Review and commit Milestone 4 + 4.1 changes on `integration/dec30-recovery` when ready.
-2. Perform **real-world accessibility testing** (physical NVDA + live microphone + browser TTS + blind-student walkthrough including `/exams` and `/stem`).
+1. Review and commit Milestone 4.2 changes on `integration/dec30-recovery` when ready.
+2. Perform **real-world accessibility testing** (physical NVDA + live microphone + browser TTS + blind-student walkthrough including `/exams`, `/stem`, and in-conversation STEM follow-ups).
 3. Complete independent subject-teacher review for the 4 review-gated showcase chapters (`Current Electricity`, `Straight Lines`, `Chemical Bonding and Molecular Structure`, `Cell: The Unit of Life`) and `Electrochemistry` (Daniell cell).
-4. Optional next engineering enhancement: per-question time tracking and rubric-grounded subjective grading beyond `app.grading.grade()`, plus direct voice-in-loop `POST /api/stem/solve` execution from `VoiceProvider` without opening `/stem`.
+4. Optional next engineering enhancement: per-question time tracking and rubric-grounded subjective grading beyond `app.grading.grade()`, or persisting STEM-solution-viewed signals in `TopicProgress`.

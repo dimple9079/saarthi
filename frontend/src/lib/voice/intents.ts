@@ -410,9 +410,9 @@ export function parseCommand(raw: string): Intent {
     || (pluralTopic && has(t, ['list', 'show', 'read', 'available', 'batao', 'bataye', 'sunao', 'dikhao', 'बताओ', 'बताइए', 'सुनाओ', 'दिखाओ', 'सांगा', 'वाचा', ...OPEN]))
   if (asksForTopicList || t === 'topics' || t === 'टॉपिक्स' || t === 'धडे') return { type: 'list_topics' }
 
-  // A bare "next" / "agla" / "पिछला" means the next or previous question.
-  if (t.split(' ').length <= 2 && has(t, NEXT)) return { type: 'next_question' }
-  if (t.split(' ').length <= 2 && has(t, PREV)) return { type: 'previous_question' }
+  // A bare "next" / "agla" / "पिछला" means the next or previous question (not "next step" / "previous step").
+  if (t.split(' ').length <= 2 && !t.includes('step') && has(t, NEXT)) return { type: 'next_question' }
+  if (t.split(' ').length <= 2 && !t.includes('step') && has(t, PREV)) return { type: 'previous_question' }
 
   if (has(t, ['practice', 'practise', 'abhyas', 'abhyaas', 'सराव', 'अभ्यास', 'प्रैक्टिस'])) return { type: 'practice' }
   if (has(t, ['assessment', 'test', 'quiz', 'exam', 'pariksha', 'parikshan', 'चाचणी', 'टेस्ट', 'परीक्षा', 'मूल्यांकन'])) return { type: 'assessment' }

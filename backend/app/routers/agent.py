@@ -58,6 +58,7 @@ ALLOWED_ACTIONS = {
     "resume_last_lesson",
     "open_exams",
     "open_stem",
+    "stem_solve",
     "create_mock_exam",
     "resume_mock_exam",
     "exam_time_remaining",
@@ -96,6 +97,7 @@ Convert the student's natural utterance (English, Hindi, Hinglish, or Marathi) i
   "subject": "physics" | "chemistry" | "mathematics" | "biology" or null,
   "class_level": 11 | 12 or null,
   "question": string or null,
+  "stem_params": object or null,
   "reply": short natural spoken confirmation (max 20 words) in language "{lang}"
 }}
 
@@ -113,7 +115,19 @@ Rules:
 - If the student wants the next/previous lesson section, use "next_section" or "previous_section".
 - If the student wants to know what to study next, their weak areas, or revision recommendations, use action="adaptive_recommendations".
 - If the student wants to open the mock exams page, use action="open_exams".
-- If the student wants to open the deterministic STEM Lab (solve quadratic, balance chemical equation, half-life, Punnett square, kinematics, Ohm's law, graph analysis), use action="open_stem".
+- If the student wants to open the deterministic STEM Lab (without giving specific numbers/equation), use action="open_stem".
+- If the student gives a concrete STEM problem with values to solve directly in conversation, use action="stem_solve" and set "stem_params" to the matching solver object (NEVER compute the answer yourself in "reply"). Supported "problem_type" values in stem_params:
+  - math_expression: {{"problem_type":"math_expression","expression":"..."}}
+  - math_quadratic: {{"problem_type":"math_quadratic","a":num,"b":num,"c":num}}
+  - math_derivative: {{"problem_type":"math_derivative","coefficients":[c0,c1,...],"evaluate_at":num_or_null}}
+  - physics_kinematics: {{"problem_type":"physics_kinematics","u":num,"a":num,"t":num}} (or u,v,a)
+  - physics_ohms_law: {{"problem_type":"physics_ohms_law","voltage":num,"resistance":num}} (any 2 of voltage,current,resistance)
+  - physics_force: {{"problem_type":"physics_force","mass_kg":num,"acceleration_ms2":num}}
+  - chemistry_balance: {{"problem_type":"chemistry_balance","equation":"Fe + O2 -> Fe2O3"}}
+  - chemistry_half_life: {{"problem_type":"chemistry_half_life","order":0|1,"rate_constant":num,"initial_conc":num_or_null}}
+  - biology_punnett: {{"problem_type":"biology_punnett","parent1":"Tt","parent2":"Tt"}}
+  - graph_analyze: {{"problem_type":"graph_analyze","points":[[x,y],...],"x_label":"x","y_label":"y"}}
+  If a concrete STEM problem is missing required values, return action="unknown" with ONE short clarification question in "reply" asking for the missing values.
 - If the student asks to create or start a mock exam (e.g., "create a mock exam for Chemistry", "start my Physics mock exam"), use action="create_mock_exam" and set "subject" if named. If the request is ambiguous about which subject/chapters they want, return action="unknown" with ONE short clarification question asking which subject or chapters they want.
 - If the student wants to resume an in-progress mock exam, use action="resume_mock_exam".
 - If the student asks how much time is left/remaining in their exam, use action="exam_time_remaining".
@@ -135,6 +149,58 @@ Approved topics:
 class HistoryTurn(BaseModel):
     role: Literal["user", "assistant"]
     content: str = Field(min_length=1, max_length=600)
+
+
+ALLOWED_STEM_TYPES = {
+    "math_expression",
+    "math_quadratic",
+    "math_derivative",
+    "physics_kinematics",
+    "physics_ohms_law",
+    "physics_force",
+    "chemistry_balance",
+    "chemistry_half_life",
+    "biology_punnett",
+    "graph_analyze",
+}
+ALLOWED_STEM_KEYS = {
+    "problem_type", "expression", "a", "b", "c", "coefficients", "evaluate_at",
+    "u", "v", "t", "voltage", "current", "resistance", "mass_kg", "acceleration_ms2",
+    "equation", "order", "rate_constant", "initial_conc", "parent1", "parent2",
+    "points", "x_label", "y_label",
+}
+
+
+def _sanitize_stem_params(raw: object) -> dict | None:
+    if not isinstance(raw, dict):
+        return None
+    pt = raw.get("problem_type")
+    if not isinstance(pt, str) or pt not in ALLOWED_STEM_TYPES:
+        return None
+    out: dict = {"problem_type": pt}
+    for k, val in raw.items():
+        if k == "problem_type" or k not in ALLOWED_STEM_KEYS:
+            continue
+        if isinstance(val, bool) or val is None:
+            continue
+        if isinstance(val, (int, float)):
+            out[k] = val
+        elif isinstance(val, str) and len(val) <= 240:
+            out[k] = val.strip()
+        elif k == "coefficients" and isinstance(val, list) and len(val) <= 12:
+            if all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in val):
+                out[k] = val
+        elif k == "points" and isinstance(val, list) and len(val) <= 200:
+            pts = []
+            for p in val:
+                if (
+                    isinstance(p, list) and len(p) == 2
+                    and all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in p)
+                ):
+                    pts.append([p[0], p[1]])
+            if pts:
+                out[k] = pts
+    return out
 
 
 ALLOWED_WORKFLOW_STEPS = {"open_topic", "open_practice", "open_assessment", "progress"}
@@ -172,6 +238,7 @@ class AgentOut(BaseModel):
     reply: str = ""
     response_language: str | None = None
     plan: list[str] = Field(default_factory=list)
+    stem_params: dict | None = None
 
 
 def _extract_json(raw: str) -> dict | None:
@@ -347,6 +414,10 @@ def resolve_agent_command(
     if action == "ask_teacher" and not question_clean:
         question_clean = data.text.strip()[:500]
 
+    stem_params = _sanitize_stem_params(parsed.get("stem_params")) if action == "stem_solve" else None
+    if action == "stem_solve" and stem_params is None:
+        return AgentOut(action="unknown", reply="Please share the complete values or equation so I can solve it deterministically.")
+
     return AgentOut(
         action=action,
         topic_id=valid_topic.id if valid_topic else None,
@@ -357,4 +428,5 @@ def resolve_agent_command(
         reply=reply_clean,
         response_language=data.response_language,
         plan=safe_plan,
+        stem_params=stem_params,
     )
