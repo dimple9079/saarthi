@@ -1,15 +1,34 @@
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { PageHeading } from '../lib/a11y'
 import { useApi } from '../lib/useApi'
 import { AVAILABILITY_LABEL, CLASS_LABEL } from '../lib/api'
 import type { SubjectChapters } from '../lib/types'
 import { Breadcrumbs, ErrorMessage, Loading } from '../components/Status'
 import { ArrowUpRight } from '../components/Icons'
+import { usePageCommands, useVoiceContext } from '../lib/voice/VoiceProvider'
 
 export default function SubjectPage() {
   const { classLevel, subject } = useParams()
+  const navigate = useNavigate()
   const { data, error, loading } = useApi<SubjectChapters>(`/api/curriculum/${classLevel}/${subject}`)
   const label = data ? `${CLASS_LABEL[data.class_level]} ${data.subject.name}` : 'Subject'
+
+  const openChapter = (preferIncomplete: boolean) => {
+    const avail = data?.chapters.filter((c) => c.availability === 'available') ?? []
+    if (!avail.length) return 'No chapters are available yet in this subject.'
+    const target = (preferIncomplete ? avail.find((c) => c.completed_topic_count < c.available_topic_count) : undefined) ?? avail[0]
+    navigate(`/chapters/${target.id}`)
+    return `Opening Chapter ${target.number}: ${target.title}.`
+  }
+
+  usePageCommands({
+    start_lesson: () => openChapter(false),
+    resume_lesson: () => openChapter(true),
+  })
+  useVoiceContext({
+    page: 'subject',
+    subject: data?.subject.slug,
+  })
 
   if (loading) return <Loading what="chapters" />
   if (error || !data) return <ErrorMessage error={error!} />

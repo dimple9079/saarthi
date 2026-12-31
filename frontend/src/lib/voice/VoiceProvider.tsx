@@ -4,7 +4,22 @@ import { useAnnounce } from '../a11y'
 import { api, ApiError } from '../api'
 import { useAuth } from '../auth'
 import type { ClassSummary, ProgressSummary, SubjectChapters, User } from '../types'
-import { matchTopics, parseCommand, type Intent } from './intents'
+import { matchTopics, normalise, parseCommand, type Intent } from './intents'
+import { clearConversationHistory, getConversationHistory, recordConversationTurn, sanitizePageContext, type VoicePageContext } from './context'
+import {
+  WORKFLOW_COMPLETE_EVENT,
+  advanceWorkflow,
+  clearWorkflow,
+  describeWorkflowStep,
+  detectWorkflowSteps,
+  isAdvanceWorkflowCommand,
+  isStayHereCommand,
+  peekNextWorkflowStep,
+  startWorkflow,
+  workflowRoute,
+  type WorkflowStep,
+} from './workflow'
+import { detectExplicitResponseLanguageRequest, detectUtteranceLanguage } from './languageDetect'
 import { say, SPEECH_LANG, type VoiceLang } from './messages'
 import { VoiceSession, type Recognition, type StopReason, type VoiceState } from './session'
 import { INTERRUPT_INTENTS, getHeadphoneMode, setHeadphoneMode } from './headphoneMode'
@@ -18,6 +33,14 @@ export type PageAction =
   | 'dictate_question' | 'send_question' | 'start_lesson'
   | 'next_section' | 'previous_section' | 'resume_lesson' | 'mark_complete' | 'focus_email' | 'focus_password' | 'focus_name' | 'focus_class'
   | 'set_language' | 'help' | 'confirmation_prompt' | 'logout' | 'logout_all'
+  | 'explain_graph' | 'graph_axes' | 'graph_next_point' | 'graph_prev_point' | 'graph_start_point'
+  | 'graph_interval' | 'graph_value_at' | 'graph_increasing' | 'graph_extrema'
+  | 'graph_slope' | 'graph_intersection' | 'graph_compare' | 'graph_simple'
+  | 'math_read_all' | 'math_read_current' | 'math_explain_current' | 'math_where_am_i'
+  | 'math_enter_role' | 'math_enter_inside' | 'math_go_out' | 'math_next' | 'math_previous' | 'math_reset'
+  | 'lab_start' | 'lab_components' | 'lab_set_voltage' | 'lab_scale_voltage'
+  | 'lab_set_resistance' | 'lab_scale_resistance' | 'lab_current' | 'lab_compare'
+  | 'lab_explain_why' | 'lab_repeat' | 'lab_quiz' | 'lab_pause' | 'lab_resume'
 type Handlers = Partial<Record<PageAction, (arg?: string) => string | void>>
 
 interface AvailableTopic {
@@ -42,6 +65,8 @@ function topicsForContext(path: string, currentTopicId: string | undefined, all:
 interface VoiceCtx {
   run: (text: string, viaSpeech?: boolean) => Promise<string>
   register: (h: Handlers) => () => void
+  registerDiagram: (handler: (text: string) => string | null) => () => void
+  setContext: (ctx: VoicePageContext) => () => void
   listening: boolean
   voiceState: VoiceState
   /** Last microphone/recognition problem, shown as visible text so it never depends on speech output alone. */
@@ -57,6 +82,8 @@ interface VoiceCtx {
 const Ctx = createContext<VoiceCtx>({
   run: async () => '',
   register: () => () => {},
+  registerDiagram: () => () => {},
+  setContext: () => () => {},
   listening: false,
   voiceState: 'idle',
   voiceError: null,
@@ -79,6 +106,30 @@ export function usePageCommands(handlers: Handlers) {
     return register(proxy)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [register, Object.keys(handlers).sort().join(',')])
+}
+
+/**
+ * Pages call this to share temporary, non-authoritative UI context (subject, chapter, topic, lesson section,
+ * question cursor, assessment UI state) with the context-aware voice agent. Never treated as academic evidence.
+ */
+export function useVoiceContext(ctx: VoicePageContext) {
+  const { setContext } = useVoice()
+  const key = JSON.stringify(sanitizePageContext(ctx))
+  useEffect(() => {
+    return setContext(JSON.parse(key) as VoicePageContext)
+  }, [setContext, key])
+}
+
+/**
+ * Registers the currently mounted Scientific Diagram Explorer command handler with VoiceProvider.
+ * Automatically unregisters on unmount or when switching topics so stale handlers never fire.
+ */
+export function useDiagramCommands(explorer: { handleCommand: (raw: string) => string | null } | null) {
+  const { registerDiagram } = useVoice()
+  useEffect(() => {
+    if (!explorer) return
+    return registerDiagram((text) => explorer.handleCommand(text))
+  }, [registerDiagram, explorer])
 }
 
 // Single authoritative speech-operation identity: prevents a cancelled utterance's stale
@@ -163,6 +214,18 @@ export function speak(text: string, lang: VoiceLang, onDone?: () => void) {
   return speakParts(chunkText(text), lang, onDone)
 }
 
+/** Pick the best installed Indian English / Hindi / Marathi voice when exposed by the browser. */
+function pickVoiceForLang(synth: SpeechSynthesis, lang: VoiceLang): SpeechSynthesisVoice | null {
+  if (typeof synth.getVoices !== 'function') return null
+  const voices = synth.getVoices()
+  if (!voices.length) return null
+  const target = SPEECH_LANG[lang].toLowerCase()
+  const prefix = target.split('-')[0]
+  return voices.find((v) => v.lang.toLowerCase() === target)
+    ?? voices.find((v) => v.lang.toLowerCase().startsWith(prefix))
+    ?? null
+}
+
 function speakParts(parts: string[], lang: VoiceLang, onDone?: () => void) {
   const synth = typeof window !== 'undefined' ? window.speechSynthesis : undefined
   if (!synth || typeof SpeechSynthesisUtterance === 'undefined') return false
@@ -191,9 +254,11 @@ function speakParts(parts: string[], lang: VoiceLang, onDone?: () => void) {
     }, Math.max(3000, length * 90))
   }
   try {
+    const preferredVoice = pickVoiceForLang(synth, lang)
     parts.forEach((part, i) => {
       const u = new SpeechSynthesisUtterance(part)
       u.lang = SPEECH_LANG[lang]
+      if (preferredVoice) u.voice = preferredVoice
       u.onstart = () => { if (activeJob === job) job.index = i }
       if (i === parts.length - 1) {
         u.onend = finish
@@ -277,6 +342,16 @@ const ACTION_LABEL: Record<PageAction, string> = {
   dictate_question: 'Question', send_question: 'Send question', next_section: 'Next section', previous_section: 'Previous section',
   focus_email: 'Email', focus_password: 'Password', focus_name: 'Name', focus_class: 'Class', help: 'Help',
   set_language: 'Change language setting', confirmation_prompt: 'Confirmation', edit_answer: 'Edit answer', mark_complete: 'Mark lesson completed', logout: 'Sign out', logout_all: 'Sign out of all devices',
+  explain_graph: 'Explain graph', graph_axes: 'Describe axes', graph_next_point: 'Next graph point', graph_prev_point: 'Previous graph point',
+  graph_start_point: 'Starting graph point', graph_interval: 'Graph interval', graph_value_at: 'Graph value', graph_increasing: 'Increasing intervals',
+  graph_extrema: 'Graph extrema', graph_slope: 'Graph slope', graph_intersection: 'Graph intersection', graph_compare: 'Compare graphs', graph_simple: 'Simple graph explanation',
+  math_read_all: 'Read equation', math_read_current: 'Read current component', math_explain_current: 'Explain current component',
+  math_where_am_i: 'Where am I', math_enter_role: 'Enter equation part', math_enter_inside: 'Go inside equation',
+  math_go_out: 'Exit equation part', math_next: 'Next component', math_previous: 'Previous component', math_reset: 'Start of equation',
+  lab_start: "Ohm's Law experiment", lab_components: 'Circuit components', lab_set_voltage: 'Set voltage',
+  lab_scale_voltage: 'Scale voltage', lab_set_resistance: 'Set resistance', lab_scale_resistance: 'Scale resistance',
+  lab_current: 'Current reading', lab_compare: 'Compare observations', lab_explain_why: 'Explain current change',
+  lab_repeat: 'Repeat experiment', lab_quiz: 'Experiment quiz', lab_pause: 'Pause experiment', lab_resume: 'Resume experiment',
 }
 
 type RecognitionCtor = new () => Recognition
@@ -300,6 +375,66 @@ export function speechRecognitionAvailable() {
   return Boolean(w.SpeechRecognition || w.webkitSpeechRecognition)
 }
 
+export function formatProgressReply(progress: ProgressSummary, lang: VoiceLang): string {
+  const parts = [pageReply('progress_summary', lang, progress.topics_completed, progress.available_topics, progress.topics_started)]
+  const assessments = progress.assessments ?? []
+  if (assessments.length > 0) {
+    const passedCount = assessments.filter((a) => a.passed).length
+    const top = assessments.reduce((best, cur) => {
+      const bestRatio = best.total > 0 ? best.best_score / best.total : 0
+      const curRatio = cur.total > 0 ? cur.best_score / cur.total : 0
+      return curRatio > bestRatio ? cur : best
+    })
+    parts.push(pageReply('progress_assessment_summary', lang, assessments.length, passedCount, `${top.best_score}/${top.total} (${top.topic_title})`))
+    const weak = assessments.filter((a) => !a.passed).slice(0, 3).map((a) => a.topic_title)
+    if (weak.length > 0) {
+      parts.push(pageReply('progress_weak_areas', lang, weak.join(', ')))
+    }
+  }
+  const resumeTarget = progress.recent.find((r) => r.lesson_status !== 'completed') ?? progress.recent[0]
+  if (resumeTarget) {
+    parts.push(pageReply('progress_resume_rec', lang, resumeTarget.topic_title))
+  }
+  return parts.join(' ')
+}
+
+export interface AdaptiveSummary {
+  has_evidence: boolean
+  weak_topics: { topic_id: number; topic_title: string; status: string; recommended_difficulty: string; explanation: string }[]
+  recommendations: { action_type: string; topic_id: number; topic_title: string; recommended_difficulty: string; reason: string; next_step: string }[]
+}
+
+export function formatAdaptiveReply(summary: AdaptiveSummary, lang: VoiceLang): string {
+  const parts: string[] = []
+  if (summary.weak_topics.length > 0) {
+    const names = summary.weak_topics.slice(0, 3).map((t) => t.topic_title).join(', ')
+    parts.push(
+      lang === 'hi' ? `दोहराने योग्य कमजोर विषय: ${names}।`
+        : lang === 'hinglish' ? `Revision ke liye weak topics: ${names}.`
+          : lang === 'mr' ? `पुन्हा अभ्यासासाठी कमकुवत विषय: ${names}.`
+            : `Topics needing review: ${names}.`,
+    )
+  } else if (!summary.has_evidence) {
+    parts.push(
+      lang === 'hi' ? 'अभी कोई अभ्यास या टेस्ट डेटा नहीं है।'
+        : lang === 'hinglish' ? 'Abhi koi practice ya assessment evidence nahi hai.'
+          : lang === 'mr' ? 'अजून कोणताही सराव किंवा चाचणी पुरावा नाही.'
+            : 'No practice or assessment evidence has been recorded yet.',
+    )
+  }
+  const top = summary.recommendations[0]
+  if (top) {
+    parts.push(`${top.reason} ${top.next_step}`)
+  } else {
+    parts.push(
+      lang === 'hi' ? 'डैशबोर्ड से कोई विषय चुनकर शुरुआत करें।'
+        : lang === 'hinglish' ? 'Dashboard se koi topic chun kar shuru kijiye.'
+          : 'Open a topic from the dashboard to begin.',
+    )
+  }
+  return parts.join(' ')
+}
+
 export function VoiceProvider({ children }: { children: ReactNode }) {
   const navigate = useNavigate()
   const location = useLocation()
@@ -321,11 +456,27 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const responseLangRef = useRef<VoiceLang>(voiceResponseLanguage)
   responseLangRef.current = voiceResponseLanguage
   const handlers = useRef<Handlers>({})
+  const diagramHandlerRef = useRef<((text: string) => string | null) | null>(null)
+  const registerDiagram = useCallback((handler: (text: string) => string | null) => {
+    diagramHandlerRef.current = handler
+    return () => {
+      // Identity guard: never let an unmounting topic clear a newly mounted topic's handler.
+      if (diagramHandlerRef.current === handler) diagramHandlerRef.current = null
+    }
+  }, [])
+  const pageContextRef = useRef<VoicePageContext>({})
   const topics = useRef<AvailableTopic[] | null>(null)
   const pathRef = useRef(location.pathname)
   pathRef.current = location.pathname
   // A consequential action (assessment submission) waiting for a spoken or typed "yes".
   const pending = useRef<{ action: PageAction; path: string; expires: number; prompt: string } | null>(null)
+  const autoAdvanceTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const cancelAutoAdvance = useCallback(() => {
+    if (autoAdvanceTimer.current !== null) {
+      window.clearTimeout(autoAdvanceTimer.current)
+      autoAdvanceTimer.current = null
+    }
+  }, [])
   const lastReply = useRef('')
   const sessionRef = useRef<VoiceSession | null>(null)
   const previousUser = useRef(user)
@@ -340,6 +491,14 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const register = useCallback((h: Handlers) => {
     handlers.current = h
     return () => { if (handlers.current === h) handlers.current = {} }
+  }, [])
+
+  const setContext = useCallback((ctx: VoicePageContext) => {
+    const clean = sanitizePageContext(ctx)
+    pageContextRef.current = clean
+    return () => {
+      if (pageContextRef.current === clean) pageContextRef.current = {}
+    }
   }, [])
 
   const tell = useCallback((text: string, forceSpeak = false, onDone?: () => void) => {
@@ -467,9 +626,33 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   }, [toggleSession])
 
   const run = useCallback(async (text: string, viaSpeech = false) => {
-    const lang = responseLangRef.current
+    const savedLang = responseLangRef.current
+    const explicitLang = detectExplicitResponseLanguageRequest(text)
+    const lang: VoiceLang = explicitLang ?? detectUtteranceLanguage(text, savedLang)
     const intent: Intent = parseCommand(text)
     const topicId = pathRef.current.match(/^\/topics\/(\d+)/)?.[1]
+    if (
+      autoAdvanceTimer.current !== null && (
+        isStayHereCommand(text)
+        || intent.type === 'pause_speaking'
+        || intent.type === 'stop_speaking'
+        || intent.type === 'pause_and_ask'
+        || intent.type === 'cancel_answer'
+        || intent.type === 'go_back'
+      )
+    ) {
+      cancelAutoAdvance()
+      const langStay = lang
+      const stayMsg = langStay === 'hi' ? 'ठीक है, यहीं रुक रही हूँ। जब तैयार हों तो "next step" बोलें।'
+        : langStay === 'mr' ? 'ठीक आहे, इथेच थांबत आहे. तयार झाल्यावर "next step" म्हणा.'
+          : langStay === 'hinglish' ? 'Theek hai, yahin ruk rahe hain. Ready hone par "next step" boliye.'
+            : 'Okay, staying on this step. Say "next step" when you are ready to continue.'
+      if (isStayHereCommand(text)) {
+        announce(stayMsg)
+        lastReply.current = stayMsg
+        return stayMsg
+      }
+    }
     let reply = ''
     const go = (to: string, label: string) => { navigate(to); reply = say('opening', lang, label) }
 
@@ -573,14 +756,25 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       }
       case 'stop_speaking': cancelSpeech(); sessionRef.current?.release(); announce(say('stopped', lang)); return say('stopped', lang)
       case 'pause_speaking': {
+        const pausedLab = handlers.current.lab_pause?.()
         if (pauseSpeech() || (synth?.speaking && (synth.pause(), true))) {
           sessionRef.current?.release()
-          announce(say('paused', lang))
-          return say('paused', lang)
+          const msg = pausedLab || say('paused', lang)
+          announce(msg)
+          return msg
         }
         // Between narrated sections nothing is speaking; tell the lesson player to stay paused.
         emitSpeech('paused')
-        reply = handlers.current.resume_lesson ? say('paused', lang) : say('nothing_to_repeat', lang)
+        reply = pausedLab || (handlers.current.resume_lesson ? say('paused', lang) : say('nothing_to_repeat', lang))
+        break
+      }
+      case 'pause_and_ask': {
+        if (pauseSpeech() || (synth?.speaking && (synth.pause(), true))) {
+          sessionRef.current?.release()
+        } else {
+          emitSpeech('paused')
+        }
+        reply = say('doubt_prompt', lang)
         break
       }
       case 'resume_speaking': {
@@ -597,6 +791,11 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
           const wait = () => { if (synth.speaking) window.setTimeout(wait, 500); else if (s?.active) s.release() }
           window.setTimeout(wait, 500)
           return ''
+        }
+        const resumedLab = handlers.current.lab_resume?.()
+        if (resumedLab) {
+          reply = resumedLab
+          break
         }
         const h = handlers.current.resume_lesson
         reply = h ? (h() || '') : say('nothing_to_repeat', lang)
@@ -634,23 +833,105 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       case 'progress': {
         try {
           const progress = await api.get<ProgressSummary>('/api/progress')
-          reply = lang === 'hi'
-            ? `आपने ${progress.available_topics} में से ${progress.topics_completed} विषय पूरे किए हैं। ${progress.topics_started} विषय शुरू किए हैं।`
-            : lang === 'mr'
-              ? `तुम्ही ${progress.available_topics} पैकी ${progress.topics_completed} धडे पूर्ण केले आहेत आणि ${progress.topics_started} धडे सुरू केले आहेत.`
-              : lang === 'hinglish'
-              ? `Aapne ${progress.available_topics} mein se ${progress.topics_completed} topics complete kiye hain. ${progress.topics_started} topics shuru kiye hain.`
-              : `You have completed ${progress.topics_completed} of ${progress.available_topics} available topics and started ${progress.topics_started}.`
-          if (progress.recent[0]) {
-            const recent = progress.recent[0]
-            reply += lang === 'hi' ? ` हाल का विषय: ${recent.topic_title}।`
-              : lang === 'mr' ? ` अलीकडचा धडा: ${recent.topic_title}.`
-              : lang === 'hinglish' ? ` Aakhri topic: ${recent.topic_title}.`
-                : ` Your most recent topic is ${recent.topic_title}.`
+          reply = formatProgressReply(progress, lang)
+        } catch (e) {
+          reply = e instanceof ApiError ? e.message : pageReply('progress_failed', lang)
+        }
+        break
+      }
+      case 'adaptive_recommendations': {
+        try {
+          const summary = await api.get<AdaptiveSummary>('/api/progress/adaptive')
+          reply = formatAdaptiveReply(summary, lang)
+        } catch (e) {
+          reply = e instanceof ApiError ? e.message : pageReply('progress_failed', lang)
+        }
+        break
+      }
+      case 'resume_last_lesson': {
+        try {
+          const p = await api.get<ProgressSummary>('/api/progress')
+          const pool = intent.subject
+            ? p.recent.filter((r) => r.subject_name.toLowerCase() === intent.subject)
+            : p.recent
+          const target = pool.find((r) => r.lesson_status !== 'completed') ?? pool[0]
+          if (target) {
+            navigate(`/topics/${target.topic_id}`)
+            reply = pageReply('continue_opening', lang, target.topic_title)
+          } else {
+            reply = pageReply('no_lessons_started', lang)
           }
         } catch (e) {
           reply = e instanceof ApiError ? e.message : pageReply('progress_failed', lang)
         }
+        break
+      }
+      case 'explain_graph':
+      case 'graph_axes':
+      case 'graph_next_point':
+      case 'graph_prev_point':
+      case 'graph_start_point':
+      case 'graph_interval':
+      case 'graph_value_at':
+      case 'graph_increasing':
+      case 'graph_extrema':
+      case 'graph_slope':
+      case 'graph_intersection':
+      case 'graph_compare':
+      case 'graph_simple': {
+        const h = handlers.current[intent.type]
+        if (!h) {
+          reply = say('not_here', lang, ACTION_LABEL[intent.type])
+          break
+        }
+        const arg = intent.type === 'graph_interval'
+          ? `${intent.x1}:${intent.x2}`
+          : intent.type === 'graph_value_at'
+            ? String(intent.x)
+            : undefined
+        reply = h(arg) || ''
+        break
+      }
+      case 'math_read_all':
+      case 'math_read_current':
+      case 'math_explain_current':
+      case 'math_where_am_i':
+      case 'math_enter_role':
+      case 'math_enter_inside':
+      case 'math_go_out':
+      case 'math_next':
+      case 'math_previous':
+      case 'math_reset': {
+        const h = handlers.current[intent.type]
+        if (!h) {
+          reply = say('not_here', lang, ACTION_LABEL[intent.type])
+          break
+        }
+        reply = h(intent.type === 'math_enter_role' ? intent.role : undefined) || ''
+        break
+      }
+      case 'lab_start':
+      case 'lab_components':
+      case 'lab_set_voltage':
+      case 'lab_scale_voltage':
+      case 'lab_set_resistance':
+      case 'lab_scale_resistance':
+      case 'lab_current':
+      case 'lab_compare':
+      case 'lab_explain_why':
+      case 'lab_repeat':
+      case 'lab_quiz': {
+        const h = handlers.current[intent.type]
+        if (!h) {
+          reply = say('not_here', lang, ACTION_LABEL[intent.type])
+          break
+        }
+        const arg = 'value' in intent
+          ? `${intent.value}:${lang}`
+          : 'factor' in intent
+            ? `${intent.factor}:${lang}`
+            : lang
+        reply = h(arg) || ''
         break
       }
       case 'explain_simple': {
@@ -734,7 +1015,31 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       }
       case 'list_chapters': case 'open_chapter_number': {
         const subjectMatch = pathRef.current.match(/^\/class\/(11|12)\/(physics|chemistry|biology|mathematics)$/)
-        if (!subjectMatch) {
+        const ctxClass = pageContextRef.current.class_level
+        const ctxSubject = pageContextRef.current.subject
+        let activeClass = subjectMatch?.[1] ?? (ctxClass === 11 || ctxClass === 12 ? String(ctxClass) : null)
+        let activeSubject = subjectMatch?.[2] ?? (ctxSubject && /^(physics|chemistry|biology|mathematics)$/.test(ctxSubject) ? ctxSubject : null)
+        // Fallback to approved topic metadata so this also works after refresh/deep-link
+        // before page context finishes populating on chapter/topic routes.
+        const chapterRoute = pathRef.current.match(/^\/chapters\/(\d+)$/)
+        const topicRoute = pathRef.current.match(/^\/topics\/(\d+)(?:\/|$)/)
+        if ((!activeClass || !activeSubject) && (chapterRoute || topicRoute)) {
+          try {
+            if (!topics.current) topics.current = await api.get<AvailableTopic[]>('/api/available-topics')
+            const chapterId = chapterRoute
+              ? Number(chapterRoute[1])
+              : topics.current.find((topic) => topic.id === Number(topicRoute![1]))?.chapter_id
+            const contextTopic = topics.current.find((topic) => topic.chapter_id === chapterId)
+            if (contextTopic) {
+              activeClass = String(contextTopic.class_level)
+              activeSubject = contextTopic.subject_slug
+            }
+          } catch (e) {
+            reply = e instanceof ApiError ? e.message : pageReply('topics_failed', lang)
+            break
+          }
+        }
+        if (!activeClass || !activeSubject) {
           reply = lang === 'hi' ? 'पहले कक्षा और विषय खोलिए, फिर अध्यायों की सूची माँगिए।'
             : lang === 'mr' ? 'आधी वर्ग आणि विषय उघडा, मग प्रकरणांची यादी विचारा.'
               : lang === 'hinglish' ? 'Pehle class aur subject kholiye, phir chapters ki list maangiye.'
@@ -742,7 +1047,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
           break
         }
         try {
-          const curriculum = await api.get<SubjectChapters>(`/api/curriculum/${subjectMatch[1]}/${subjectMatch[2]}`)
+          const curriculum = await api.get<SubjectChapters>(`/api/curriculum/${activeClass}/${activeSubject}`)
           const chapters = curriculum.chapters.filter((chapter) => chapter.availability === 'available')
           if (intent.type === 'open_chapter_number') {
             const selected = curriculum.chapters.find((chapter) => chapter.number === intent.index)
@@ -848,25 +1153,31 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
         if (found.length === 1) go(`/topics/${found[0].id}`, found[0].title)
         else if (found.length > 1) reply = say('ambiguous_topic', lang, found.map((f) => f.title).join(', '))
         else {
-          // Fall back to a unique matching link on the current page (e.g. chapter or resource links).
-          const links = [...document.querySelectorAll<HTMLAnchorElement>('main a[href]')].filter((l) =>
-            l.textContent?.toLowerCase().includes(intent.query.toLowerCase()),
-          )
+          // Fall back to matching visible links inside <main> (e.g. "Chapter 2: Motion in a Straight Line")
+          // using normalised word matching so filler words stripped by parseCommand (like "a") do not break matches.
+          const queryWords = normalise(intent.query).split(' ').filter((w) => w.length > 0)
+          const links = [...document.querySelectorAll<HTMLAnchorElement>('main a[href]')].filter((l) => {
+            if (l.closest('[aria-hidden="true"]') || l.closest('nav[aria-label="Breadcrumb"]')) return false
+            const words = new Set(normalise(l.textContent ?? '').split(' '))
+            return queryWords.length > 0 && queryWords.every((w) => words.has(w))
+          })
           if (links.length === 1) {
             links[0].click()
             reply = say('opening', lang, links[0].textContent!.trim())
+          } else if (links.length > 1) {
+            reply = say('ambiguous_topic', lang, links.map((l) => l.textContent!.trim()).slice(0, 4).join(', '))
           } else {
             reply = say('topic_not_found', lang, intent.query)
           }
         }
         break
       }
-      case 'practice': case 'assessment': case 'ask_teacher': {
-        const seg = intent.type === 'practice' ? 'practice' : intent.type === 'assessment' ? 'assessment' : 'ask'
-        const label = intent.type === 'practice' ? 'practice' : intent.type === 'assessment' ? 'assessment' : 'AI Teacher'
+      case 'practice': case 'assessment': case 'ask_teacher': case 'formats': {
+        const seg = intent.type === 'practice' ? 'practice' : intent.type === 'assessment' ? 'assessment' : intent.type === 'formats' ? 'formats' : 'ask'
+        const label = intent.type === 'practice' ? 'practice' : intent.type === 'assessment' ? 'assessment' : intent.type === 'formats' ? 'Braille and tactile formats' : 'AI Teacher'
         if (topicId) go(`/topics/${topicId}/${seg}`, label)
         else if (seg === 'ask') go('/ask', label)
-        else reply = say('not_here', lang, label) + (lang === 'en' ? ' Open a topic first.' : lang === 'hi' ? ' पहले कोई टॉपिक खोलिए।' : ' Pehle koi topic kholiye.')
+        else reply = say('not_here', lang, label) + (lang === 'en' ? ' Open a topic first.' : lang === 'hi' ? ' पहले कोई टॉपिक खोलिए।' : lang === 'mr' ? ' प्रथम एक धडा उघडा.' : ' Pehle koi topic kholiye.')
         break
       }
       case 'submit': {
@@ -916,11 +1227,222 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
         break
       }
       default: {
+        // Priority 2: page-specific handler (e.g. AskTeacherPage dictates free-form questions directly).
         const captureQuestion = handlers.current.dictate_question
-        reply = intent.type === 'unknown' && captureQuestion
-          ? captureQuestion(text) || say('question_captured', lang)
-          : say('not_understood', lang)
+        if (intent.type === 'unknown' && captureQuestion) {
+          reply = captureQuestion(text) || say('question_captured', lang)
+          break
+        }
+        // Priority 2.5: active Scientific Diagram Explorer commands (only when an eligible diagram is mounted).
+        const diagramHandler = diagramHandlerRef.current
+        if (intent.type === 'unknown' && diagramHandler) {
+          const diagramReply = diagramHandler(text)
+          if (diagramReply !== null) {
+            reply = diagramReply
+            break
+          }
+        }
+        // Priority 3: multi-step learning workflow commands (no LLM required).
+        if (intent.type === 'unknown' && user && isAdvanceWorkflowCommand(text)) {
+          const next = advanceWorkflow()
+          if (next) {
+            navigate(workflowRoute(next.step, next.workflow.topicId))
+            reply = describeWorkflowStep(
+              next.step,
+              next.workflow.currentIndex,
+              next.workflow.steps.length,
+              next.workflow.topicTitle,
+              lang,
+            )
+          } else {
+            reply = lang === 'hi' ? 'कोई सक्रिय सीखने का चरण नहीं बचा है।'
+              : lang === 'mr' ? 'कोणताही सक्रिय शिकण्याचा टप्पा शिल्लक नाही.'
+                : lang === 'hinglish' ? 'Koi active workflow step nahi bacha hai.'
+                  : 'There is no active workflow step to continue.'
+          }
+          break
+        }
+        const detectedSteps = intent.type === 'unknown' && user ? detectWorkflowSteps(text) : []
+        const activeTopicId = topicId ? Number(topicId) : pageContextRef.current.topic_id
+        if (detectedSteps.length >= 2 && activeTopicId) {
+          const title = pageContextRef.current.topic_title ?? 'lesson'
+          const wf = startWorkflow(activeTopicId, title, detectedSteps)
+          if (wf) {
+            navigate(workflowRoute(wf.steps[0], wf.topicId))
+            reply = describeWorkflowStep(wf.steps[0], 0, wf.steps.length, wf.topicTitle, lang)
+            break
+          }
+        }
+        // Priority 4: context-aware backend Agent for unresolved natural-language requests.
+        if (intent.type === 'unknown' && user) {
+          const controller = new AbortController()
+          const timer = window.setTimeout(() => controller.abort(), 10_000)
+          try {
+            const agent = await api.post<{
+              action: string
+              topic_id: number | null
+              topic_title: string | null
+              subject: string | null
+              class_level: number | null
+              question: string | null
+              reply: string
+              plan?: string[]
+            }>('/api/agent/command', {
+              text: text.trim().slice(0, 300),
+              current_path: pathRef.current,
+              response_language: lang,
+              context: sanitizePageContext({
+                ...pageContextRef.current,
+                ...(topicId ? { topic_id: Number(topicId) } : {}),
+              }),
+              history: getConversationHistory(),
+            }, { signal: controller.signal })
+            if (Array.isArray(agent.plan) && agent.plan.length >= 2 && agent.topic_id) {
+              const wf = startWorkflow(agent.topic_id, agent.topic_title ?? 'lesson', agent.plan)
+              if (wf) {
+                navigate(workflowRoute(wf.steps[0], wf.topicId))
+                reply = describeWorkflowStep(wf.steps[0], 0, wf.steps.length, wf.topicTitle, lang)
+                break
+              }
+            }
+            if (agent.action === 'open_topic' && agent.topic_id) {
+              navigate(`/topics/${agent.topic_id}`)
+              reply = agent.reply || say('opening', lang, agent.topic_title ?? 'lesson')
+              break
+            }
+            if (agent.action === 'open_practice' && agent.topic_id) {
+              navigate(`/topics/${agent.topic_id}/practice`)
+              reply = agent.reply || say('opening', lang, 'practice')
+              break
+            }
+            if (agent.action === 'open_assessment' && agent.topic_id) {
+              navigate(`/topics/${agent.topic_id}/assessment`)
+              reply = agent.reply || say('opening', lang, 'assessment')
+              break
+            }
+            if (agent.action === 'open_formats' && agent.topic_id) {
+              navigate(`/topics/${agent.topic_id}/formats`)
+              reply = agent.reply || say('opening', lang, 'Braille and tactile formats')
+              break
+            }
+            if (agent.action === 'open_subject' && agent.subject) {
+              const cls = agent.class_level ?? (user.class_level === 12 ? 12 : 11)
+              navigate(`/class/${cls}/${agent.subject}`)
+              reply = agent.reply || say('opening', lang, `Class ${cls === 11 ? 'XI' : 'XII'} ${agent.subject}`)
+              break
+            }
+            if (agent.action === 'ask_teacher') {
+              const q = (agent.question || text).trim().slice(0, 500)
+              const targetTopicId = agent.topic_id ?? (topicId ? Number(topicId) : null)
+              const target = targetTopicId ? `/topics/${targetTopicId}/ask` : '/ask'
+              const qs = new URLSearchParams({ voice_q: q, request: String(Date.now()) })
+              navigate(`${target}?${qs.toString()}`)
+              reply = agent.reply || 'Asking the AI Teacher.'
+              break
+            }
+            if (agent.action === 'dashboard') { navigate('/'); reply = agent.reply || say('opening', lang, 'dashboard'); break }
+            if (agent.action === 'settings') { navigate('/settings'); reply = agent.reply || say('opening', lang, 'settings'); break }
+            if (agent.action === 'go_back') { navigate(-1); reply = agent.reply || pageReply('going_back', lang); break }
+            if (agent.action === 'help') { reply = handlers.current.help?.() || agent.reply || say('help', lang); break }
+            if (agent.action === 'stop_speaking') {
+              cancelSpeech()
+              sessionRef.current?.release()
+              const msg = agent.reply || say('stopped', lang)
+              announce(msg)
+              return msg
+            }
+            if (agent.action === 'pause_speaking') {
+              if (pauseSpeech() || (synth?.speaking && (synth.pause(), true))) {
+                sessionRef.current?.release()
+              } else {
+                emitSpeech('paused')
+              }
+              reply = agent.reply || say('paused', lang)
+              break
+            }
+            if (agent.action === 'resume_speaking') {
+              if (hasPausedSpeech()) {
+                if (sessionRef.current?.active) sessionRef.current.hold('speaking')
+                resumeSpeech(() => { if (sessionRef.current?.active) sessionRef.current.release() })
+                return ''
+              }
+              const h = handlers.current.resume_lesson
+              reply = h ? (h() || agent.reply || '') : (agent.reply || say('nothing_to_repeat', lang))
+              break
+            }
+            if (
+              agent.action === 'start_lesson'
+              || agent.action === 'resume_lesson'
+              || agent.action === 'next_section'
+              || agent.action === 'previous_section'
+              || agent.action === 'mark_complete'
+              || agent.action === 'next_question'
+              || agent.action === 'previous_question'
+              || agent.action === 'read_options'
+            ) {
+              const h = handlers.current[agent.action]
+              reply = h ? (h() || agent.reply || '') : (agent.reply || say('not_here', lang, ACTION_LABEL[agent.action]))
+              break
+            }
+            if (agent.action === 'read_question' || agent.action === 'repeat') {
+              const h = handlers.current.repeat
+              reply = h ? (h() || agent.reply || '') : (lastReply.current || agent.reply || say('nothing_to_repeat', lang))
+              break
+            }
+            if (agent.action === 'progress') {
+              const p = await api.get<ProgressSummary>('/api/progress')
+              const summary = formatProgressReply(p, lang)
+              reply = agent.reply ? `${agent.reply} ${summary}` : summary
+              break
+            }
+            if (agent.action === 'adaptive_recommendations') {
+              const a = await api.get<AdaptiveSummary>('/api/progress/adaptive')
+              const summary = formatAdaptiveReply(a, lang)
+              reply = agent.reply ? `${agent.reply} ${summary}` : summary
+              break
+            }
+            if (agent.action === 'resume_last_lesson') {
+              const p = await api.get<ProgressSummary>('/api/progress')
+              const pool = agent.subject
+                ? p.recent.filter((r) => r.subject_name.toLowerCase() === agent.subject)
+                : p.recent
+              const target = pool.find((r) => r.lesson_status !== 'completed') ?? pool[0]
+              if (target) {
+                navigate(`/topics/${target.topic_id}`)
+                reply = agent.reply || pageReply('continue_opening', lang, target.topic_title)
+              } else {
+                reply = pageReply('no_lessons_started', lang)
+              }
+              break
+            }
+            if (
+              agent.action === 'explain_graph' || agent.action === 'graph_axes'
+              || agent.action === 'graph_next_point' || agent.action === 'graph_prev_point'
+              || agent.action === 'graph_extrema' || agent.action === 'graph_slope'
+              || agent.action === 'graph_intersection' || agent.action === 'graph_compare'
+              || agent.action === 'graph_simple'
+              || agent.action === 'math_read_all' || agent.action === 'math_explain_current'
+              || agent.action === 'math_enter_inside' || agent.action === 'math_go_out'
+              || agent.action === 'math_next' || agent.action === 'math_previous'
+              || agent.action === 'math_where_am_i' || agent.action === 'math_reset'
+            ) {
+              const h = handlers.current[agent.action as PageAction]
+              reply = h ? (h() || agent.reply || '') : say('not_here', lang, ACTION_LABEL[agent.action as PageAction])
+              break
+            }
+          } catch {
+            /* Fall back to standard not_understood message if the agent is offline, times out, or is unavailable. */
+          } finally {
+            window.clearTimeout(timer)
+          }
+        }
+        reply = say('not_understood', lang)
       }
+    }
+    const isAuthPage = pathRef.current === '/login' || pathRef.current === '/register'
+    if (!isAuthPage && reply) {
+      recordConversationTurn('user', text)
+      recordConversationTurn('assistant', reply)
     }
     const s = sessionRef.current
     if (reply) {
@@ -946,6 +1468,12 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   useEffect(() => stopListening, [stopListening])
   useEffect(() => {
     if (previousUser.current && !user) {
+      // Clear temporary conversation context on sign-out so context never leaks between students.
+      cancelAutoAdvance()
+      clearConversationHistory()
+      clearWorkflow()
+      diagramHandlerRef.current = null
+      pageContextRef.current = {}
       // Close the microphone on sign-out but let the "You are signed out" reply finish speaking.
       const s = sessionRef.current
       sessionRef.current = null
@@ -954,7 +1482,49 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       setVoiceState('stopped')
     }
     previousUser.current = user
-  }, [stopListening, user])
+  }, [cancelAutoAdvance, stopListening, user])
 
-  return <Ctx.Provider value={{ run, register, listening, voiceState, voiceError, startListening, stopListening, toggleSession, tell, sessionActive }}>{children}</Ctx.Provider>
+  useEffect(() => {
+    const onStepComplete = (event: Event) => {
+      const detail = (event as CustomEvent<{ step?: WorkflowStep; topicId?: number }>).detail
+      if (!detail?.step) return
+      const upcoming = peekNextWorkflowStep()
+      if (!upcoming) return
+      const active = upcoming.workflow
+      if (active.steps[active.currentIndex] !== detail.step) return
+      if (detail.topicId !== undefined && active.topicId !== detail.topicId) return
+      cancelAutoAdvance()
+      const lang = responseLangRef.current
+      const notice = lang === 'hi'
+        ? 'अगले चरण पर जा रही हूँ। रुकने के लिए "stop" या "ruko" बोलें।'
+        : lang === 'mr'
+          ? 'पुढील टप्प्यावर जात आहे. थांबण्यासाठी "stop" किंवा "ruko" म्हणा.'
+          : lang === 'hinglish'
+            ? 'Agle step par ja rahe hain. Rukne ke liye "stop" ya "ruko" boliye.'
+            : 'Moving to the next step shortly. Say "stop" or "pause" to stay here.'
+      announce(notice)
+      autoAdvanceTimer.current = window.setTimeout(() => {
+        autoAdvanceTimer.current = null
+        const next = advanceWorkflow()
+        if (!next) return
+        navigate(workflowRoute(next.step, next.workflow.topicId))
+        const msg = describeWorkflowStep(
+          next.step,
+          next.workflow.currentIndex,
+          next.workflow.steps.length,
+          next.workflow.topicTitle,
+          responseLangRef.current,
+        )
+        announce(msg)
+        lastReply.current = msg
+      }, 2500)
+    }
+    window.addEventListener(WORKFLOW_COMPLETE_EVENT, onStepComplete)
+    return () => {
+      window.removeEventListener(WORKFLOW_COMPLETE_EVENT, onStepComplete)
+      cancelAutoAdvance()
+    }
+  }, [announce, cancelAutoAdvance, navigate])
+
+  return <Ctx.Provider value={{ run, register, registerDiagram, setContext, listening, voiceState, voiceError, startListening, stopListening, toggleSession, tell, sessionActive }}>{children}</Ctx.Provider>
 }

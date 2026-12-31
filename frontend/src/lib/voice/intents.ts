@@ -24,8 +24,45 @@ export type Intent =
   | { type: 'open_topic_number'; index: number }
   | { type: 'practice' }
   | { type: 'assessment' }
+  | { type: 'formats' }
   | { type: 'ask_teacher' }
   | { type: 'progress' }
+  | { type: 'adaptive_recommendations' }
+  | { type: 'resume_last_lesson'; subject?: SubjectSlug }
+  | { type: 'explain_graph' }
+  | { type: 'graph_axes' }
+  | { type: 'graph_next_point' }
+  | { type: 'graph_prev_point' }
+  | { type: 'graph_start_point' }
+  | { type: 'graph_interval'; x1: number; x2: number }
+  | { type: 'graph_value_at'; x: number }
+  | { type: 'graph_increasing' }
+  | { type: 'graph_extrema' }
+  | { type: 'graph_slope' }
+  | { type: 'graph_intersection' }
+  | { type: 'graph_compare' }
+  | { type: 'graph_simple' }
+  | { type: 'math_read_all' }
+  | { type: 'math_read_current' }
+  | { type: 'math_explain_current' }
+  | { type: 'math_where_am_i' }
+  | { type: 'math_enter_role'; role: 'numerator' | 'denominator' | 'exponent' | 'subscript' | 'root' }
+  | { type: 'math_enter_inside' }
+  | { type: 'math_go_out' }
+  | { type: 'math_next' }
+  | { type: 'math_previous' }
+  | { type: 'math_reset' }
+  | { type: 'lab_start' }
+  | { type: 'lab_components' }
+  | { type: 'lab_set_voltage'; value: number }
+  | { type: 'lab_scale_voltage'; factor: number }
+  | { type: 'lab_set_resistance'; value: number }
+  | { type: 'lab_scale_resistance'; factor: number }
+  | { type: 'lab_current' }
+  | { type: 'lab_compare' }
+  | { type: 'lab_explain_why' }
+  | { type: 'lab_repeat' }
+  | { type: 'lab_quiz' }
   | { type: 'explain_simple'; language?: 'en' | 'hi' | 'hinglish' }
   | { type: 'edit_answer' }
   | { type: 'send_question' }
@@ -52,6 +89,7 @@ export type Intent =
   | { type: 'logout' }
   | { type: 'mark_complete' }
   | { type: 'pause_speaking' }
+  | { type: 'pause_and_ask' }
   | { type: 'resume_speaking' }
   | { type: 'start_lesson' }
   | { type: 'resume_lesson' }
@@ -137,6 +175,69 @@ export function parseCommand(raw: string): Intent {
   const option = optionFrom(t)
   if (option) return { type: 'select_option', option }
 
+  // Audio Graph Intelligence commands (deterministic, no LLM guessing).
+  const intervalMatch = t.match(/(?:between|from)\s+(?:x\s*(?:equals|is)?\s*)?(-?\d+(?:\.\d+)?)\s+(?:and|to)\s+(?:x\s*(?:equals|is)?\s*)?(-?\d+(?:\.\d+)?)/u)
+  if (intervalMatch) {
+    return { type: 'graph_interval', x1: Number(intervalMatch[1]), x2: Number(intervalMatch[2]) }
+  }
+  const valueAtMatch = t.match(/(?:value|reading|point|y)\s+at\s+(?:x\s*(?:equals|is)?\s*)?(-?\d+(?:\.\d+)?)/u)
+  if (valueAtMatch) {
+    return { type: 'graph_value_at', x: Number(valueAtMatch[1]) }
+  }
+  if (has(t, ['graph']) && (has(t, ['explain', 'describe', 'read', 'samjhao']) || t.includes('this graph'))) {
+    if (has(t, ['simple', 'simply', 'simpler', 'easy'])) return { type: 'graph_simple' }
+    return { type: 'explain_graph' }
+  }
+  if (t.includes('explain it more simply') || t.includes('explain that more simply')) return { type: 'graph_simple' }
+  if (t.includes('describe the axes') || t.includes('explain the axes') || t.includes('what are the axes') || t === 'axes') return { type: 'graph_axes' }
+  if (t.includes('next point') || t.includes('read the next point')) return { type: 'graph_next_point' }
+  if (t.includes('previous point') || t.includes('last point') || t.includes('prev point')) return { type: 'graph_prev_point' }
+  if (t.includes('starting point') || t.includes('first point') || t.includes('back to start')) return { type: 'graph_start_point' }
+  if (t.includes('increasing') || t.includes('decreasing') || t.includes('where is the graph')) return { type: 'graph_increasing' }
+  if (has(t, ['maximum', 'minimum', 'maxima', 'minima', 'highest', 'lowest', 'peak'])) return { type: 'graph_extrema' }
+  if (has(t, ['slope', 'gradient'])) return { type: 'graph_slope' }
+  if (has(t, ['intersection', 'intersect', 'crossing', 'intercept']) || (has(t, ['cross', 'crosses']) && has(t, ['axis', 'axes', 'graph', 'graphs', 'line']))) return { type: 'graph_intersection' }
+  if (t.includes('compare both graphs') || t.includes('compare graphs') || t.includes('compare the graphs')) return { type: 'graph_compare' }
+
+  // Interactive Math Expression Navigation commands (deterministic, zero collision with graph or general intents).
+  if (t.includes('read the whole expression') || t.includes('read whole expression') || t.includes('read the equation') || t.includes('read equation') || t === 'explain equation' || t === 'explain the equation') return { type: 'math_read_all' }
+  if (t.includes('enter numerator') || t === 'numerator' || t.includes('go to numerator')) return { type: 'math_enter_role', role: 'numerator' }
+  if (t.includes('enter denominator') || t === 'denominator' || t.includes('go to denominator')) return { type: 'math_enter_role', role: 'denominator' }
+  if (t.includes('enter exponent') || t.includes('enter power') || t === 'exponent' || t.includes('go to exponent')) return { type: 'math_enter_role', role: 'exponent' }
+  if (t.includes('enter subscript') || t === 'subscript' || t.includes('go to subscript')) return { type: 'math_enter_role', role: 'subscript' }
+  if (t.includes('enter root') || t.includes('enter the root') || t.includes('inside root') || t.includes('inside the root')) return { type: 'math_enter_role', role: 'root' }
+  if (t.includes('next component') || t.includes('next term') || t.includes('next part')) return { type: 'math_next' }
+  if (t.includes('previous component') || t.includes('previous term') || t.includes('previous part')) return { type: 'math_previous' }
+  if (t.includes('go inside') || t.includes('step inside') || t.includes('enter component')) return { type: 'math_enter_inside' }
+  if (t.includes('go out') || t.includes('step out') || t.includes('exit component') || t.includes('parent component') || t.includes('exit expression')) return { type: 'math_go_out' }
+  if (t.includes('explain current component') || t.includes('explain this component') || t.includes('explain this term')) return { type: 'math_explain_current' }
+  if (t.includes('read current component') || t.includes('read this component') || t.includes('current component') || t.includes('this term')) return { type: 'math_read_current' }
+  if (t.includes('where am i')) return { type: 'math_where_am_i' }
+  if (t.includes('start from beginning') || t.includes('expression start') || t.includes('start of equation')) return { type: 'math_reset' }
+
+  // Interactive Ohm's Law Virtual Experiment commands (deterministic, multilingual).
+  if (
+    (t.includes('ohm') && (t.includes('experiment') || t.includes('lab') || t.includes('start') || t.includes('shuru')))
+    || t.includes('start experiment') || t.includes('experiment shuru') || t.includes('प्रयोग शुरू') || t.includes('प्रयोग सुरू')
+  ) return { type: 'lab_start' }
+  if (t.includes('repeat experiment') || t.includes('experiment repeat') || t.includes('restart experiment') || t.includes('restart lab')) return { type: 'lab_repeat' }
+  if (t.includes('circuit component') || t.includes('explain component') || t.includes('components of the circuit')) return { type: 'lab_components' }
+  if (t.includes('experiment quiz') || t.includes('lab quiz')) return { type: 'lab_quiz' }
+  if (has(t, ['voltage', 'वोल्टेज']) && has(t, ['double', 'दोगुना'])) return { type: 'lab_scale_voltage', factor: 2 }
+  if (has(t, ['voltage', 'वोल्टेज']) && has(t, ['half', 'halve', 'आधा'])) return { type: 'lab_scale_voltage', factor: 0.5 }
+  if (has(t, ['resistance', 'प्रतिरोध', 'रोध']) && has(t, ['double', 'दोगुना'])) return { type: 'lab_scale_resistance', factor: 2 }
+  if (has(t, ['resistance', 'प्रतिरोध', 'रोध']) && has(t, ['half', 'halve', 'आधा'])) return { type: 'lab_scale_resistance', factor: 0.5 }
+  const voltageMatch = t.match(/(?:voltage|वोल्टेज)\s*(?:to|equals|is|=|को)?\s*(-?\d+(?:\.\d+)?)\s*(?:v|volt|volts|वोल्ट)?/u)
+  if (voltageMatch) return { type: 'lab_set_voltage', value: Number(voltageMatch[1]) }
+  const resistanceMatch = t.match(/(?:resistance|प्रतिरोध|रोध)\s*(?:to|equals|is|=|को)?\s*(-?\d+(?:\.\d+)?)\s*(?:ohm|ohms|ω|ओम)?/u)
+  if (resistanceMatch) return { type: 'lab_set_resistance', value: Number(resistanceMatch[1]) }
+  if (t.includes('what changed') || t.includes('compare observation') || t.includes('compare result') || t.includes('result compare') || t.includes('pehle aur ab')) return { type: 'lab_compare' }
+  if ((t.includes('why') && t.includes('current')) || t.includes('current decreased') || t.includes('current increased')) return { type: 'lab_explain_why' }
+  if (
+    t.includes('what is the current') || t.includes('current kitna') || t.includes('ab current')
+    || t.includes('read current') || t === 'current' || t.includes('धारा कितनी')
+  ) return { type: 'lab_current' }
+
   if (has(t, ['confirm answer', 'use answer', 'उत्तर स्वीकार', 'उत्तर पक्का', 'जवाब पक्का', 'जवाब स्वीकार', 'उत्तर निश्चित', 'जवाब निश्चित'])) return { type: 'confirm_answer' }
   if (has(t, ['cancel answer', 'discard answer', 'उत्तर रद्द', 'जवाब रद्द', 'जवाब हटाओ', 'उत्तर हटाओ', 'उत्तर रद्द करा'])) return { type: 'cancel_answer' }
   if (
@@ -149,6 +250,10 @@ export function parseCommand(raw: string): Intent {
   if (correctionMatch) return { type: 'correct_answer', answer: correctionMatch[1].trim() }
   const answerMatch = t.match(/(?:my answer is|answer is|mera answer|mera jawaab|मेरा जवाब है|मेरा उत्तर है|जवाब है|जवाब|माझे उत्तर आहे|माझं उत्तर आहे)\s*(.+)$/u)
   if (answerMatch) return { type: 'dictate_answer', answer: answerMatch[1].trim() }
+  if (
+    has(t, ['pause', 'ruko', 'roko', 'wait', 'रुको', 'रोको'])
+    && (has(t, ['doubt', 'question', 'sawal', 'sawaal', 'prashn', 'सवाल', 'प्रश्न', 'शंका', 'डाउट']) || t.includes('samajh nahi') || t.includes('समझ नहीं'))
+  ) return { type: 'pause_and_ask' }
   const questionMatch = t.match(/(?:my question is|question is|mera sawal|mera prashn|मेरा सवाल|मेरा प्रश्न)\s*(.+)$/u)
   if (questionMatch) return { type: 'dictate_question', question: questionMatch[1].trim() }
 
@@ -171,6 +276,13 @@ export function parseCommand(raw: string): Intent {
   if (has(t, ['read page', 'read this page', 'page overview', 'page padho', 'पेज पढ़ो', 'पान वाचा']) || t === 'padho' || t === 'पढ़ो') return { type: 'read_page' }
   if (has(t, ['stop', 'stop speaking', 'quiet', 'chup', 'bas', 'band karo', 'बंद करो', 'चुप', 'बस'])) return { type: 'stop_speaking' }
   if (has(t, ['pause', 'ruko', 'roko', 'रुको', 'रोको'])) return { type: 'pause_speaking' }
+  if (
+    t.includes('last lesson') || t.includes('previous lesson')
+    || (t.includes('jahan chhoda') || t.includes('wahin se continue') || t.includes('kal jahan'))
+  ) {
+    const subj = (Object.entries(SUBJECTS) as [SubjectSlug, string[]][]).find(([, names]) => has(t, names))?.[0]
+    return { type: 'resume_last_lesson', ...(subj ? { subject: subj } : {}) }
+  }
   if (has(t, [
     'resume lesson', 'continue lesson', 'lesson resume', 'lesson continue', 'lesson jari rakho', 'lesson jaari rakho',
     'paath jari rakho', 'paath jaari rakho', 'lesson wahi se', 'पाठ फिर से शुरू', 'पाठ जारी रखो', 'पाठ आगे सुनाओ', 'धडा पुढे सुरू करा',
@@ -197,6 +309,12 @@ export function parseCommand(raw: string): Intent {
   if (has(t, ['repeat', 'again', 'dobara', 'dubara', 'phir se', 'fir se', 'firse', 'पुन्हा', 'दोबारा', 'फिर से', 'दुबारा']) || t.includes('say that again'))
     return { type: 'repeat' }
   if (has(t, ['submit', 'jama', 'जमा', 'सबमिट']) || t.includes('finish test') || t.includes('finish assessment')) return { type: 'submit' }
+  if (
+    t.includes('what should i study') || t.includes('study next') || t.includes('recommend')
+    || t.includes('weak topic') || t.includes('weak area') || t.includes('revision plan')
+    || t.includes('kya padhun') || t.includes('kya padhu') || t.includes('aage kya') || t.includes('kamzor')
+    || t.includes('कमजोर') || t.includes('आगे क्या') || t.includes('मला काय अभ्यासावे')
+  ) return { type: 'adaptive_recommendations' }
   if (
     has(t, ['progress', 'प्रगति', 'प्रगती'])
     && has(t, ['my', 'meri', 'mera', 'tell', 'show', 'batao', 'bataye', 'सांगा', 'सांग', 'बताओ', 'बताइए', 'मेरी', 'मेरा', 'माझी'])
@@ -246,6 +364,7 @@ export function parseCommand(raw: string): Intent {
 
   if (has(t, ['practice', 'practise', 'abhyas', 'abhyaas', 'सराव', 'अभ्यास', 'प्रैक्टिस'])) return { type: 'practice' }
   if (has(t, ['assessment', 'test', 'quiz', 'exam', 'pariksha', 'parikshan', 'चाचणी', 'टेस्ट', 'परीक्षा', 'मूल्यांकन'])) return { type: 'assessment' }
+  if (has(t, ['braille', 'tactile', 'ब्रेल', 'स्पर्श']) || t.includes('accessible format')) return { type: 'formats' }
   if (has(t, ['ai teacher', 'teacher', 'ask', 'poochna', 'puchna', 'poocho', 'pucho', 'शिक्षक', 'टीचर', 'पूछो', 'पूछना'])) return { type: 'ask_teacher' }
   if (has(t, ['dashboard', 'home', 'ghar', 'डैशबोर्ड', 'होम'])) return { type: 'dashboard' }
   const languageMatch = t.match(/(?:set|change) (lesson|content|(?:ai )?explanation|(?:voice )?command|(?:voice )?response) language (?:to )?(english|en|hinglish|hindi|hi|marathi|mr)/u)

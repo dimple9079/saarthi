@@ -418,6 +418,24 @@ export const R = {
     hinglish: (done: number, total: number, started: number) => `Aapne ${total} mein se ${done} topics complete kiye hain. ${started} topics shuru kiye hain.`,
     mr: (done: number, total: number, started: number) => `तुम्ही ${total} उपलब्ध विषयांपैकी ${done} पूर्ण केले आहेत आणि ${started} सुरू केले आहेत.`,
   }),
+  progress_assessment_summary: e({
+    en: (count: number, passed: number, best: string) => `Assessments taken: ${count}, passed: ${passed}. Best score: ${best}.`,
+    hi: (count: number, passed: number, best: string) => `दिए गए टेस्ट: ${count}, पास: ${passed}। सर्वश्रेष्ठ अंक: ${best}।`,
+    hinglish: (count: number, passed: number, best: string) => `Diye gaye assessments: ${count}, pass: ${passed}. Best score: ${best}.`,
+    mr: (count: number, passed: number, best: string) => `दिलेल्या चाचण्या: ${count}, उत्तीर्ण: ${passed}. सर्वोत्तम गुण: ${best}.`,
+  }),
+  progress_weak_areas: e({
+    en: (topics: string) => `Topics needing review: ${topics}.`,
+    hi: (topics: string) => `दोहराने वाले विषय: ${topics}।`,
+    hinglish: (topics: string) => `Revision ke liye topics: ${topics}.`,
+    mr: (topics: string) => `पुन्हा सरावासाठी धडे: ${topics}.`,
+  }),
+  progress_resume_rec: e({
+    en: (topic: string) => `Recommended next: resume ${topic}.`,
+    hi: (topic: string) => `आगे का सुझाव: ${topic} जारी रखें।`,
+    hinglish: (topic: string) => `Next recommendation: ${topic} resume kariye.`,
+    mr: (topic: string) => `पुढील शिफारस: ${topic} पुढे सुरू करा.`,
+  }),
   // Spoken-answer matching
   answer_not_option: e({
     en: (n: number) => `Question ${n} expects a typed or spoken answer, not an option. Say my answer is, followed by your answer.`,

@@ -5,7 +5,7 @@ type ExistingVoiceLang = Exclude<VoiceLang, 'mr'>
 type Key =
   | 'opening' | 'not_understood' | 'topic_not_found' | 'not_here' | 'help' | 'listening' | 'no_mic' | 'mic_error'
   | 'mic_denied' | 'mic_missing' | 'mic_network' | 'confirm_submit' | 'cancelled' | 'nothing_to_confirm' | 'ambiguous_topic'
-  | 'stopped' | 'paused' | 'resumed' | 'nothing_to_repeat' | 'auth_help' | 'permission_notice'
+  | 'stopped' | 'paused' | 'doubt_prompt' | 'resumed' | 'nothing_to_repeat' | 'auth_help' | 'permission_notice'
   | 'question_captured' | 'question_submitting' | 'field_focused'
   | 'confirm_signin' | 'confirm_register'
   | 'headphone_on' | 'headphone_off' | 'answer_heard' | 'answer_entered' | 'answer_discarded' | 'answer_no_active'
@@ -168,6 +168,11 @@ const M: Record<Key, Record<ExistingVoiceLang, (x?: string) => string>> = {
   },
   stopped: { en: () => 'Stopped.', hi: () => 'रोक दिया।', hinglish: () => 'Rok diya.' },
   paused: { en: () => 'Paused. Say resume to continue.', hi: () => 'रोका गया। आगे सुनने के लिए जारी रखो बोलिए।', hinglish: () => 'Pause kiya. Continue ke liye resume boliye.' },
+  doubt_prompt: {
+    en: () => 'Paused. Go ahead and ask your doubt. Say resume when you want to continue the lesson.',
+    hi: () => 'रोका गया। अपना सवाल बोलिए। पाठ आगे सुनने के लिए जारी रखो बोलिए।',
+    hinglish: () => 'Pause kiya. Apna doubt boliye. Lesson aage sunne ke liye resume boliye.',
+  },
   resumed: { en: () => '', hi: () => '', hinglish: () => '' },
   nothing_to_repeat: { en: () => 'There is nothing to repeat yet.', hi: () => 'दोहराने के लिए अभी कुछ नहीं है।', hinglish: () => 'Repeat karne ke liye abhi kuch nahi hai.' },
   session_ended: {
@@ -241,6 +246,7 @@ const MR: Partial<Record<Key, (x?: string) => string>> = {
   ambiguous_topic: (x) => `एकापेक्षा जास्त धडे जुळतात: ${x}. कृपया पूर्ण नाव सांगा.`,
   stopped: () => 'थांबवले.',
   paused: () => 'विराम दिला. पुढे ऐकण्यासाठी सुरू करा म्हणा.',
+  doubt_prompt: () => 'विराम दिला. तुमची शंका विचारा. धडा पुढे ऐकण्यासाठी सुरू करा म्हणा.',
   resumed: () => '',
   nothing_to_repeat: () => 'पुन्हा ऐकण्यासाठी काहीही नाही.',
   session_ended: () => 'आवाज सत्र बंद झाले.',

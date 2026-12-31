@@ -156,7 +156,10 @@ export interface Question {
 export interface PracticeSet {
   topic_id: number
   topic_title: string
-  questions: (Question & { last_result: boolean | null })[]
+  questions: (Question & { last_result: boolean | null; difficulty?: string | null })[]
+  recommended_difficulty?: string | null
+  selection_reason?: string | null
+  adaptive_mode?: boolean
 }
 
 export interface CheckResult {
@@ -205,4 +208,7 @@ export interface AskResult {
   sources: AISource[]
   lesson_passages: { source: AISource; text: string }[]
   explanation_language: string
+  explanation_mode?: 'simple' | 'detailed' | 'example' | 'exam'
+  topic_shift_detected?: boolean
+  math_checks?: number
 }

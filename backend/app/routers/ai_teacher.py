@@ -17,11 +17,18 @@ router = APIRouter(prefix="/api/ai-teacher", tags=["ai teacher"])
 RATE_LIMIT = 15  # questions per user per minute (PostgreSQL-backed; survives restarts and multiple workers)
 
 
+class HistoryTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=600)
+
+
 class AskIn(BaseModel):
     question: str = Field(min_length=2, max_length=500)
     topic_id: int | None = None
     quick_explain: bool = False
     explanation_language: Literal["en", "hi", "hinglish"] = "en"
+    explanation_mode: Literal["auto", "simple", "detailed", "example", "exam"] = "auto"
+    history: list[HistoryTurn] = Field(default_factory=list, max_length=6)
 
 
 class SourceOut(BaseModel):
@@ -44,6 +51,9 @@ class AskOut(BaseModel):
     sources: list[SourceOut]
     lesson_passages: list[PassageOut]
     explanation_language: str
+    explanation_mode: str = "simple"
+    topic_shift_detected: bool = False
+    math_checks: int = 0
 
 
 class StatusOut(BaseModel):
@@ -76,6 +86,8 @@ def ask_teacher(data: AskIn, db: Session = Depends(get_db), user: User = Depends
         db, data.question.strip(), data.explanation_language,
         topic.id if topic else None, topic.title if topic else None,
         quick_explain=data.quick_explain,
+        history=[{"role": t.role, "content": t.content.strip()} for t in data.history if t.content.strip()],
+        explanation_mode=data.explanation_mode,
     )
     db.add(
         AIQueryLog(
@@ -97,4 +109,7 @@ def ask_teacher(data: AskIn, db: Session = Depends(get_db), user: User = Depends
         sources=[SourceOut(**s.__dict__) for s in result.sources],
         lesson_passages=[PassageOut(**p) for p in result.lesson_passages],
         explanation_language=data.explanation_language,
+        explanation_mode=result.explanation_mode,
+        topic_shift_detected=result.topic_shift_detected,
+        math_checks=result.math_checks,
     )

@@ -174,12 +174,16 @@ class QuestionOut(BaseModel):
 
 class PracticeQuestionOut(QuestionOut):
     last_result: bool | None = None
+    difficulty: str | None = None
 
 
 class PracticeSet(BaseModel):
     topic_id: int
     topic_title: str
     questions: list[PracticeQuestionOut]
+    recommended_difficulty: str | None = None
+    selection_reason: str | None = None
+    adaptive_mode: bool = False
 
 
 class AnswerIn(BaseModel):

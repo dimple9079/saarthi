@@ -12,7 +12,8 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.ai.llm import ChatMessage, LLMUnavailable, get_provider
-from app.ai.retrieval import Passage, RetrievalResult, build_passages, retrieve
+from app.ai.math_check import verify_calculations
+from app.ai.retrieval import Passage, RetrievalResult, build_passages, retrieve, tokenize
 
 NO_CONTENT_MESSAGE = (
     "I cannot answer this reliably using the currently available approved learning material. "
@@ -37,16 +38,29 @@ LANGUAGE_RULES = {
     ),
 }
 
-SYSTEM_PROMPT = """You are the AI Teacher in SAARTHI, a learning app for blind CBSE Class XI and XII Science students who use screen readers.
+DEPTH_RULES = {
+    "simple": "Use short, plain sentences and everyday language. Give one clear idea at a time without jargon.",
+    "detailed": "Give a thorough step-by-step explanation covering definitions, physical/mathematical meaning, assumptions, units, and signs.",
+    "example": "Teach primarily using a clear example grounded in the approved passages. Do not invent new numerical values not present in the passages.",
+    "exam": "Frame the answer for CBSE Class XI-XII exams: concise definition, key formula with SI units, step-by-step points, and one common misconception or mistake to avoid.",
+}
 
-Strict rules:
-- Use ONLY the numbered passages from approved lessons below. Do not add facts, numbers or formulas that are not in them.
+SYSTEM_PROMPT = """You are the AI Teacher in SAARTHI, a voice-first STEM tutor for blind CBSE Class XI and XII Science students who use screen readers.
+
+Strict grounding rules:
+- Use ONLY the numbered passages from approved lessons below for textbook facts, numerical values, formulas, and citations. Do NOT invent new facts, numbers, formulas, or citations.
+- Clearly distinguish approved curriculum facts from your explanatory reasoning when helpful (for example: "From your approved lesson: ..." and "In simple words: ...").
 - If the passages do not contain enough information to answer the question, reply with exactly: NO_ANSWER
+- If the student made a mistake or has a misconception, explain why the mistake happens and guide them step by step instead of only stating the final answer.
+
+Voice-first STEM presentation rules:
 - Plain text only. No markdown, no tables, no LaTeX, no emojis, no references to pictures or "see the figure".
-- For every equation, write it in plain notation followed by how it is read aloud, for example: v = u + at (v equals u plus a t).
-- Explain step by step when the question asks how or why, or involves a calculation.
-- Keep the answer under 180 words.
+- For every formula or equation, write plain notation followed by how it is read aloud, for example: v = u + at (v equals u plus a t).
+- Always state units and sign conventions when relevant to numerical problems or graphs.
+- When explaining a graph, describe axes, units, shape, slope, and area in words.
+- Keep the answer under 220 words.
 - Finish with a final line in the form: Sources: [1], [2] listing only the passages you used.
+- Depth instruction: {depth_rule}
 {language_rule}
 
 The student is currently studying: {current_topic}."""
@@ -70,6 +84,9 @@ class TeacherAnswer:
     lesson_passages: list[dict] = field(default_factory=list)
     provider: str | None = None
     latency_ms: int | None = None
+    explanation_mode: str = "simple"
+    topic_shift_detected: bool = False
+    math_checks: int = 0
 
 
 def _ref(p: Passage) -> SourceRef:
@@ -86,6 +103,63 @@ LOW_QUALITY_MESSAGE = (
     "The AI Teacher could not produce a reliable answer this time. "
     "Here are the matching passages from your approved lessons instead."
 )
+
+MATH_ERROR_MESSAGE = (
+    "I paused before answering because a calculation in my draft did not check out mathematically. "
+    "Here are the verified passages from your approved lessons instead."
+)
+
+_FOLLOWUP_PATTERNS = re.compile(
+    r"^(?:why\??|how\??|explain(?: that| it)? again|say that again|repeat(?: that)?|"
+    r"give (?:me )?(?:an|another) example|another example|more detail(?:s)?|simpler|"
+    r"make it simpler|how did you get (?:this|that)(?: answer)?|why is that|"
+    r"what about (?:that|this)|tell me more|don'?t understand|didn'?t understand|"
+    r"i (?:do not|don't) understand|explain simpler|explain simply|"
+    r"kyun\??|kaise\??|dobara(?: samjhao)?|phir se(?: samjhao)?|ek example(?: se)?(?: samjhao)?|"
+    r"aur simple(?: karo)?|isko aur simple(?: karo)?|mujhe (?:ye|yeh)? ?samajh nahi aaya|"
+    r"क्यों\??|कैसे\??|दोबारा समझाओ|फिर से समझाओ|एक उदाहरण दो|और सरल करो|समझ नहीं आया)",
+    re.IGNORECASE,
+)
+
+
+def is_followup_question(question: str) -> bool:
+    """Return True when the utterance is a short referential follow-up that relies on prior turns."""
+    q = question.strip()
+    if _FOLLOWUP_PATTERNS.search(q):
+        return True
+    words = q.lower().split()
+    if len(words) <= 5 and any(w in ("this", "that", "it", "again", "simpler", "example", "isko", "ye", "yeh", "dobara") for w in words):
+        return True
+    return False
+
+
+def resolve_explanation_mode(requested: str, question: str, quick_explain: bool) -> str:
+    if requested in DEPTH_RULES:
+        return requested
+    if quick_explain:
+        return "simple"
+    q = question.lower()
+    if any(k in q for k in ("example", "udahar", "उदाहरण", "analog")):
+        return "example"
+    if any(k in q for k in ("exam", "board", "marks", "cbse", "derivation", "derive", "prove")):
+        return "exam"
+    if any(k in q for k in ("simple", "simply", "easy", "aasaan", "asan", "सरल", "आसान")):
+        return "simple"
+    if any(k in q for k in ("how", "why", "step", "mistake", "wrong", "difference", "compare", "graph", "formula", "unit")):
+        return "detailed"
+    return "simple"
+
+
+def _detect_topic_shift(question: str, safe_history: list[ChatMessage], is_followup: bool) -> bool:
+    """Detect when a non-follow-up question moves to an unrelated topic so stale history is not carried forward."""
+    if is_followup or not safe_history:
+        return False
+    prev_user = next((m.content for m in reversed(safe_history) if m.role == "user"), "")
+    q_tokens = set(tokenize(question, expand_hindi=True))
+    p_tokens = set(tokenize(prev_user, expand_hindi=True))
+    if not q_tokens or not p_tokens:
+        return False
+    return len(q_tokens & p_tokens) == 0
 
 
 NON_ENGLISH_OFF_MESSAGE = (
@@ -161,25 +235,60 @@ def _passage_fallback(
 def ask(
     db: Session, question: str, language: str, topic_id: int | None,
     current_topic_title: str | None, quick_explain: bool = False,
+    history: list[dict[str, str]] | None = None,
+    explanation_mode: str = "auto",
 ) -> TeacherAnswer:
     passages = build_passages(db)
+    safe_history = [
+        ChatMessage(t["role"], t["content"][:600])
+        for t in (history or [])[-6:]
+        if t.get("role") in ("user", "assistant") and isinstance(t.get("content"), str) and t["content"].strip()
+    ]
+    followup = is_followup_question(question)
+    topic_shift = _detect_topic_shift(question, safe_history, followup)
+    if topic_shift:
+        safe_history = []
+    mode = resolve_explanation_mode(explanation_mode, question, quick_explain)
+
     if quick_explain:
         # Quick explain is a topic operation, not a lexical search for the generic words "explain simply".
         topic_passages = [p for p in passages if topic_id is not None and p.topic_id == topic_id]
         result = RetrievalResult(topic_passages, [1.0] * len(topic_passages), [], 1.0 if topic_passages else 0.0, bool(topic_passages))
     else:
         result = retrieve(passages, question, topic_id=topic_id)
+        if not result.relevant and safe_history:
+            # Follow-up queries like "give an example" or "explain simpler" carry topic context in the prior user turn.
+            # Retry with the prior user query directly so referential follow-up words do not lower BM25 coverage.
+            last_user = next((m.content for m in reversed(safe_history) if m.role == "user"), "")
+            if last_user:
+                result = retrieve(passages, last_user, topic_id=topic_id)
     if not result.relevant:
-        return TeacherAnswer(outcome="no_content", message=NO_CONTENT_MESSAGE)
+        return TeacherAnswer(
+            outcome="no_content",
+            message=NO_CONTENT_MESSAGE,
+            explanation_mode=mode,
+            topic_shift_detected=topic_shift,
+        )
 
     provider = get_provider()
     if language != "en" and provider.name != "none" and not get_settings().llm_non_english_verified:
-        return _passage_fallback(result, NON_ENGLISH_OFF_MESSAGE, provider.name, max_passages=8 if quick_explain else 2)
+        fb = _passage_fallback(result, NON_ENGLISH_OFF_MESSAGE, provider.name, max_passages=8 if quick_explain else 2)
+        fb.explanation_mode = mode
+        fb.topic_shift_detected = topic_shift
+        return fb
     context = "\n\n".join(
         f"[{i}] {p.subject} - {p.chapter_title} - {p.topic_title} - {p.section}\n{p.text}" for i, p in enumerate(result.passages, 1)
     )
     messages = [
-        ChatMessage("system", SYSTEM_PROMPT.format(language_rule=LANGUAGE_RULES.get(language, LANGUAGE_RULES["en"]), current_topic=current_topic_title or "not specified")),
+        ChatMessage(
+            "system",
+            SYSTEM_PROMPT.format(
+                language_rule=LANGUAGE_RULES.get(language, LANGUAGE_RULES["en"]),
+                depth_rule=DEPTH_RULES[mode],
+                current_topic=current_topic_title or "not specified",
+            ),
+        ),
+        *safe_history,
         ChatMessage("user", f"Passages from approved lessons:\n\n{context}\n\nStudent's question: {question}"),
     ]
     t0 = time.monotonic()
@@ -187,11 +296,21 @@ def ask(
         raw = provider.complete(messages)
     except LLMUnavailable:
         # Retrieval still works without AI: offer the matching approved lesson passages verbatim.
-        return _passage_fallback(result, UNAVAILABLE_MESSAGE, provider.name, max_passages=8 if quick_explain else 2)
+        fb = _passage_fallback(result, UNAVAILABLE_MESSAGE, provider.name, max_passages=8 if quick_explain else 2)
+        fb.explanation_mode = mode
+        fb.topic_shift_detected = topic_shift
+        return fb
     latency = int((time.monotonic() - t0) * 1000)
 
     if SENTINEL in raw.upper().replace(" ", "_")[:40] or raw.strip().upper().startswith("NO_ANSWER"):
-        return TeacherAnswer(outcome="no_content", message=NO_CONTENT_MESSAGE, provider=provider.name, latency_ms=latency)
+        return TeacherAnswer(
+            outcome="no_content",
+            message=NO_CONTENT_MESSAGE,
+            provider=provider.name,
+            latency_ms=latency,
+            explanation_mode=mode,
+            topic_shift_detected=topic_shift,
+        )
 
     cited: list[int] = []
     m = re.search(r"Sources?\s*[:：]\s*(.+)$", raw, flags=re.IGNORECASE | re.DOTALL)
@@ -200,8 +319,19 @@ def ask(
         cited = [int(n) for n in re.findall(r"\d+", m.group(1)) if 1 <= int(n) <= len(result.passages)]
         body = raw[: m.start()]
     body = re.sub(r"\s*\[\d+(?:\s*,\s*\d+)*\]", "", body)  # inline citation markers read badly aloud
+    math_res = verify_calculations(body)
+    if math_res.discrepancies:
+        fb = _passage_fallback(result, MATH_ERROR_MESSAGE, provider.name, latency, max_passages=8 if quick_explain else 2)
+        fb.explanation_mode = mode
+        fb.topic_shift_detected = topic_shift
+        fb.math_checks = math_res.checked
+        return fb
     if is_degenerate(body) or script_mismatch(body, language) or ungrounded_numbers(body, context):
-        return _passage_fallback(result, LOW_QUALITY_MESSAGE, provider.name, latency, max_passages=8 if quick_explain else 2)
+        fb = _passage_fallback(result, LOW_QUALITY_MESSAGE, provider.name, latency, max_passages=8 if quick_explain else 2)
+        fb.explanation_mode = mode
+        fb.topic_shift_detected = topic_shift
+        fb.math_checks = math_res.checked
+        return fb
     used = [result.passages[i - 1] for i in dict.fromkeys(cited)] or result.passages[:2]
     return TeacherAnswer(
         outcome="answered",
@@ -210,4 +340,7 @@ def ask(
         sources=[_ref(p) for p in used],
         provider=provider.name,
         latency_ms=latency,
+        explanation_mode=mode,
+        topic_shift_detected=topic_shift,
+        math_checks=math_res.checked,
     )

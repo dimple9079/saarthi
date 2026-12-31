@@ -8,13 +8,14 @@ import type { VoiceAnswerCandidate } from '../lib/voice/questionAnswer'
 import { spokenOptionsText, spokenQuestionText } from '../lib/voice/questionAnswer'
 import { Breadcrumbs, ErrorMessage, Loading } from '../components/Status'
 import { QuestionField } from '../components/QuestionField'
-import { usePageCommands, useVoice } from '../lib/voice/VoiceProvider'
+import { usePageCommands, useVoice, useVoiceContext } from '../lib/voice/VoiceProvider'
 import { useQuestionCursor } from '../lib/voice/useQuestionCursor'
 import { useAuth } from '../lib/auth'
 import { say, type VoiceLang } from '../lib/voice/messages'
 import { QuestionAnswerReview } from '../components/QuestionAnswerReview'
 import { useAnswerConfirmation } from '../lib/voice/useAnswerConfirmation'
 import { reply } from '../lib/voice/replies'
+import { emitWorkflowStepComplete } from '../lib/voice/workflow'
 
 export default function PracticePage() {
   const { topicId } = useParams()
@@ -23,6 +24,13 @@ export default function PracticePage() {
   const { data, error, loading } = useApi<PracticeSet>(`/api/topics/${topicId}/practice`)
   const voiceLanguage = (user?.voice_response_language ?? 'en') as VoiceLang
   const cursor = useQuestionCursor(data?.questions.length ?? 0, 'practice', voiceLanguage)
+  useVoiceContext({
+    page: 'practice',
+    topic_id: topicId ? Number(topicId) : undefined,
+    topic_title: data?.topic_title,
+    question_index: cursor.currentIndex(),
+    question_count: data?.questions.length ?? 0,
+  })
   const voiceAnswers = useAnswerConfirmation(data?.questions ?? [], voiceLanguage)
   const forms = useRef<(HTMLFormElement | null)[]>([])
   const voiceChecks = useRef<boolean[]>([])
@@ -42,6 +50,7 @@ export default function PracticePage() {
   function practiceSummary() {
     const total = data?.questions.length ?? 0
     const right = checked.current.filter((v) => v === true).length
+    if (total > 0) emitWorkflowStepComplete('open_practice', data?.topic_id)
     return reply('practice_complete', voiceLanguage, right, total)
   }
 
@@ -105,6 +114,10 @@ export default function PracticePage() {
       form.requestSubmit()
       return reply('checking_answer', voiceLanguage, index + 1)
     },
+    submit: () => {
+      const left = unchecked()
+      return left.length ? reply('not_checked_yet', voiceLanguage, left) : practiceSummary()
+    },
     help: () => say('answer_help', voiceLanguage),
   })
   if (loading && !data) return <Loading what="practice questions" />
@@ -117,6 +130,9 @@ export default function PracticePage() {
         <p className="text-lg">
           {data.questions.length} practice questions. Check each answer to hear whether it is right and why. Practice does not affect your assessment score.
         </p>
+        {data.selection_reason && (
+          <p className="hint mt-2">{data.selection_reason}</p>
+        )}
       </section>
       <ol className="space-y-6 max-w-3xl">
         {data.questions.map((q, i) => (

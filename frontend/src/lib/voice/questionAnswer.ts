@@ -1,3 +1,4 @@
+import { api } from '../api'
 import type { Question } from '../types'
 import type { VoiceLang } from './messages'
 import { parseSpokenNumber } from './spokenNumber'
@@ -9,6 +10,62 @@ export interface VoiceAnswerCandidate {
   qtype: Question['qtype']
   value: string
   spoken: string
+}
+
+const MATH_WORD_DIGITS: Readonly<Record<string, string>> = {
+  zero: '0', one: '1', two: '2', three: '3', four: '4',
+  five: '5', six: '6', seven: '7', eight: '8', nine: '9',
+  ten: '10', eleven: '11', twelve: '12', thirteen: '13',
+  fourteen: '14', fifteen: '15', sixteen: '16', seventeen: '17',
+  eighteen: '18', nineteen: '19', twenty: '20',
+}
+
+const SPOKEN_MATH_CUE = /\b(?:equals|is equal to|plus|minus|times|multiplied by|divided by|divide by|squared|cubed|to the power of|power of|open bracket|close bracket)\b/i
+
+/**
+ * Lightweight synchronous conversion of spoken math phrases into compact notation for short-answer
+ * practice/assessment fields. Leaves ordinary prose answers untouched.
+ */
+export function normaliseSpokenMathAnswer(raw: string): string {
+  const trimmed = raw.trim()
+  if (!trimmed || !SPOKEN_MATH_CUE.test(trimmed)) return trimmed
+  let value = trimmed
+    .replace(/\bopen bracket\b|\bopen parenthesis\b/gi, '(')
+    .replace(/\bclose bracket\b|\bclose parenthesis\b/gi, ')')
+    .replace(/\bdivided by\b|\bdivide by\b/gi, '/')
+    .replace(/\bmultiplied by\b|\btimes\b|\binto\b/gi, '*')
+    .replace(/\bto the power of\b|\bpower of\b/gi, '^')
+    .replace(/\bis equal to\b|\bequals\b/gi, '=')
+    .replace(/\bplus\b/gi, '+')
+    .replace(/\bminus\b/gi, '-')
+    .replace(/\bsquared\b/gi, '^2')
+    .replace(/\bcubed\b/gi, '^3')
+  for (const [word, digit] of Object.entries(MATH_WORD_DIGITS)) {
+    value = value.replace(new RegExp(`\\b${word}\\b`, 'gi'), digit)
+  }
+  value = value
+    .replace(/\b(\d+)\s+point\s+(\d+)\b/gi, '$1.$2')
+    .replace(/\s+/g, ' ')
+    .replace(/\(\s+/g, '(')
+    .replace(/\s+\)/g, ')')
+    .replace(/\s+\^/g, '^')
+    .trim()
+  return value
+}
+
+export interface ParsedSpokenMath {
+  notation: string
+  spoken: string
+  mathml: string
+  confirmation_required: boolean
+}
+
+/**
+ * Calls the safe backend AST parser (`POST /api/agent/parse-math`) for authoritative spoken-math
+ * notation, spoken confirmation text, and XML-escaped MathML.
+ */
+export async function parseSpokenMathRemote(text: string): Promise<ParsedSpokenMath> {
+  return api.post<ParsedSpokenMath>('/api/agent/parse-math', { text: text.trim().slice(0, 240) })
 }
 
 export function resolveVoiceAnswer(
@@ -47,7 +104,7 @@ export function resolveVoiceAnswer(
       candidate: { questionId: question.id, questionNumber, qtype: question.qtype, value: number, spoken: number },
     }
   }
-  const answer = value.trim()
+  const answer = normaliseSpokenMathAnswer(value)
   if (!answer) return { error: reply('answer_empty', lang, questionNumber) }
   if (answer.length > 100) return { error: reply('answer_too_long', lang) }
   return {

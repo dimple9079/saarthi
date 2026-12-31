@@ -106,6 +106,11 @@ test('voice only: lesson, practice, assessment and progress without touching the
   await say(page, 'topics', /5 topics[\s\S]*1\. Position and displacement/i)
   await say(page, 'open topic 1', /Opening Position and displacement/i)
   await expect(page.getByRole('heading', { level: 1, name: /Position and displacement/ })).toBeVisible()
+  // Chapter navigation must remain available from a topic route, not only the chapter page.
+  await say(page, 'open chapter 2', /Opening chapter 2: Motion in a Straight Line/i)
+  await expect(page.getByRole('heading', { level: 1, name: /Motion in a Straight Line/ })).toBeVisible()
+  await say(page, 'open topic 1', /Opening Position and displacement/i)
+  await expect(page.getByRole('heading', { level: 1, name: /Position and displacement/ })).toBeVisible()
 
   // Lesson by voice: start, pause between sections, resume, stop.
   await say(page, 'start lesson', /Overview/i)
@@ -174,6 +179,7 @@ test('voice only: lesson, practice, assessment and progress without touching the
   // Journey B by voice: back to the lesson from the dashboard, ask the AI Teacher, hear the grounded answer.
   await say(page, 'dashboard', /dashboard/i)
   await expect(page.getByRole('heading', { level: 1, name: /Welcome/ })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /Continue learning/ })).toBeVisible()
   await say(page, 'continue lesson', /Opening Position and displacement/i)
   await expect(page.getByRole('heading', { level: 1, name: /Position and displacement/ })).toBeVisible()
   await say(page, 'ask the teacher', /teacher/i)
@@ -199,6 +205,7 @@ test('headphone mode: "ruko" interrupts SAARTHI while it is speaking, and is off
   await expect(page.getByRole('heading', { level: 1, name: /Welcome/ })).toBeVisible()
   await page.keyboard.press('Alt+Shift+V')
   await say(page, 'open position and displacement', /Opening Position and displacement/i)
+  await expect(page.getByRole('heading', { level: 1, name: /Position and displacement/ })).toBeVisible()
   const hear = (t: string) => page.evaluate((x) => (window as unknown as { __hear: (t: string) => boolean }).__hear(x), t)
   const position = page.locator('#listen-position')
 

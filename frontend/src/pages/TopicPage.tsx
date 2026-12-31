@@ -8,10 +8,36 @@ import type { Block, TopicDetail, User } from '../lib/types'
 import { Breadcrumbs, ErrorMessage, Loading } from '../components/Status'
 import { LessonBlock, blockHeading } from '../components/LessonBlocks'
 import { ArrowLeft, ArrowRight, Check } from '../components/Icons'
-import { cancelSpeech, pauseSpeech, resumeSpeech, speak, SPEECH_EVENT, usePageCommands, useVoice } from '../lib/voice/VoiceProvider'
+import { cancelSpeech, pauseSpeech, resumeSpeech, speak, SPEECH_EVENT, useDiagramCommands, usePageCommands, useVoice, useVoiceContext } from '../lib/voice/VoiceProvider'
 import { say, type VoiceLang } from '../lib/voice/messages'
 import { reply } from '../lib/voice/replies'
+import { emitWorkflowStepComplete } from '../lib/voice/workflow'
 import { clearLessonPositionBackup, readLessonPositionBackup, saveLessonPositionBackup } from '../lib/lessonPositionBackup'
+import {
+  analyzeGraph,
+  compareGraphs,
+  describeAxes,
+  describeExtrema,
+  describeIncreasingDecreasing,
+  describeIntersections,
+  describeInterval,
+  describePoint,
+  describeSlopeAtIndex,
+  describeValueAtX,
+  explainGraphStructured,
+  type GraphAnalysis,
+  type GraphBlock,
+} from '../lib/voice/graphAnalysis'
+import {
+  MathExpressionNavigator,
+  type EquationBlock,
+  type StructureRole,
+} from '../lib/voice/mathExpression'
+import { labStorageKey, OhmsLawLab } from '../lib/voice/ohmsLawLab'
+import { OhmsLawLabPanel } from '../components/OhmsLawLabPanel'
+import { DiagramExplorerPanel } from '../components/DiagramExplorerPanel'
+import { getDiagramForTopic } from '../lib/voice/diagramData'
+import { DiagramExplorer } from '../lib/voice/diagramExplorer'
 
 const LANG_NAME: Record<string, string> = { en: 'English', hi: 'Hindi' }
 
@@ -87,6 +113,16 @@ export default function TopicPage() {
   // while SAARTHI is speaking the microphone is held so it never hears its own voice.
   const [player, setPlayer] = useState<'idle' | 'playing' | 'paused'>('idle')
   const [sectionIndex, setSectionIndex] = useState(-1)
+  useVoiceContext({
+    page: 'lesson',
+    class_level: data?.class_level,
+    subject: data?.subject_slug,
+    chapter_title: data?.chapter_title,
+    topic_id: data?.id,
+    topic_title: data?.title,
+    section_index: sectionIndex,
+    section_heading: data && sectionIndex >= 0 ? blockHeading(data.lesson.body.sections[sectionIndex]) : undefined,
+  })
   const playerRef = useRef<'idle' | 'playing' | 'paused'>('idle')
   const gapTimer = useRef<number | undefined>(undefined)
   // True once the current section has been spoken to the end (so "resume" moves on instead of repeating it).
@@ -149,6 +185,78 @@ export default function TopicPage() {
     }
   }, [])
   const later = (fn: () => void) => { window.setTimeout(fn, 0); return '' }
+  const graphPointRef = useRef(0)
+  const lastGraphReplyRef = useRef('')
+  const mathNavRef = useRef<MathExpressionNavigator | null>(null)
+  const lastMathReplyRef = useRef('')
+  const labRef = useRef<OhmsLawLab | null>(null)
+  if (!labRef.current) labRef.current = new OhmsLawLab()
+  const lastLabReplyRef = useRef('')
+  const lab = labRef.current
+  useEffect(() => {
+    if (!topicId) return
+    lab.attachStorage(labStorageKey(user?.id, topicId))
+    const snap = lab.getSnapshot()
+    if (snap.lastMessage) lastLabReplyRef.current = snap.lastMessage
+  }, [lab, topicId, user?.id])
+  const parseLabArg = (arg?: string): { num: number; lang: VoiceLang } => {
+    const [rawNum, rawLang] = (arg ?? '').split(':')
+    const lang = (rawLang === 'hi' || rawLang === 'hinglish' || rawLang === 'mr' ? rawLang : voiceLanguage) as VoiceLang
+    return { num: Number(rawNum), lang }
+  }
+  const labLangArg = (arg?: string): VoiceLang =>
+    (arg === 'hi' || arg === 'hinglish' || arg === 'mr' || arg === 'en' ? arg : voiceLanguage) as VoiceLang
+  const labReply = (msg: string) => {
+    lastGraphReplyRef.current = ''
+    lastMathReplyRef.current = ''
+    lastLabReplyRef.current = msg
+    return msg
+  }
+  const showOhmsLab = Boolean(data && (/ohm|current electricity/i.test(data.title) || /ohm|current electricity/i.test(data.chapter_title)))
+  const diagramDef = getDiagramForTopic(data?.title) ?? getDiagramForTopic(data?.chapter_title)
+  const diagramExplorerRef = useRef<DiagramExplorer | null>(null)
+  if (diagramDef && diagramExplorerRef.current?.diagram.id !== diagramDef.id) {
+    diagramExplorerRef.current = new DiagramExplorer(diagramDef)
+  } else if (!diagramDef) {
+    diagramExplorerRef.current = null
+  }
+  useDiagramCommands(diagramExplorerRef.current)
+  const graphItems = (data?.lesson.body.sections ?? [])
+    .map((block, secIdx) => ({ block, secIdx }))
+    .filter((item): item is { block: GraphBlock; secIdx: number } => item.block.type === 'graph')
+  const equationItems = (data?.lesson.body.sections ?? [])
+    .map((block, secIdx) => ({ block, secIdx }))
+    .filter((item): item is { block: EquationBlock; secIdx: number } => item.block.type === 'equation')
+
+  const getActiveGraph = (): { analysis: GraphAnalysis; index: number } | null => {
+    if (!graphItems.length) return null
+    const exact = graphItems.findIndex((g) => g.secIdx === sectionRef.current)
+    const idx = exact >= 0 ? exact : 0
+    return { analysis: analyzeGraph(graphItems[idx].block), index: idx }
+  }
+  const graphReply = (msg: string) => {
+    lastMathReplyRef.current = ''
+    lastGraphReplyRef.current = msg
+    return msg
+  }
+  const noGraphMsg = () => 'There are no graphs in this lesson yet.'
+
+  const getActiveMathNav = (): MathExpressionNavigator | null => {
+    if (!equationItems.length) return null
+    const exact = equationItems.findIndex((e) => e.secIdx === sectionRef.current)
+    const target = equationItems[exact >= 0 ? exact : 0].block
+    if (!mathNavRef.current || mathNavRef.current.label !== target.label || mathNavRef.current.raw !== target.notation) {
+      mathNavRef.current = new MathExpressionNavigator(target)
+    }
+    return mathNavRef.current
+  }
+  const mathReply = (msg: string) => {
+    lastGraphReplyRef.current = ''
+    lastMathReplyRef.current = msg
+    return msg
+  }
+  const noMathMsg = () => 'There are no equations in this lesson yet.'
+
   usePageCommands({
     next_topic: () => { if (!data?.next_topic) return reply('last_topic', voiceLanguage); navigate(`/topics/${data.next_topic.id}`); return say('opening', voiceLanguage, data.next_topic.title) },
     previous_topic: () => { if (!data?.previous_topic) return reply('first_topic', voiceLanguage); navigate(`/topics/${data.previous_topic.id}`); return say('opening', voiceLanguage, data.previous_topic.title) },
@@ -159,15 +267,168 @@ export default function TopicPage() {
       if (!data) return reply('lesson_loading', voiceLanguage)
       const next = Math.min(sectionRef.current + 1, data.lesson.body.sections.length - 1)
       if (next === sectionRef.current) return reply('last_section', voiceLanguage)
+      graphPointRef.current = 0
+      lastGraphReplyRef.current = ''
+      lastMathReplyRef.current = ''
       return playerRef.current === 'idle' ? narrateSection(next) : later(() => play(next))
     },
     previous_section: () => {
       if (!data) return reply('lesson_loading', voiceLanguage)
       const previous = Math.max(sectionRef.current - 1, -1)
       if (previous === sectionRef.current) return reply('lesson_beginning', voiceLanguage)
+      graphPointRef.current = 0
+      lastGraphReplyRef.current = ''
+      lastMathReplyRef.current = ''
       return playerRef.current === 'idle' ? narrateSection(previous) : later(() => play(previous))
     },
-    repeat: () => (playerRef.current === 'idle' ? narrateSection(sectionRef.current) : later(() => play(sectionRef.current))),
+    repeat: () => {
+      if (lastLabReplyRef.current && playerRef.current === 'idle') return lastLabReplyRef.current
+      if (lastMathReplyRef.current && playerRef.current === 'idle') return lastMathReplyRef.current
+      if (lastGraphReplyRef.current && playerRef.current === 'idle') return lastGraphReplyRef.current
+      return playerRef.current === 'idle' ? narrateSection(sectionRef.current) : later(() => play(sectionRef.current))
+    },
+    lab_start: (arg) => labReply(lab.start(labLangArg(arg))),
+    lab_components: (arg) => labReply(lab.describeComponents(labLangArg(arg))),
+    lab_set_voltage: (arg) => {
+      const { num, lang } = parseLabArg(arg)
+      return labReply(lab.setVoltage(num, lang))
+    },
+    lab_scale_voltage: (arg) => {
+      const { num, lang } = parseLabArg(arg)
+      return labReply(lab.scaleVoltage(num, lang))
+    },
+    lab_set_resistance: (arg) => {
+      const { num, lang } = parseLabArg(arg)
+      return labReply(lab.setResistance(num, lang))
+    },
+    lab_scale_resistance: (arg) => {
+      const { num, lang } = parseLabArg(arg)
+      return labReply(lab.scaleResistance(num, lang))
+    },
+    lab_current: (arg) => labReply(lab.currentStatus(labLangArg(arg))),
+    lab_compare: (arg) => labReply(lab.compare(labLangArg(arg))),
+    lab_explain_why: (arg) => labReply(lab.explainWhy(labLangArg(arg))),
+    lab_repeat: (arg) => labReply(lab.reset(labLangArg(arg))),
+    lab_quiz: (arg) => labReply(lab.startQuiz(labLangArg(arg))),
+    lab_pause: () => (lab.getSnapshot().status === 'active' ? labReply(lab.pause(voiceLanguage)) : undefined),
+    lab_resume: () => (lab.getSnapshot().status === 'paused' ? labReply(lab.resume(voiceLanguage)) : undefined),
+    math_read_all: () => {
+      const nav = getActiveMathNav()
+      return nav ? mathReply(nav.readWhole()) : noMathMsg()
+    },
+    math_read_current: () => {
+      const nav = getActiveMathNav()
+      return nav ? mathReply(nav.readCurrent()) : noMathMsg()
+    },
+    math_explain_current: () => {
+      const nav = getActiveMathNav()
+      return nav ? mathReply(nav.explainCurrent()) : noMathMsg()
+    },
+    math_where_am_i: () => {
+      const nav = getActiveMathNav()
+      return nav ? mathReply(nav.whereAmI()) : noMathMsg()
+    },
+    math_enter_role: (role) => {
+      const nav = getActiveMathNav()
+      if (!nav) return noMathMsg()
+      if (role !== 'numerator' && role !== 'denominator' && role !== 'exponent' && role !== 'subscript' && role !== 'root') {
+        return mathReply('Please specify numerator, denominator, exponent, subscript, or root.')
+      }
+      return mathReply(nav.enterByRole(role as StructureRole))
+    },
+    math_enter_inside: () => {
+      const nav = getActiveMathNav()
+      return nav ? mathReply(nav.enterInside()) : noMathMsg()
+    },
+    math_go_out: () => {
+      const nav = getActiveMathNav()
+      return nav ? mathReply(nav.goBack()) : noMathMsg()
+    },
+    math_next: () => {
+      const nav = getActiveMathNav()
+      return nav ? mathReply(nav.next()) : noMathMsg()
+    },
+    math_previous: () => {
+      const nav = getActiveMathNav()
+      return nav ? mathReply(nav.previous()) : noMathMsg()
+    },
+    math_reset: () => {
+      const nav = getActiveMathNav()
+      return nav ? mathReply(nav.reset()) : noMathMsg()
+    },
+    explain_graph: () => {
+      const active = getActiveGraph()
+      return active ? graphReply(explainGraphStructured(active.analysis, 'full')) : noGraphMsg()
+    },
+    graph_simple: () => {
+      const active = getActiveGraph()
+      return active ? graphReply(explainGraphStructured(active.analysis, 'simple')) : noGraphMsg()
+    },
+    graph_axes: () => {
+      const active = getActiveGraph()
+      return active ? graphReply(describeAxes(active.analysis)) : noGraphMsg()
+    },
+    graph_next_point: () => {
+      const active = getActiveGraph()
+      if (!active) return noGraphMsg()
+      if (!active.analysis.supported) return graphReply(active.analysis.reason ?? noGraphMsg())
+      const nextIdx = Math.min(graphPointRef.current + 1, active.analysis.points.length - 1)
+      if (nextIdx === graphPointRef.current && active.analysis.points.length > 0 && lastGraphReplyRef.current.startsWith(`Point ${nextIdx + 1}`)) {
+        return graphReply(`Already at the last point. ${describePoint(active.analysis, nextIdx)}`)
+      }
+      graphPointRef.current = nextIdx
+      return graphReply(describePoint(active.analysis, nextIdx))
+    },
+    graph_prev_point: () => {
+      const active = getActiveGraph()
+      if (!active) return noGraphMsg()
+      if (!active.analysis.supported) return graphReply(active.analysis.reason ?? noGraphMsg())
+      const prevIdx = Math.max(graphPointRef.current - 1, 0)
+      graphPointRef.current = prevIdx
+      return graphReply(describePoint(active.analysis, prevIdx))
+    },
+    graph_start_point: () => {
+      const active = getActiveGraph()
+      if (!active) return noGraphMsg()
+      graphPointRef.current = 0
+      return graphReply(describePoint(active.analysis, 0))
+    },
+    graph_interval: (arg) => {
+      const active = getActiveGraph()
+      if (!active) return noGraphMsg()
+      const [a, b] = (arg ?? '').split(':').map(Number)
+      if (!Number.isFinite(a) || !Number.isFinite(b)) return graphReply('Please specify two numbers, for example: between 2 and 5.')
+      return graphReply(describeInterval(active.analysis, a, b))
+    },
+    graph_value_at: (arg) => {
+      const active = getActiveGraph()
+      if (!active) return noGraphMsg()
+      const x = Number(arg)
+      if (!Number.isFinite(x)) return graphReply('Please specify a number, for example: value at 3.')
+      return graphReply(describeValueAtX(active.analysis, x))
+    },
+    graph_increasing: () => {
+      const active = getActiveGraph()
+      return active ? graphReply(describeIncreasingDecreasing(active.analysis)) : noGraphMsg()
+    },
+    graph_extrema: () => {
+      const active = getActiveGraph()
+      return active ? graphReply(describeExtrema(active.analysis)) : noGraphMsg()
+    },
+    graph_slope: () => {
+      const active = getActiveGraph()
+      return active ? graphReply(describeSlopeAtIndex(active.analysis, graphPointRef.current)) : noGraphMsg()
+    },
+    graph_intersection: () => {
+      const active = getActiveGraph()
+      if (!active) return noGraphMsg()
+      const other = graphItems.length >= 2 ? analyzeGraph(graphItems[(active.index + 1) % graphItems.length].block) : undefined
+      return graphReply(describeIntersections(active.analysis, other))
+    },
+    graph_compare: () => {
+      if (graphItems.length < 2) return graphReply('This lesson needs at least two graphs to compare them.')
+      return graphReply(compareGraphs(analyzeGraph(graphItems[0].block), analyzeGraph(graphItems[1].block)))
+    },
     mark_complete: () => {
       if (!data) return reply('lesson_loading', voiceLanguage)
       if (status === 'completed') return reply('already_completed', voiceLanguage, data.title)
@@ -225,6 +486,7 @@ export default function TopicPage() {
       const msg = reply('marked_complete', voiceLanguage, data.title)
       announce(msg)
       tell(msg)
+      emitWorkflowStepComplete('open_topic', data.id)
     } catch (e) {
       announce(e instanceof ApiError ? e.message : 'Could not save progress.', 'assertive')
     } finally {
@@ -267,6 +529,17 @@ export default function TopicPage() {
           <li><Link className="btn btn-outline btn-sm" to={`/topics/${data.id}/formats`}>Braille file and tactile diagrams</Link></li>
         </ul>
       </nav>
+
+      {showOhmsLab && <OhmsLawLabPanel lab={lab} />}
+      {diagramExplorerRef.current && (
+        <DiagramExplorerPanel
+          explorer={diagramExplorerRef.current}
+          onSpeak={(msg) => {
+            announce(msg)
+            tell(msg)
+          }}
+        />
+      )}
 
       <section aria-labelledby="listen-heading" className="mb-8 card-soft p-4 sm:p-5">
         <h2 id="listen-heading" className="h3 !mb-2">Listen to this lesson</h2>

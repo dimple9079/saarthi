@@ -7,7 +7,7 @@ import type { AssessmentSet, AttemptResult } from '../lib/types'
 import { Breadcrumbs, ErrorMessage, Loading } from '../components/Status'
 import { QuestionField } from '../components/QuestionField'
 import { QuestionAnswerReview } from '../components/QuestionAnswerReview'
-import { usePageCommands, useVoice } from '../lib/voice/VoiceProvider'
+import { usePageCommands, useVoice, useVoiceContext } from '../lib/voice/VoiceProvider'
 import { spokenOptionsText, spokenQuestionText } from '../lib/voice/questionAnswer'
 import { useQuestionCursor } from '../lib/voice/useQuestionCursor'
 import { useAnswerConfirmation } from '../lib/voice/useAnswerConfirmation'
@@ -20,6 +20,7 @@ import {
 } from '../lib/assessmentSubmission'
 import { clearDraftBackup, mergeRestoredDraft, readDraftBackup, writeDraftBackup } from '../lib/assessmentDraftBackup'
 import { reply } from '../lib/voice/replies'
+import { emitWorkflowStepComplete } from '../lib/voice/workflow'
 
 const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
 
@@ -67,6 +68,14 @@ export default function AssessmentPage() {
   const { tell } = useVoice()
   const voiceLanguage = (user?.voice_response_language ?? 'en') as VoiceLang
   const cursor = useQuestionCursor(data?.questions.length ?? 0, 'assess', voiceLanguage)
+  useVoiceContext({
+    page: 'assessment',
+    topic_id: topicId ? Number(topicId) : undefined,
+    topic_title: data?.topic_title,
+    question_index: cursor.currentIndex(),
+    question_count: data?.questions.length ?? 0,
+    assessment_state: result ? 'submitted' : 'in_progress',
+  })
   const voiceAnswers = useAnswerConfirmation(data?.questions ?? [], voiceLanguage)
   const formRef = useRef<HTMLFormElement>(null)
 
@@ -326,6 +335,7 @@ export default function AssessmentPage() {
       })
       setResult(r)
       setConfirmUnanswered(false)
+      emitWorkflowStepComplete('open_assessment', data!.topic_id)
       clearDraftBackup(user!.id, data!.topic_id)
       savedAnswersRef.current = JSON.stringify(answers)
       try {
