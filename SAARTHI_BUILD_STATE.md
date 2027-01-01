@@ -444,8 +444,42 @@
   - Exam grading-result verification is not established by `agent-unified-learning.spec.ts` alone.
   - Physical NVDA / JAWS / Windows speech / Braille hardware / blind-student usability testing and independent teacher review of the 4 review-gated chapters + `Electrochemistry` remain pending.
 
+## Milestone 8 — Advanced Personalized AI Teacher
+
+- `backend/app/ai/personalize.py`: Added evidence-based `UnderstandingProfile` & `build_understanding_profile()` reusing `compute_adaptive_summary()` directly (zero duplicate learning-memory storage):
+  - Classifies `evidence_state` (`insufficient_evidence`, `unconfirmed_error`, `probable_misconception`, `demonstrated_difficulty`, `developing`, `demonstrated_mastery`) with explicit `confidence` (`none`/`low`/`medium`/`high`) and `misconception_category`.
+  - Automatically selects a teaching strategy (`simple`, `detailed`, `example`, `exam`, `analogy`, `guided`, `alternative`) with an explainable `strategy_reason`.
+  - Tracks real `baseline_percent`, `latest_percent`, and `improvement_delta` when comparable assessments exist.
+  - Viewing a STEM solution alone never grants mastery or invents weakness; 1 ambiguous error stays `unconfirmed_error` (`low` confidence).
+- `backend/app/routers/ai_teacher.py`:
+  - Added student-isolated `GET /api/ai-teacher/profile/{topic_id}` (`404` on unapproved topics).
+  - Wired `build_understanding_profile()` into `POST /api/ai-teacher/ask` for `explanation_mode="auto"` (manual strategy overrides remain fully respected) and added backward-compatible `strategy_reason` & `evidence_state` to `AskOut`.
+- `backend/app/ai/tools.py`: Updated `_run_teacher_explain` to reuse `build_understanding_profile()` / `format_profile_for_prompt()` so both `/api/ai-teacher/ask` and the central agent share the exact same personalization engine.
+- `backend/tests/test_milestone8_personalization.py`: Verified 4 distinct student profiles (`probable_misconception`→`alternative`, `insufficient_evidence`→`simple`, `unconfirmed_error`→`guided`, `demonstrated_mastery`+`+30%`→`exam`), unapproved topic `404`, `auto` personalization, and manual override winning.
+- **Verification:**
+  - **Deterministic / mocked backend regression** (`test_milestone8_personalization`, `test_unified_tools`, `test_agent_orchestrator`, `test_agent`, `test_stem`, `test_mock_exams`, `test_adaptive`, `test_personal_teacher`): **`43/43` passed (`1.716s`)**.
+  - **Live Gemini (`gemini-3.5-flash-lite`) + PostgreSQL 18 two-student personalization proof** (same question `"Explain position and displacement"`, `explanation_mode="auto"`, Topic 1):
+    - **Student A** (2 wrong practice attempts): `evidence_state='developing'`, `chosen_mode='detailed'`, `outcome='answered'` (`2045 ms`).
+    - **Student B** (0 attempts): `evidence_state='insufficient_evidence'`, `chosen_mode='simple'`, `outcome='answered'` (`1603 ms`).
+    - Temp users cleaned up (`CLEANUP_M8: 2`).
+
+## Milestone 8.1 — Understanding Profile UI Integration
+
+- `frontend/src/components/LearningProfilePanel.tsx`: Added accessible **"Your Learning Profile"** section (`role="region"`, `aria-labelledby="learning-profile-heading"`) fetching `GET /api/ai-teacher/profile/{topic_id}` for the currently authenticated student and approved topic:
+  - Displays all 6 honest student-friendly states (`Insufficient evidence`, `Unconfirmed error`, `Probable misconception`, `Demonstrated difficulty`, `Developing`, `Demonstrated mastery`), evidence confidence, selected teaching strategy, and explainable `strategy_reason`.
+  - Shows `Baseline score`, `Latest score`, and `Measured change` **only when non-null** (zero fabricated numbers).
+  - Clears profile immediately on `(userId, topicId)` change and guards stale responses via `reqIdRef` so an old account/topic response can never overwrite newer state.
+  - Announces refreshed profile updates via `useAnnounce()` after new quiz evaluations.
+- `frontend/src/pages/AskTeacherPage.tsx`: Mounted `<LearningProfilePanel>` above the interactive teaching check and incremented `profileRefresh` after `evaluateQuizAnswer()` persists a new answer.
+- `frontend/src/components/LearningProfilePanel.test.tsx`: Added 3 Vitest tests covering insufficient evidence (no fabricated scores), demonstrated mastery + `+30%` delta, stale-response rejection on account/topic switch, and error alert state.
+- `frontend/e2e/learning-profile.spec.ts`: Live Chromium E2E verifying Student A (2 wrong practice answers → `Developing` + `detailed`), manual `analogy` override, sign-out → Student B (0 attempts → `Insufficient evidence` + `simple`, zero cross-student leakage).
+- **Verification:**
+  - Frontend production build (`tsc -b && vite build`): Exit `0` (`84` modules, `377 ms`).
+  - Frontend Vitest: `LearningProfilePanel.test.tsx` **`3/3` passed (`193 ms`)** (earlier full suite `38/38` other files / `510/510` passed in the same run).
+  - Live Chromium E2E (`e2e/learning-profile.spec.ts`, live FastAPI + PostgreSQL 18): **`1/1` passed (`4.9s`, total `5.9s`)**; `CLEANUP_USERS: 2`.
+
 ## Next Concrete Task
 
-1. Review and commit Milestone 7.5 changes (`3` files modified) on `integration/dec30-recovery` when ready.
+1. Review and commit Milestone 8 + 8.1 changes (`9` files: 4 modified + 5 new) on `integration/dec30-recovery` when ready.
 2. Execute the **manual NVDA / JAWS / Windows speech / Braille display / embosser / blind-student usability checklist** above.
 3. Complete independent subject-teacher review for the 4 review-gated showcase chapters (`Current Electricity`, `Straight Lines`, `Chemical Bonding and Molecular Structure`, `Cell: The Unit of Life`) and `Electrochemistry` (Daniell cell).

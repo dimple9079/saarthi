@@ -6,6 +6,7 @@ import { useAuth } from '../lib/auth'
 import { useApi } from '../lib/useApi'
 import type { AskResult, PracticeSet, User } from '../lib/types'
 import { Breadcrumbs } from '../components/Status'
+import LearningProfilePanel from '../components/LearningProfilePanel'
 import { speak, usePageCommands, useVoice, useVoiceContext } from '../lib/voice/VoiceProvider'
 import { clearConversationHistory, getConversationHistory, recordConversationTurn } from '../lib/voice/context'
 import { say, type VoiceLang } from '../lib/voice/messages'
@@ -74,6 +75,7 @@ export default function AskTeacherPage() {
   } | null>(null)
   const [quizBusy, setQuizBusy] = useState(false)
   const [quizErr, setQuizErr] = useState<string | null>(null)
+  const [profileRefresh, setProfileRefresh] = useState(0)
   const quizInFlightRef = useRef(false)
   const quizAttemptKeyRef = useRef<string | null>(null)
 
@@ -133,6 +135,7 @@ export default function AskTeacherPage() {
       quizAttemptKeyRef.current = null
       setQuizEval(res)
       announce(`${res.is_correct ? 'Correct.' : 'Not quite yet.'} ${res.feedback}`)
+      setProfileRefresh((n) => n + 1)
       return true
     } catch (error) {
       const msg = error instanceof ApiError ? error.message : 'Could not evaluate your answer.'
@@ -448,6 +451,10 @@ export default function AskTeacherPage() {
       )}
       </div>
       </div>
+
+      {topicId && (
+        <LearningProfilePanel userId={user?.id} topicId={topicId} refreshKey={profileRefresh} />
+      )}
 
       {topicId && (
         <section aria-labelledby="quiz-heading" className="atlas-panel p-5 sm:p-6 mt-8 max-w-3xl">

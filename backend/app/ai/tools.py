@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.adaptive import compute_adaptive_summary
 from app.ai import teacher as ai_teacher
+from app.ai.personalize import build_understanding_profile, format_profile_for_prompt
 from app.content_access import topic_ids_with_approved_content
 from app.models import (
     Chapter,
@@ -202,26 +203,26 @@ def _run_open_stem(_db: Session, _user: User, _args: BaseModel) -> dict:
 def _run_teacher_explain(db: Session, user: User, args: BaseModel) -> dict:
     a = args  # type: TeacherExplainToolArgs
     t = _require_approved_topic(db, a.topic_id)
-    summary = compute_adaptive_summary(db, user)
-    td = next((x for x in summary.diagnoses if x.topic_id == t.id), None)
-    student_ctx = None
-    if td and td.status != "insufficient_evidence":
-        student_ctx = f"status={td.status}; repeated_mistakes={td.repeated_mistake_count}; hints_used={td.hints_used}; stem_incorrect={td.stem_incorrect}"
+    profile = build_understanding_profile(db, user, t.id)
+    student_ctx = format_profile_for_prompt(profile)
+    chosen_mode = profile.recommended_strategy if a.explanation_mode == "auto" else a.explanation_mode
     ans = ai_teacher.ask(
         db=db,
         question=a.question,
         language=a.language,
         topic_id=t.id,
         current_topic_title=t.title,
-        quick_explain=(a.explanation_mode == "simple"),
-        explanation_mode=a.explanation_mode,
+        quick_explain=(chosen_mode == "simple"),
+        explanation_mode=chosen_mode,
         student_context=student_ctx,
     )
     return {
         "topic_id": t.id,
         "title": t.title,
         "outcome": ans.outcome,
-        "mode": a.explanation_mode,
+        "mode": chosen_mode,
+        "evidence_state": profile.evidence_state,
+        "strategy_reason": profile.strategy_reason,
         "answer": ans.answer,
         "sources": [
             {"topic_id": s.topic_id, "topic_title": s.topic_title, "chapter_title": s.chapter_title, "section": s.section}

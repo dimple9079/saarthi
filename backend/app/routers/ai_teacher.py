@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app import ratelimit
 from app.adaptive import compute_adaptive_summary
 from app.ai.llm import get_provider
+from app.ai.personalize import UnderstandingProfile, build_understanding_profile, format_profile_for_prompt
 from app.ai.teacher import ask
 from app.content_access import approved_questions, topic_has_approved_content
 from app.db import get_db
@@ -57,12 +58,26 @@ class AskOut(BaseModel):
     lesson_passages: list[PassageOut]
     explanation_language: str
     explanation_mode: str = "simple"
+    strategy_reason: str | None = None
+    evidence_state: str | None = None
     topic_shift_detected: bool = False
     math_checks: int = 0
 
 
 class StatusOut(BaseModel):
     configured: bool
+
+
+@router.get("/profile/{topic_id}", response_model=UnderstandingProfile)
+def teacher_understanding_profile(
+    topic_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_student),
+) -> UnderstandingProfile:
+    topic = db.get(Topic, topic_id)
+    if topic is None or not topic_has_approved_content(db, topic.id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Topic not found.")
+    return build_understanding_profile(db, user, topic.id)
 
 
 @router.get("/status", response_model=StatusOut)
@@ -88,29 +103,20 @@ def ask_teacher(data: AskIn, db: Session = Depends(get_db), user: User = Depends
     if data.quick_explain and topic is None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Quick explain needs an open approved topic.")
     student_context: str | None = None
+    profile: UnderstandingProfile | None = None
+    chosen_mode = data.explanation_mode
     if topic is not None:
-        summary = compute_adaptive_summary(db, user)
-        diag = next((d for d in summary.diagnoses if d.topic_id == topic.id), None)
-        if diag is not None and (
-            diag.repeated_mistake_count > 0 or diag.hints_used >= 2 or diag.stem_incorrect > 0 or diag.status == "needs_review"
-        ):
-            bits = [f"status={diag.status}"]
-            if diag.repeated_mistake_count > 0:
-                bits.append(f"repeated_mistakes={diag.repeated_mistake_count}")
-            if diag.hints_used > 0:
-                bits.append(f"hints_used={diag.hints_used}")
-            if diag.stem_incorrect > 0:
-                bits.append(f"stem_incorrect={diag.stem_incorrect}")
-            if diag.weak_concepts:
-                bits.append("missed_concept=" + diag.weak_concepts[0].prompt_preview[:120])
-            student_context = "; ".join(bits)
+        profile = build_understanding_profile(db, user, topic.id)
+        student_context = format_profile_for_prompt(profile)
+        if chosen_mode == "auto" and not data.quick_explain and profile.evidence_state != "insufficient_evidence":
+            chosen_mode = profile.recommended_strategy
 
     result = ask(
         db, data.question.strip(), data.explanation_language,
         topic.id if topic else None, topic.title if topic else None,
         quick_explain=data.quick_explain,
         history=[{"role": t.role, "content": t.content.strip()} for t in data.history if t.content.strip()],
-        explanation_mode=data.explanation_mode,
+        explanation_mode=chosen_mode,
         student_context=student_context,
     )
     db.add(
@@ -143,6 +149,8 @@ def ask_teacher(data: AskIn, db: Session = Depends(get_db), user: User = Depends
         lesson_passages=[PassageOut(**p) for p in result.lesson_passages],
         explanation_language=data.explanation_language,
         explanation_mode=result.explanation_mode,
+        strategy_reason=profile.strategy_reason if profile else None,
+        evidence_state=profile.evidence_state if profile else None,
         topic_shift_detected=result.topic_shift_detected,
         math_checks=result.math_checks,
     )
