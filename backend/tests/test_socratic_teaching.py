@@ -252,11 +252,14 @@ class SocraticApiAndAgentTests(unittest.TestCase):
                     raise self.reply
                 return self.reply
 
-        # Direct validator checks
+        # Direct validator checks (MCQ letter, MCQ text, direct & indirect numeric leaks)
         self.assertTrue(hint_leaks_answer("Try computing it; you will get 48 N.", numeric_answer=48.0))
+        self.assertTrue(hint_leaks_answer("Since 20 / 4 = 5, think about the units.", numeric_answer=5.0))
         self.assertTrue(hint_leaks_answer("The answer is option b.", correct_option="b"))
+        self.assertTrue(hint_leaks_answer("Consider choice b carefully.", correct_option="b"))
         self.assertTrue(hint_leaks_answer("That means inertia of motion applies.", correct_option="a", options=[{"id": "a", "text": "Inertia of motion"}]))
         self.assertFalse(hint_leaks_answer("You used sine for the component down the slope. Which trig function is perpendicular to the surface?", numeric_answer=86.6))
+        self.assertFalse(hint_leaks_answer("You multiplied force and mass. Which mathematical operation connects them?", numeric_answer=5.0))
 
         try:
             # 1. Valid error-specific GenAI hint passes all gates

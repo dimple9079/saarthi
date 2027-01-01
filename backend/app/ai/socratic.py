@@ -321,15 +321,15 @@ def _try_genai_error_hint(
     lang_note = (
         "Reply in Hinglish (Hindi in Roman script mixed with English science terms)."
         if language == "hinglish"
-        else "Reply in simple Hindi (Devanagari) with English science terms in brackets."
+        else "Reply in simple Hindi (Devanagari) with English science terms in round parentheses (like बल (force)), NOT square brackets."
         if language == "hi"
         else "Reply in clear, plain English suitable for a screen reader."
     )
     sys_prompt = (
         "You are SAARTHI's blind-first Socratic STEM tutor. "
-        "Give ONE short spoken hint (max 55 words, plain text only, NO markdown, NO LaTeX, NO emojis). "
+        "Give ONE short spoken hint (max 55 words, plain text only, NO markdown, NO LaTeX, NO emojis, NO square brackets). "
         "Target the student's EXACT mistake or misconception and guide their reasoning with ONE question. "
-        "STRICT SAFETY: NEVER reveal the final numeric answer, correct option letter/text, or say 'the answer is'. "
+        "STRICT SAFETY: NEVER reveal or paraphrase the final numeric answer, the winning MCQ option letter/text/idea, or say 'the answer is'. "
         "Do NOT invent any new numbers not already present in the question or student's attempt. "
         f"{lang_note}"
     )
