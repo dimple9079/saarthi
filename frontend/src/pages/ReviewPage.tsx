@@ -47,6 +47,7 @@ interface RQ {
   tolerance: number | null
   unit: string | null
   explanation: string
+  difficulty: 'easy' | 'medium' | 'hard' | null
 }
 
 const CHECKS: [string, string][] = [
@@ -137,8 +138,31 @@ export function ReviewTopicPage() {
   const [checks, setChecks] = useState<string[]>([])
   const [notes, setNotes] = useState('')
   const [busy, setBusy] = useState(false)
+  const [diffBusyId, setDiffBusyId] = useState<number | null>(null)
+  const [diffDrafts, setDiffDrafts] = useState<Record<number, string>>({})
   const [formError, setFormError] = useState('')
   const errRef = useRef<HTMLParagraphElement>(null)
+
+  async function saveDifficulty(q: RQ) {
+    const chosen = diffDrafts[q.id] ?? q.difficulty ?? ''
+    if (!chosen || diffBusyId === q.id) return
+    setDiffBusyId(q.id)
+    setFormError('')
+    try {
+      const res = await api.patch<{ difficulty: string; reviewer_name: string }>(`/api/review/questions/${q.id}/difficulty`, {
+        difficulty: chosen,
+      })
+      setReloadKey((k) => k + 1)
+      api.get<Rec[]>(`/api/review/topics/${topicId}/records`).then(setRecords).catch(() => {})
+      announce(`Difficulty saved for ${qLabel(q.id)}: ${res.difficulty}.`)
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : 'Could not save difficulty.'
+      setFormError(msg)
+      announce(msg, 'assertive')
+    } finally {
+      setDiffBusyId(null)
+    }
+  }
 
   useEffect(() => {
     if (isReviewer) api.get<Rec[]>(`/api/review/topics/${topicId}/records`).then(setRecords).catch(() => setRecords([]))
@@ -215,6 +239,31 @@ export function ReviewTopicPage() {
                 <p>Accepted short answers: {q.accepted_answers?.join('; ') || 'No accepted answer configured.'}</p>
               )}
               <p className="text-muted">Explanation: {q.explanation}</p>
+              <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+                <label htmlFor={`diff-${q.id}`} className="font-medium">Difficulty:</label>
+                <select
+                  id={`diff-${q.id}`}
+                  value={diffDrafts[q.id] ?? q.difficulty ?? ''}
+                  onChange={(e) => setDiffDrafts((d) => ({ ...d, [q.id]: e.target.value }))}
+                  className="field !min-h-[2.2rem] !w-auto"
+                >
+                  <option value="">Unclassified</option>
+                  <option value="easy">Easy</option>
+                  <option value="medium">Medium</option>
+                  <option value="hard">Hard</option>
+                </select>
+                <button
+                  type="button"
+                  disabled={diffBusyId === q.id || !(diffDrafts[q.id] ?? '')}
+                  className="btn btn-outline btn-sm"
+                  onClick={() => void saveDifficulty(q)}
+                >
+                  {diffBusyId === q.id ? 'Saving…' : 'Save difficulty'}
+                </button>
+                <span className="text-xs text-muted">
+                  Current: <strong className="capitalize">{q.difficulty ?? 'unclassified'}</strong>
+                </span>
+              </div>
             </li>
           ))}
         </ol>

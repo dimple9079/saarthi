@@ -230,6 +230,7 @@ class ReviewQuestionOut(BaseModel):
     tolerance: float | None
     unit: str | None
     explanation: str
+    difficulty: str | None = None
 
 
 @router.get("/topics/{topic_id}/questions", response_model=list[ReviewQuestionOut])
