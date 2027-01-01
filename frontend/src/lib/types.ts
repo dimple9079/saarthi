@@ -202,13 +202,15 @@ export interface AssessmentProgress {
 export interface AISource { topic_id: number; topic_title: string; chapter_title: string; subject: string; section: string }
 
 export interface AskResult {
-  outcome: 'answered' | 'no_content' | 'unavailable'
+  outcome: 'answered' | 'no_content' | 'unavailable' | 'clarification'
   message: string
   answer: string | null
   sources: AISource[]
   lesson_passages: { source: AISource; text: string }[]
   explanation_language: string
-  explanation_mode?: 'simple' | 'detailed' | 'example' | 'exam'
+  explanation_mode?: 'simple' | 'detailed' | 'example' | 'exam' | 'analogy' | 'guided' | 'alternative'
   topic_shift_detected?: boolean
   math_checks?: number
+  needs_clarification?: boolean
+  clarification_question?: string | null
 }

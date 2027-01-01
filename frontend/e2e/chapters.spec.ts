@@ -73,7 +73,7 @@ test('all four showcase chapters: practice and assessment work end to end, progr
   await page.getByLabel('Password').fill(password)
   await page.getByRole('button', { name: 'Sign in' }).click()
   await expect(page.getByText(/You have completed 11 of 11 available topics/)).toBeVisible()
-  const results = page.getByRole('heading', { name: 'Assessment results' }).locator('xpath=following-sibling::ul[1]').getByRole('listitem')
+  const results = page.getByRole('region', { name: 'Assessment results' }).getByRole('listitem')
   await expect(results).toHaveCount(11)
   for (const t of ['Species interactions and age structure', 'Increasing, decreasing and extrema', 'Arrhenius equation and activation energy', 'Motion graphs'])
     await expect(results.filter({ hasText: t })).toContainText('best score 5 out of 5, passed, 2 attempts')

@@ -86,7 +86,7 @@ class PassageOut(BaseModel):
 
 
 class AskOut(BaseModel):
-    outcome: Literal["answered", "no_content", "unavailable"]
+    outcome: Literal["answered", "no_content", "unavailable", "clarification"]
     message: str
     answer: str | None
     sources: list[SourceOut]
@@ -97,6 +97,8 @@ class AskOut(BaseModel):
     evidence_state: str | None = None
     topic_shift_detected: bool = False
     math_checks: int = 0
+    needs_clarification: bool = False
+    clarification_question: str | None = None
 
 
 class StatusOut(BaseModel):
@@ -785,6 +787,8 @@ def ask_teacher(data: AskIn, db: Session = Depends(get_db), user: User = Depends
         evidence_state=profile.evidence_state if profile else None,
         topic_shift_detected=result.topic_shift_detected,
         math_checks=result.math_checks,
+        needs_clarification=result.needs_clarification,
+        clarification_question=result.clarification_question,
     )
 
 
@@ -816,8 +820,14 @@ class TeachEvaluateOut(BaseModel):
     your_answer: str
     correct_answer: str | None = None
     feedback: str
-    next_action: Literal["increase_challenge", "diagnose_and_hint", "alternative_explanation"]
-    recommended_mode: Literal["exam", "guided", "alternative"]
+    next_action: Literal[
+        "increase_challenge",
+        "diagnose_and_hint",
+        "alternative_explanation",
+        "practice_next",
+        "confirm_independently",
+    ]
+    recommended_mode: Literal["exam", "guided", "alternative", "example", "detailed"]
     reveal_answer: bool
     duplicate: bool = False
 
@@ -875,7 +885,51 @@ def evaluate_diagnostic_answer(
     req_key = (idempotency_key or data.request_key or "").strip()[:64] or None
 
     def _build_eval(is_ok: bool, is_dup: bool) -> TeachEvaluateOut:
+        summary = compute_adaptive_summary(db, user)
+        diag = next((d for d in summary.diagnoses if d.topic_id == q.topic_id), None)
         if is_ok:
+            hints_used = diag.hints_used if diag else 0
+            assess_passed = bool(diag.assessment_passed) if diag else False
+            distinct_correct = len(set(db.scalars(
+                select(PracticeAnswer.question_id).where(
+                    PracticeAnswer.user_id == user.id,
+                    PracticeAnswer.topic_id == q.topic_id,
+                    PracticeAnswer.is_correct.is_(True),
+                )
+            ).all()))
+            if hints_used >= 2 and not assess_passed:
+                return TeachEvaluateOut(
+                    question_id=q.id,
+                    topic_id=q.topic_id,
+                    is_correct=True,
+                    your_answer=response_text(q, cleaned),
+                    correct_answer=correct_answer_text(q),
+                    feedback=(
+                        f"Correct with hint assistance! {q.explanation} "
+                        "Because hints were used, try another question independently before treating this as mastery."
+                    ),
+                    next_action="confirm_independently",
+                    recommended_mode="detailed",
+                    reveal_answer=True,
+                    duplicate=is_dup,
+                )
+            if distinct_correct < 2 and not assess_passed:
+                return TeachEvaluateOut(
+                    question_id=q.id,
+                    topic_id=q.topic_id,
+                    is_correct=True,
+                    your_answer=response_text(q, cleaned),
+                    correct_answer=correct_answer_text(q),
+                    feedback=(
+                        f"Correct! {q.explanation} "
+                        "Solving one question (or repeating the same question) does not confirm mastery yet — "
+                        "try a different question independently to demonstrate understanding."
+                    ),
+                    next_action="practice_next",
+                    recommended_mode="example",
+                    reveal_answer=True,
+                    duplicate=is_dup,
+                )
             return TeachEvaluateOut(
                 question_id=q.id,
                 topic_id=q.topic_id,
@@ -888,8 +942,6 @@ def evaluate_diagnostic_answer(
                 reveal_answer=True,
                 duplicate=is_dup,
             )
-        summary = compute_adaptive_summary(db, user)
-        diag = next((d for d in summary.diagnoses if d.topic_id == q.topic_id), None)
         repeated = (diag.repeated_mistake_count if diag else 0) >= 1
         if repeated:
             return TeachEvaluateOut(

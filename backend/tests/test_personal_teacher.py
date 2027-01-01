@@ -17,6 +17,173 @@ class PersonalTeacherUnitTests(unittest.TestCase):
         self.assertEqual(resolve_explanation_mode("guided", "What is velocity?", False), "guided")
         self.assertEqual(resolve_explanation_mode("auto", "What is velocity?", True), "simple")
 
+    def test_feedback_adaptation_and_correction_preserve_context(self):
+        from app.ai.teacher import is_followup_question
+
+        # Explicit confusion / negative example feedback switches to 'alternative' and keeps context
+        self.assertTrue(is_followup_question("I didn't understand that example"))
+        self.assertEqual(resolve_explanation_mode("auto", "I didn't understand that example", False), "alternative")
+        self.assertTrue(is_followup_question("Your explanation is confusing"))
+        self.assertEqual(resolve_explanation_mode("auto", "Your explanation is confusing", False), "alternative")
+        self.assertEqual(resolve_explanation_mode("auto", "samajh nahi aaya", False), "alternative")
+        # Already knows topic -> advances to 'exam' mode instead of resetting to 'simple'
+        self.assertTrue(is_followup_question("I already know this"))
+        self.assertEqual(resolve_explanation_mode("auto", "I already know this", False), "exam")
+        # Student correction is treated as follow-up so prior context isn't silently dropped
+        self.assertTrue(is_followup_question("No, I meant acceleration, not velocity"))
+        # Another example stays 'example'
+        self.assertTrue(is_followup_question("Give me another example"))
+        self.assertEqual(resolve_explanation_mode("auto", "Give me another example", False), "example")
+
+    def test_semantic_feedback_classifier_genai_and_safe_fallbacks(self):
+        from unittest.mock import patch
+        from app.ai.llm import ChatMessage, LLMUnavailable
+        from app.ai.teacher import classify_teaching_feedback
+
+        history = [
+            ChatMessage("user", "What is displacement?"),
+            ChatMessage("assistant", "Displacement is the shortest directed distance from start to end."),
+        ]
+
+        # 1. Clear deterministic phrasing skips LLM entirely
+        class FailIfCalled:
+            name = "fake"
+
+            def complete(self, messages, max_tokens=160):
+                raise AssertionError("LLM must not be called for clear deterministic feedback")
+
+        with patch("app.ai.teacher.get_provider", return_value=FailIfCalled()):
+            det = classify_teaching_feedback("I didn't understand that example", history, "Position and displacement")
+            self.assertEqual(det.source, "deterministic")
+            self.assertEqual(det.mode, "alternative")
+            self.assertTrue(det.is_followup)
+
+        # 2. Unseen natural phrasing invokes GenAI and validates structured intent
+        class SemanticProvider:
+            name = "fake-gemini"
+
+            def __init__(self, reply: str | Exception):
+                self.reply = reply
+
+            def complete(self, messages, max_tokens=160):
+                if isinstance(self.reply, Exception):
+                    raise self.reply
+                return self.reply
+
+        valid_json = (
+            '{"mode":"analogy","is_followup":true,"correction_signal":false,'
+            '"topic_relevant":true,"needs_clarification":false,"clarification_question":null}'
+        )
+        with patch("app.ai.teacher.get_provider", return_value=SemanticProvider(valid_json)):
+            res = classify_teaching_feedback("That textbook wording bounced right off my head", history, "Position and displacement")
+            self.assertEqual(res.source, "genai")
+            self.assertEqual(res.mode, "analogy")
+            self.assertTrue(res.is_followup)
+            self.assertFalse(res.needs_clarification)
+
+        # 3. Ambiguous feedback requesting clarification
+        ambig_json = (
+            '{"mode":"simple","is_followup":true,"correction_signal":false,'
+            '"topic_relevant":true,"needs_clarification":true,"clarification_question":"Which part felt unclear: direction or magnitude?"}'
+        )
+        with patch("app.ai.teacher.get_provider", return_value=SemanticProvider(ambig_json)):
+            amb = classify_teaching_feedback("Hmm, nope", history, "Position and displacement")
+            self.assertEqual(amb.source, "genai")
+            self.assertTrue(amb.needs_clarification)
+            self.assertIn("direction or magnitude", amb.clarification_question or "")
+
+        # 4. Malformed JSON & provider failure fall back safely
+        with patch("app.ai.teacher.get_provider", return_value=SemanticProvider("not valid json")):
+            bad = classify_teaching_feedback("That textbook wording bounced right off my head", history, "Position and displacement")
+            self.assertEqual(bad.source, "fallback")
+            self.assertEqual(bad.mode, "simple")
+
+        with patch("app.ai.teacher.get_provider", return_value=SemanticProvider(LLMUnavailable("timeout"))):
+            down = classify_teaching_feedback("That textbook wording bounced right off my head", history, "Position and displacement")
+            self.assertEqual(down.source, "fallback")
+            self.assertEqual(down.mode, "simple")
+
+    def test_ask_runtime_wires_semantic_feedback_and_skips_clear_questions(self):
+        from unittest.mock import patch
+        from app.ai.retrieval import Passage, RetrievalResult
+        from app.ai.teacher import ask
+
+        p = Passage(1, "Position and displacement", "Motion", "Physics", 11, "Overview", "Displacement is the shortest directed distance between initial and final position.")
+        hit = RetrievalResult([p], [1.0], [], 1.0, True)
+        history = [
+            {"role": "user", "content": "What is displacement?"},
+            {"role": "assistant", "content": "Displacement is the shortest directed distance between initial and final position."},
+        ]
+
+        # 1. Ambiguous follow-up returns clarification directly WITHOUT calling answer generator (1 LLM call total)
+        class ClarifyProvider:
+            name = "fake-gemini"
+
+            def __init__(self):
+                self.calls = 0
+
+            def complete(self, messages, max_tokens=600):
+                self.calls += 1
+                return (
+                    '{"mode":"simple","is_followup":true,"correction_signal":false,'
+                    '"topic_relevant":true,"needs_clarification":true,'
+                    '"clarification_question":"Which part felt unclear: direction or magnitude?"}'
+                )
+
+        cp = ClarifyProvider()
+        with patch("app.ai.teacher.build_passages", return_value=[p]), \
+             patch("app.ai.teacher.retrieve", return_value=hit), \
+             patch("app.ai.teacher.get_provider", return_value=cp):
+            res = ask(None, "That textbook wording bounced right off my head", "en", 1, "Position and displacement", history=history)
+            self.assertEqual(res.outcome, "clarification")
+            self.assertTrue(res.needs_clarification)
+            self.assertIn("direction or magnitude", res.clarification_question or "")
+            self.assertEqual(cp.calls, 1)
+
+        # 2. Clear non-clarifying GenAI intent adapts teaching strategy cleanly
+        class AdaptProvider:
+            name = "fake-gemini"
+
+            def __init__(self):
+                self.calls = 0
+
+            def complete(self, messages, max_tokens=600):
+                self.calls += 1
+                if self.calls == 1:
+                    return (
+                        '{"mode":"analogy","is_followup":true,"correction_signal":false,'
+                        '"topic_relevant":true,"needs_clarification":false,"clarification_question":null}'
+                    )
+                return "Think of walking from your doorway straight to your desk. Displacement is only that straight shift. Sources: [1]"
+
+        ap = AdaptProvider()
+        with patch("app.ai.teacher.build_passages", return_value=[p]), \
+             patch("app.ai.teacher.retrieve", return_value=hit), \
+             patch("app.ai.teacher.get_provider", return_value=ap):
+            res2 = ask(None, "That textbook wording bounced right off my head", "en", 1, "Position and displacement", history=history)
+            self.assertEqual(res2.outcome, "answered")
+            self.assertEqual(res2.explanation_mode, "analogy")
+            self.assertEqual(ap.calls, 2)
+
+        # 3. Clear ordinary question skips semantic classifier (exactly 1 LLM call)
+        class NormalProvider:
+            name = "fake-gemini"
+
+            def __init__(self):
+                self.calls = 0
+
+            def complete(self, messages, max_tokens=600):
+                self.calls += 1
+                return "Displacement is the shortest directed distance between initial and final position. Sources: [1]"
+
+        np_prov = NormalProvider()
+        with patch("app.ai.teacher.build_passages", return_value=[p]), \
+             patch("app.ai.teacher.retrieve", return_value=hit), \
+             patch("app.ai.teacher.get_provider", return_value=np_prov):
+            res3 = ask(None, "Explain how displacement works simply", "en", 1, "Position and displacement", history=history)
+            self.assertEqual(res3.outcome, "answered")
+            self.assertEqual(np_prov.calls, 1)
+
     def test_controlled_retry_regenerates_without_ungrounded_numbers(self):
         from unittest.mock import patch
         from app.ai.retrieval import Passage, RetrievalResult
@@ -116,9 +283,15 @@ class PersonalTeacherUnitTests(unittest.TestCase):
                 prompt="A body moves 10 m in 2 s. Find speed.", numeric_answer=5.0, tolerance=0.1,
                 unit="m/s", explanation="Speed = 10 / 2 = 5 m/s.",
             )
-            db.add(q)
+            q2 = Question(
+                topic_id=t.id, kind=QuestionKind.practice, qtype=QuestionType.numeric,
+                slug="q-t-2", order=2, language="en", version=1, status=ContentStatus.approved,
+                prompt="A body moves 20 m in 4 s. Find speed.", numeric_answer=5.0, tolerance=0.1,
+                unit="m/s", explanation="Speed = 20 / 4 = 5 m/s.",
+            )
+            db.add_all([q, q2])
             db.commit()
-            ua_id, ub_id, tid, qid = ua.id, ub.id, t.id, q.id
+            ua_id, ub_id, tid, qid, q2id = ua.id, ub.id, t.id, q.id, q2.id
 
         active = {"id": ua_id}
         app.dependency_overrides[get_db] = lambda: (yield from _yield_session(engine))
@@ -145,12 +318,29 @@ class PersonalTeacherUnitTests(unittest.TestCase):
             self.assertEqual(e2.json()["next_action"], "alternative_explanation")
             self.assertEqual(e2.json()["recommended_mode"], "alternative")
 
-            # 4. Correct attempt -> increase_challenge
+            # 4. Correct attempt on SAME q1 (only 1 distinct correct question — possible memorisation)
+            #    MUST NOT auto-promote to increase_challenge / exam.
             e3 = client.post("/api/ai-teacher/teach/evaluate", headers=hdr, json={"question_id": qid, "response": "5"})
             self.assertTrue(e3.json()["is_correct"])
-            self.assertEqual(e3.json()["next_action"], "increase_challenge")
-            self.assertEqual(e3.json()["recommended_mode"], "exam")
+            self.assertEqual(e3.json()["next_action"], "practice_next")
+            self.assertEqual(e3.json()["recommended_mode"], "example")
             self.assertTrue(e3.json()["reveal_answer"])
+
+            # 4a. Independent correct on a DIFFERENT approved question q2 (2 distinct correct, 0 hints)
+            #     -> NOW promotes to increase_challenge / exam.
+            e4 = client.post("/api/ai-teacher/teach/evaluate", headers=hdr, json={"question_id": q2id, "response": "5"})
+            self.assertTrue(e4.json()["is_correct"])
+            self.assertEqual(e4.json()["next_action"], "increase_challenge")
+            self.assertEqual(e4.json()["recommended_mode"], "exam")
+            self.assertTrue(e4.json()["reveal_answer"])
+
+            # 4b. Single first-try correct for isolated Student B -> NOT auto-mastery (practice_next / example)
+            active["id"] = ub_id
+            eb = client.post("/api/ai-teacher/teach/evaluate", headers=hdr, json={"question_id": qid, "response": "5"})
+            self.assertTrue(eb.json()["is_correct"])
+            self.assertEqual(eb.json()["next_action"], "practice_next")
+            self.assertEqual(eb.json()["recommended_mode"], "example")
+            active["id"] = ua_id
 
             # 4b. Idempotent retry returns duplicate=True without adding another row; conflict returns 409
             d1 = client.post("/api/ai-teacher/teach/evaluate", headers={**hdr, "Idempotency-Key": "tk-1"}, json={"question_id": qid, "response": "5"})
@@ -162,10 +352,13 @@ class PersonalTeacherUnitTests(unittest.TestCase):
             conflict = client.post("/api/ai-teacher/teach/evaluate", headers={**hdr, "Idempotency-Key": "tk-1"}, json={"question_id": qid, "response": "6"})
             self.assertEqual(conflict.status_code, 409)
 
-            # 5. Cross-student isolation
+            # 5. Cross-student isolation: Student B sees only their own single correct attempt (developing, NOT proficient)
             active["id"] = ub_id
             rb = client.get("/api/progress/adaptive").json()
-            self.assertFalse(rb["has_evidence"])
+            self.assertTrue(rb["has_evidence"])
+            self.assertEqual(rb["diagnoses"][0]["practice_attempts"], 1)
+            self.assertEqual(rb["diagnoses"][0]["status"], "developing")
+            self.assertEqual(rb["diagnoses"][0]["repeated_mistake_count"], 0)
         finally:
             client.close()
             app.dependency_overrides.clear()

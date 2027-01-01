@@ -11,6 +11,9 @@ interface Readiness {
   assessment_attempts: number
   mock_exams_submitted: number
   practice_attempts: number
+  weak_topic_count?: number
+  revision_due_count?: number
+  next_best_action?: string | null
   limitations: string[]
   disclaimer: string
 }
@@ -242,6 +245,16 @@ export default function MockExamsPage() {
             Based on {readiness.assessment_attempts} topic assessment(s), {readiness.mock_exams_submitted} mock exam(s),
             and {readiness.practice_attempts} practice attempt(s).
           </p>
+          {(readiness.weak_topic_count !== undefined || readiness.revision_due_count !== undefined) && (
+            <p className="text-sm mt-2">
+              Topics needing review: <strong>{readiness.weak_topic_count ?? 0}</strong> · Revisions due now: <strong>{readiness.revision_due_count ?? 0}</strong>
+            </p>
+          )}
+          {readiness.next_best_action && (
+            <p className="text-sm mt-2">
+              <strong>Next best step:</strong> {readiness.next_best_action}
+            </p>
+          )}
           {readiness.limitations.length > 0 && (
             <ul className="list-disc pl-6 mt-2 text-sm">
               {readiness.limitations.map((item, i) => <li key={i}>{item}</li>)}

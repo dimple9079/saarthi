@@ -70,6 +70,8 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Start API with seeded test database
         working-directory: backend
+        env:
+          SAARTHI_REGISTER_MAX_PER_IP_PER_HOUR: "1000"
         run: |
           nohup python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 > /tmp/saarthi-api.log 2>&1 &
           for attempt in $(seq 1 40); do

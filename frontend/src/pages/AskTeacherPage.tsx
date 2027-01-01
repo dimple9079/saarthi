@@ -69,7 +69,7 @@ export default function AskTeacherPage() {
     is_correct: boolean
     feedback: string
     next_action: string
-    recommended_mode: 'exam' | 'guided' | 'alternative'
+    recommended_mode: 'exam' | 'guided' | 'alternative' | 'detailed' | 'example'
     reveal_answer: boolean
     correct_answer: string | null
   } | null>(null)
@@ -373,7 +373,7 @@ export default function AskTeacherPage() {
         is_correct: boolean
         feedback: string
         next_action: string
-        recommended_mode: 'exam' | 'guided' | 'alternative'
+        recommended_mode: 'exam' | 'guided' | 'alternative' | 'detailed' | 'example'
         reveal_answer: boolean
         correct_answer: string | null
       }>('/api/ai-teacher/teach/evaluate', {
@@ -402,7 +402,7 @@ export default function AskTeacherPage() {
     await evaluateQuizAnswer(quizAnswer)
   }
 
-  function applyRecommendedStrategy(nextMode: 'guided' | 'alternative', promptText: string) {
+  function applyRecommendedStrategy(nextMode: 'guided' | 'alternative' | 'detailed' | 'example' | 'exam', promptText: string) {
     setMode(nextMode)
     setQuestion(promptText)
     answerByVoice.current = false
@@ -604,7 +604,15 @@ export default function AskTeacherPage() {
       })
       setAsked(q)
       setResult(r)
-      if (r.outcome === 'answered' && r.answer) {
+      if (r.outcome === 'clarification' && (r.clarification_question || r.message)) {
+        const cMsg = r.clarification_question ?? r.message
+        const fromVoice = answerByVoice.current
+        answerByVoice.current = false
+        if (!tell(cMsg, fromVoice)) {
+          if (fromVoice && speak(cMsg, (user?.voice_response_language ?? 'en') as VoiceLang)) return
+          announce(cMsg, 'polite')
+        }
+      } else if (r.outcome === 'answered' && r.answer) {
         const userTurn = { role: 'user' as const, content: q.slice(0, 500) }
         const assistantTurn = { role: 'assistant' as const, content: r.answer.slice(0, 600) }
         if (r.topic_shift_detected) {
@@ -632,7 +640,13 @@ export default function AskTeacherPage() {
     }
   }
 
-  const heading = result?.outcome === 'answered' ? 'Answer' : result?.outcome === 'no_content' ? 'No reliable answer' : 'AI Teacher unavailable'
+  const heading = result?.outcome === 'answered'
+    ? 'Answer'
+    : result?.outcome === 'clarification'
+      ? 'Clarification needed'
+      : result?.outcome === 'no_content'
+        ? 'No reliable answer'
+        : 'AI Teacher unavailable'
 
   return (
     <>
@@ -719,6 +733,11 @@ export default function AskTeacherPage() {
                 ))}
               </ul>
             </>
+          )}
+          {result.outcome === 'clarification' && (
+            <div className="notice notice-info !border-l-[var(--accent)] pop-in">
+              <p>{result.clarification_question ?? result.message}</p>
+            </div>
           )}
           {result.outcome === 'no_content' && <p className="notice notice-warn pop-in">{result.message}</p>}
           {result.outcome === 'unavailable' && (
@@ -869,6 +888,24 @@ export default function AskTeacherPage() {
                     <button type="button" className="btn btn-dark btn-sm"
                       onClick={() => applyRecommendedStrategy('alternative', `Explain the concept behind this question in a different way: ${quizQ.prompt}`)}>
                       Explain another way
+                    </button>
+                  )}
+                  {quizEval.is_correct && quizEval.recommended_mode === 'example' && (
+                    <button type="button" className="btn btn-dark btn-sm"
+                      onClick={() => applyRecommendedStrategy('example', `Give me another worked example related to: ${quizQ.prompt}`)}>
+                      See another example
+                    </button>
+                  )}
+                  {quizEval.is_correct && quizEval.recommended_mode === 'detailed' && (
+                    <button type="button" className="btn btn-dark btn-sm"
+                      onClick={() => applyRecommendedStrategy('detailed', `Explain the complete step-by-step reasoning for: ${quizQ.prompt}`)}>
+                      Review detailed steps
+                    </button>
+                  )}
+                  {quizEval.is_correct && quizEval.recommended_mode === 'exam' && (
+                    <button type="button" className="btn btn-dark btn-sm"
+                      onClick={() => applyRecommendedStrategy('exam', `How should I present this concept for a CBSE exam: ${quizQ.prompt}`)}>
+                      Exam-style explanation
                     </button>
                   )}
                 </div>

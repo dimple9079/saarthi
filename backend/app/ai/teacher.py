@@ -103,6 +103,19 @@ class TeacherAnswer:
     explanation_mode: str = "simple"
     topic_shift_detected: bool = False
     math_checks: int = 0
+    needs_clarification: bool = False
+    clarification_question: str | None = None
+
+
+@dataclass
+class TeachingFeedbackIntent:
+    mode: str
+    is_followup: bool
+    correction_signal: bool
+    topic_relevant: bool
+    needs_clarification: bool
+    clarification_question: str | None = None
+    source: str = "deterministic"
 
 
 def _ref(p: Passage) -> SourceRef:
@@ -130,20 +143,24 @@ _FOLLOWUP_PATTERNS = re.compile(
     r"give (?:me )?(?:an|another) example|another example|more detail(?:s)?|simpler|"
     r"make it simpler|how did you get (?:this|that)(?: answer)?|why is that|"
     r"what about (?:that|this)|tell me more|don'?t understand|didn'?t understand|"
-    r"i (?:do not|don't) understand|explain simpler|explain simply|"
+    r"i (?:do not|don't|didn't|still don't) understand|your explanation is confusing|that (?:is|was) confusing|"
+    r"still confused|explain (?:it )?differently|i already know(?: this| the basics)?|skip(?: the)? basics|"
+    r"no[,.]?\s*i meant|actually[,.]?\s*i (?:meant|was asking)|not that[,.]?\s*i meant|"
+    r"explain simpler|explain simply|"
     r"kyun\??|kaise\??|dobara(?: samjhao)?|phir se(?: samjhao)?|ek example(?: se)?(?: samjhao)?|"
     r"aur simple(?: karo)?|isko aur simple(?: karo)?|mujhe (?:ye|yeh)? ?samajh nahi aaya|"
+    r"samajh nahi aaya|confusing hai|alag tarike se(?: samjhao)?|mujhe ye aata hai|nahi mera matlab|"
     r"क्यों\??|कैसे\??|दोबारा समझाओ|फिर से समझाओ|एक उदाहरण दो|और सरल करो|समझ नहीं आया)",
     re.IGNORECASE,
 )
 
 
 def is_followup_question(question: str) -> bool:
-    """Return True when the utterance is a short referential follow-up that relies on prior turns."""
+    """Return True when the utterance is a referential follow-up, feedback, or student correction."""
     q = question.strip()
     if _FOLLOWUP_PATTERNS.search(q):
         return True
-    words = q.lower().split()
+    words = [re.sub(r"[^\w]+$", "", w) for w in q.lower().split()]
     if len(words) <= 5 and any(w in ("this", "that", "it", "again", "simpler", "example", "isko", "ye", "yeh", "dobara") for w in words):
         return True
     return False
@@ -157,8 +174,16 @@ def resolve_explanation_mode(requested: str, question: str, quick_explain: bool)
     q = question.lower()
     if any(k in q for k in ("hint", "guide me", "without telling", "answer mat batana", "संकेत")):
         return "guided"
-    if any(k in q for k in ("different way", "another way", "alternatively", "alag tarike", "differently")):
+    # Feedback-driven adaptation BEFORE generic 'example' check so
+    # "I didn't understand that example" switches strategy instead of repeating 'example'.
+    if any(k in q for k in (
+        "didn't understand", "don't understand", "do not understand", "not understand",
+        "confusing", "still confused", "explain differently", "different way",
+        "another way", "alternatively", "alag tarike", "differently", "samajh nahi aaya",
+    )):
         return "alternative"
+    if any(k in q for k in ("already know", "skip basics", "skip the basics", "mujhe ye aata hai", "mujhe aata hai")):
+        return "exam"
     if any(k in q for k in ("analogy", "like in real life", "everyday life", "tulna")):
         return "analogy"
     if any(k in q for k in ("example", "udahar", "उदाहरण")):
@@ -170,6 +195,90 @@ def resolve_explanation_mode(requested: str, question: str, quick_explain: bool)
     if any(k in q for k in ("how", "why", "step", "mistake", "wrong", "difference", "compare", "graph", "formula", "unit")):
         return "detailed"
     return "simple"
+
+
+def classify_teaching_feedback(
+    question: str,
+    safe_history: list[ChatMessage],
+    current_topic_title: str | None,
+    requested: str = "auto",
+    quick_explain: bool = False,
+) -> TeachingFeedbackIntent:
+    """Interpret student teaching feedback deterministically first; use GenAI only for unseen/ambiguous phrasing.
+
+    Read-only: never modifies DB records, never grants mastery, and falls back safely on provider failure
+    or malformed JSON output.
+    """
+    import json
+
+    if requested in DEPTH_RULES:
+        return TeachingFeedbackIntent(requested, is_followup_question(question), False, True, False, None, "deterministic")
+    if quick_explain:
+        return TeachingFeedbackIntent("simple", False, False, True, False, None, "deterministic")
+
+    det_mode = resolve_explanation_mode("auto", question, False)
+    det_followup = is_followup_question(question)
+    # Deterministic match covers clear, common requests without incurring an extra LLM call.
+    q_low = question.lower()
+    explicit_signal = det_followup or any(
+        k in q_low for k in (
+            "hint", "guide me", "different way", "another way", "alternatively", "analogy",
+            "example", "exam", "board", "cbse", "marks", "derive", "simple", "easy",
+            "how", "why", "step", "mistake", "wrong", "difference", "compare", "graph",
+            "formula", "unit", "confusing", "understand", "already know", "samajh", "alag tarike",
+        )
+    )
+    if explicit_signal or not safe_history:
+        corr = bool(re.search(r"(?:no[,.]?\s*i meant|actually[,.]?\s*i|not that|nahi mera matlab)", q_low))
+        return TeachingFeedbackIntent(det_mode, det_followup, corr, True, False, None, "deterministic")
+
+    provider = get_provider()
+    if provider.name == "none":
+        return TeachingFeedbackIntent(det_mode, det_followup, False, True, False, None, "fallback")
+
+    last_assistant = next((m.content for m in reversed(safe_history) if m.role == "assistant"), "")[:400]
+    prompt = (
+        "Classify the student's follow-up teaching feedback into strict JSON ONLY (no markdown):\n"
+        '{"mode":"simple|detailed|example|exam|analogy|guided|alternative",'
+        '"is_followup":true/false,"correction_signal":true/false,'
+        '"topic_relevant":true/false,"needs_clarification":true/false,'
+        '"clarification_question":string or null}\n'
+        f"Topic: {current_topic_title or 'unknown'}\n"
+        f"Previous tutor explanation: {last_assistant}\n"
+        f"Student message: {question[:400]}\n"
+        "Never assume mastery from a request for harder explanations."
+    )
+    try:
+        raw = provider.complete([ChatMessage("system", "Return valid JSON only."), ChatMessage("user", prompt)], max_tokens=160)
+        cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip(), flags=re.IGNORECASE)
+        m = re.search(r"\{.*\}", cleaned, flags=re.DOTALL)
+        if not m:
+            return TeachingFeedbackIntent(det_mode, det_followup, False, True, False, None, "fallback")
+        data = json.loads(m.group(0))
+        if not isinstance(data, dict):
+            return TeachingFeedbackIntent(det_mode, det_followup, False, True, False, None, "fallback")
+        mode = data.get("mode")
+        if mode not in DEPTH_RULES:
+            return TeachingFeedbackIntent(det_mode, det_followup, False, True, False, None, "fallback")
+        is_fu = data.get("is_followup")
+        corr = data.get("correction_signal")
+        rel = data.get("topic_relevant")
+        needs_c = data.get("needs_clarification")
+        if not all(isinstance(v, bool) for v in (is_fu, corr, rel, needs_c)):
+            return TeachingFeedbackIntent(det_mode, det_followup, False, True, False, None, "fallback")
+        cq = data.get("clarification_question")
+        cq_clean = cq.strip()[:240] if (isinstance(cq, str) and cq.strip()) else None
+        return TeachingFeedbackIntent(
+            mode=mode,
+            is_followup=is_fu,
+            correction_signal=corr,
+            topic_relevant=rel,
+            needs_clarification=needs_c,
+            clarification_question=cq_clean,
+            source="genai",
+        )
+    except (LLMUnavailable, ValueError, TypeError):
+        return TeachingFeedbackIntent(det_mode, det_followup, False, True, False, None, "fallback")
 
 
 def _detect_topic_shift(question: str, safe_history: list[ChatMessage], is_followup: bool) -> bool:
@@ -268,10 +377,31 @@ def ask(
         if t.get("role") in ("user", "assistant") and isinstance(t.get("content"), str) and t["content"].strip()
     ]
     followup = is_followup_question(question)
+    mode = resolve_explanation_mode(explanation_mode, question, quick_explain)
+    # Wire semantic feedback classifier ONLY when explanation_mode is auto, prior turns exist,
+    # and deterministic logic did not already identify an explicit request/follow-up.
+    if explanation_mode == "auto" and safe_history and not quick_explain:
+        intent = classify_teaching_feedback(
+            question, safe_history, current_topic_title, requested=explanation_mode, quick_explain=quick_explain
+        )
+        if intent.source == "genai":
+            if intent.needs_clarification:
+                cq = intent.clarification_question or "Which part of my previous explanation felt unclear or needs correction?"
+                return TeacherAnswer(
+                    outcome="clarification",
+                    message=cq,
+                    answer=cq,
+                    provider=get_provider().name,
+                    explanation_mode=intent.mode,
+                    topic_shift_detected=False,
+                    needs_clarification=True,
+                    clarification_question=cq,
+                )
+            followup = followup or intent.is_followup
+            mode = intent.mode
     topic_shift = _detect_topic_shift(question, safe_history, followup)
     if topic_shift:
         safe_history = []
-    mode = resolve_explanation_mode(explanation_mode, question, quick_explain)
 
     if quick_explain:
         # Quick explain is a topic operation, not a lexical search for the generic words "explain simply".
@@ -285,8 +415,14 @@ def ask(
             last_user = next((m.content for m in reversed(safe_history) if m.role == "user"), "")
             if last_user:
                 result = retrieve(passages, last_user, topic_id=topic_id)
-        if not result.relevant and topic_id is not None and current_topic_title and mode in ("analogy", "guided", "alternative", "exam"):
-            # Pedagogy/strategy wording ("analogy", "real life", "hint", "without telling", "CBSE exam") is absent from textbooks.
+        q_low = question.lower()
+        is_stem_explain = ("verified" in q_low and ("solution" in q_low or "computed answer" in q_low)) or "deterministic" in q_low
+        if not result.relevant and topic_id is not None and current_topic_title and (
+            mode in ("analogy", "guided", "alternative", "exam", "example")
+            or is_stem_explain
+            or (followup and bool(safe_history))
+        ):
+            # Pedagogy/strategy/STEM-solver wording ("analogy", "hint", "verified solution", "computed answer") is absent from textbooks.
             # Retry strictly within the open approved topic using its title; never bypass approved-content grounding.
             result = retrieve(passages, current_topic_title, topic_id=topic_id)
     if not result.relevant:

@@ -89,6 +89,17 @@ class Recommendation(BaseModel):
     next_step: str
 
 
+class RevisionTask(BaseModel):
+    topic_id: int
+    topic_title: str
+    subject_name: str
+    interval_days: int
+    due_status: Literal["due_now", "scheduled", "needs_evidence"]
+    last_evidence_source: Literal["assessment", "practice", "none"]
+    independent_recall: bool
+    reason: str
+
+
 class AdaptiveSummary(BaseModel):
     has_evidence: bool
     completed_chapters: list[str] = []
@@ -100,6 +111,7 @@ class AdaptiveSummary(BaseModel):
     weak_topics: list[TopicDiagnosis]
     diagnoses: list[TopicDiagnosis]
     recommendations: list[Recommendation]
+    revision_schedule: list[RevisionTask] = []
 
 
 def _pct(correct: int, total: int) -> int | None:
@@ -464,6 +476,47 @@ def compute_adaptive_summary(db: Session, user: User) -> AdaptiveSummary:
     ]
     topics_to_revise = [d.topic_title for d in weak_topics]
 
+    # Deterministic spaced-revision schedule derived from actual persisted evidence (no duplicate table).
+    from datetime import UTC, datetime
+
+    now = datetime.now(UTC)
+    revision_schedule: list[RevisionTask] = []
+    for d in diagnoses:
+        p_list = practice_by_topic.get(d.topic_id, [])
+        a_list = attempts_by_topic.get(d.topic_id, [])
+        if not p_list and not a_list:
+            continue
+        last_src: Literal["assessment", "practice", "none"] = "assessment" if a_list else "practice"
+        last_ts = a_list[-1].submitted_at if a_list else p_list[-1].answered_at
+        if last_ts is not None and last_ts.tzinfo is None:
+            last_ts = last_ts.replace(tzinfo=UTC)
+        age_days = max(0, (now - last_ts).days) if last_ts else 0
+        independent = bool(d.hints_used == 0 and (d.assessment_passed or (d.practice_accuracy_percent or 0) >= 80))
+        if d.status == "needs_review" or d.repeated_mistake_count > 0:
+            interval = 1
+            reason = "Recent errors or weak performance: review within 1 day."
+        elif d.status == "proficient" and independent:
+            interval = 7 if d.assessment_attempts >= 2 else 4
+            reason = f"Independent recall confirmed ({d.best_assessment_percent}% best); spaced interval extended to {interval} days."
+        elif d.status == "proficient":
+            interval = 3
+            reason = f"Proficient with {d.hints_used} hint(s) used; shorter 3-day check keeps recall independent."
+        else:
+            interval = 2
+            reason = "Developing understanding: schedule retrieval practice in 2 days."
+        due_status: Literal["due_now", "scheduled", "needs_evidence"] = "due_now" if age_days >= interval else "scheduled"
+        revision_schedule.append(RevisionTask(
+            topic_id=d.topic_id,
+            topic_title=d.topic_title,
+            subject_name=d.subject_name,
+            interval_days=interval,
+            due_status=due_status,
+            last_evidence_source=last_src,
+            independent_recall=independent,
+            reason=reason,
+        ))
+    revision_schedule.sort(key=lambda r: (0 if r.due_status == "due_now" else 1, r.interval_days, r.topic_id))
+
     return AdaptiveSummary(
         has_evidence=has_evidence,
         completed_chapters=completed_chapters,
@@ -475,6 +528,7 @@ def compute_adaptive_summary(db: Session, user: User) -> AdaptiveSummary:
         weak_topics=weak_topics,
         diagnoses=diagnoses,
         recommendations=recommendations[:5],
+        revision_schedule=revision_schedule[:8],
     )
 
 

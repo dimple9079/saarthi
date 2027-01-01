@@ -4,6 +4,41 @@ import { PageHeading } from '../lib/a11y'
 import { useApi } from '../lib/useApi'
 import { CLASS_LABEL } from '../lib/api'
 import type { ClassSummary, ProgressSummary } from '../lib/types'
+
+interface AdaptiveRec {
+  action_type: string
+  topic_id: number
+  topic_title: string
+  chapter_title: string
+  subject_name: string
+  recommended_difficulty: string
+  reason: string
+  next_step: string
+}
+
+interface RevisionTask {
+  topic_id: number
+  topic_title: string
+  subject_name: string
+  interval_days: number
+  due_status: 'due_now' | 'scheduled' | 'needs_evidence'
+  last_evidence_source: 'assessment' | 'practice' | 'none'
+  independent_recall: boolean
+  reason: string
+}
+
+interface AdaptiveSummaryData {
+  has_evidence: boolean
+  recommendations: AdaptiveRec[]
+  revision_schedule?: RevisionTask[]
+}
+
+function recRoute(rec: AdaptiveRec): string {
+  if (rec.action_type === 'alternative_explanation') return `/topics/${rec.topic_id}/ask`
+  if (rec.action_type === 'practice_topic' || rec.action_type === 'review_topic') return `/topics/${rec.topic_id}/practice`
+  if (rec.action_type === 'take_assessment') return `/topics/${rec.topic_id}/assessment`
+  return `/topics/${rec.topic_id}`
+}
 import { ErrorMessage, Loading } from '../components/Status'
 import { ArrowUpRight, Sparkle } from '../components/Icons'
 import { usePageCommands } from '../lib/voice/VoiceProvider'
@@ -16,6 +51,7 @@ export default function DashboardPage() {
   const voiceLanguage = (user?.voice_response_language ?? 'en') as VoiceLang
   const curriculum = useApi<ClassSummary[]>('/api/curriculum')
   const progress = useApi<ProgressSummary>('/api/progress')
+  const adaptive = useApi<AdaptiveSummaryData>('/api/progress/adaptive')
 
   usePageCommands({
     resume_lesson: () => {
@@ -129,6 +165,45 @@ export default function DashboardPage() {
             )}
           </section>
         </div>
+      )}
+
+      {adaptive.data && (adaptive.data.recommendations.length > 0 || (adaptive.data.revision_schedule?.length ?? 0) > 0) && (
+        <section aria-labelledby="next-steps-heading" className="grid gap-8 lg:grid-cols-2 mb-14" data-reveal>
+          <div>
+            <h2 id="next-steps-heading" className="h2">Recommended next steps</h2>
+            <ul className="space-y-3">
+              {adaptive.data.recommendations.slice(0, 3).map((rec) => (
+                <li key={`${rec.action_type}-${rec.topic_id}`} className="card-soft p-4">
+                  <p className="font-semibold">
+                    <Link to={recRoute(rec)}>{rec.topic_title}</Link>
+                    <span className="text-muted text-sm"> · {rec.subject_name} · {rec.recommended_difficulty}</span>
+                  </p>
+                  <p className="text-sm mt-1">{rec.next_step}</p>
+                  <p className="hint mt-1">{rec.reason}</p>
+                </li>
+              ))}
+            </ul>
+          </div>
+          {(adaptive.data.revision_schedule?.length ?? 0) > 0 && (
+            <div>
+              <h2 id="revision-heading" className="h2">Revision schedule</h2>
+              <p className="hint mb-3">Derived from your persisted practice and assessment history (lesson completion never counts as mastery).</p>
+              <ul className="space-y-3">
+                {adaptive.data.revision_schedule!.slice(0, 4).map((task) => (
+                  <li key={task.topic_id} className="card-soft p-4">
+                    <p className="font-semibold">
+                      <Link to={`/topics/${task.topic_id}/practice`}>{task.topic_title}</Link>
+                      <span className={`chip ml-2 ${task.due_status === 'due_now' ? 'chip-warn' : 'chip-ok'}`}>
+                        {task.due_status === 'due_now' ? 'Due now' : `In ${task.interval_days} day${task.interval_days === 1 ? '' : 's'}`}
+                      </span>
+                    </p>
+                    <p className="hint mt-1">{task.reason}</p>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </section>
       )}
 
       <section aria-labelledby="subjects-heading">

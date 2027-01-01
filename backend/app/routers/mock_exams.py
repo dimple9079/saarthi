@@ -57,6 +57,9 @@ class ReadinessOut(BaseModel):
     assessment_attempts: int
     mock_exams_submitted: int
     practice_attempts: int
+    weak_topic_count: int = 0
+    revision_due_count: int = 0
+    next_best_action: str | None = None
     limitations: list[str]
     disclaimer: str
 
@@ -156,6 +159,16 @@ def exam_readiness(db: Session = Depends(get_db), user: User = Depends(require_s
     readiness_status: Literal["insufficient_evidence", "building", "ready"] = (
         "ready" if avg_pct >= 75 and n_assess + n_exams >= 3 else "building"
     )
+    from app.adaptive import compute_adaptive_summary
+
+    adaptive = compute_adaptive_summary(db, user)
+    weak_count = len(adaptive.weak_topics)
+    due_count = sum(1 for r in adaptive.revision_schedule if r.due_status == "due_now")
+    next_action = adaptive.recommendations[0].next_step if adaptive.recommendations else None
+    if weak_count > 0 and readiness_status == "ready":
+        # Do not claim ready while verified weak topics remain unresolved.
+        readiness_status = "building"
+        limitations.append(f"{weak_count} topic(s) still need review before strong readiness.")
     return ReadinessOut(
         status=readiness_status,
         readiness_percent=avg_pct,
@@ -163,6 +176,9 @@ def exam_readiness(db: Session = Depends(get_db), user: User = Depends(require_s
         assessment_attempts=n_assess,
         mock_exams_submitted=n_exams,
         practice_attempts=n_practice,
+        weak_topic_count=weak_count,
+        revision_due_count=due_count,
+        next_best_action=next_action,
         limitations=limitations,
         disclaimer="SAARTHI readiness is an internal study estimate only and is not a guaranteed CBSE board result.",
     )

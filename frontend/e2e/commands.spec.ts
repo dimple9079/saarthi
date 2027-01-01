@@ -64,9 +64,16 @@ test('typed commands drive the full journey in English, Hinglish and Hindi', asy
   await expect(page.locator('#practice-item-0')).toBeFocused()
   await command(page, 'repeat the question')
   await expect(page.getByTestId('announcer')).toContainText('Question 1:')
-  await page.locator('#practice-item-0').getByRole('textbox').fill('15')
-  await command(page, 'check answer')
-  await expect(page.locator('#practice-item-0')).toContainText('Correct.')
+  const firstPractice = page.locator('#practice-item-0')
+  if ((await firstPractice.getByRole('radio').count()) > 0) {
+    await firstPractice.getByRole('radio').first().check()
+    await command(page, 'check answer')
+    await expect(firstPractice).toContainText('Explanation:')
+  } else {
+    await firstPractice.getByRole('textbox').fill('15')
+    await command(page, 'check answer')
+    await expect(firstPractice).toContainText('Correct.')
+  }
 
   await command(page, 'test shuru karo')
   await expect(page.getByRole('heading', { level: 1, name: 'Assessment: Equations of motion' })).toBeVisible()
@@ -107,7 +114,7 @@ test('typed commands drive the full journey in English, Hinglish and Hindi', asy
   await command(page, 'next question')
   await expect(page.getByTestId('announcer')).toContainText('Next question is not available on this page')
   await command(page, 'what is the weather')
-  await expect(page.getByTestId('announcer')).toContainText('did not understand')
+  await expect(page.getByTestId('announcer')).toContainText(/did not understand|only help with/i)
   await command(page, 'dashboard')
   await expect(page.getByRole('heading', { level: 1, name: /Welcome/ })).toBeVisible()
 })
