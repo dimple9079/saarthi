@@ -76,6 +76,15 @@ export default function AskTeacherPage() {
   const [quizBusy, setQuizBusy] = useState(false)
   const [quizErr, setQuizErr] = useState<string | null>(null)
   const [quizDiagnosticCategory, setQuizDiagnosticCategory] = useState<MisconceptionDiagnosisItem['category'] | null>(null)
+  const [socraticHint, setSocraticHint] = useState<{
+    level: number
+    hint_label: string
+    hint: string
+    stage: string
+    reveals_answer: boolean
+    next_hint_level: number | null
+  } | null>(null)
+  const [socraticBusy, setSocraticBusy] = useState(false)
   const [profileRefresh, setProfileRefresh] = useState(0)
   const quizInFlightRef = useRef(false)
   const quizAttemptKeyRef = useRef<string | null>(null)
@@ -159,6 +168,7 @@ export default function AskTeacherPage() {
     setQuizErr(null)
     setQuizEval(null)
     setQuizAnswer('')
+    setSocraticHint(null)
     setQuizDiagnosticCategory(diagnosticCategory)
     if (!diagnosticCategory) clearQuizDraft()
     try {
@@ -293,6 +303,38 @@ export default function AskTeacherPage() {
     answerByVoice.current = false
     window.setTimeout(() => formRef.current?.requestSubmit(), 0)
   }
+
+  async function requestSocraticHint(revealFull = false) {
+    if (!topicId || !quizQ || socraticBusy) return
+    setSocraticBusy(true)
+    setQuizErr(null)
+    const nextLevel = revealFull ? 4 : Math.min((socraticHint?.level ?? 0) + 1, 4)
+    try {
+      const h = await api.post<{
+        level: number
+        hint_label: string
+        hint: string
+        stage: string
+        reveals_answer: boolean
+        next_hint_level: number | null
+      }>('/api/ai-teacher/socratic/hint', {
+        topic_id: Number(topicId),
+        question_id: quizQ.question_id,
+        hint_level: nextLevel,
+        previous_hint_level: socraticHint && socraticHint.level <= 4 ? socraticHint.level : null,
+        reveal_full: revealFull,
+      })
+      setSocraticHint(h)
+      announce(`${h.hint_label}: ${h.hint}`)
+      if (!revealFull) setProfileRefresh((n) => n + 1)
+    } catch (error) {
+      const msg = error instanceof ApiError ? error.message : 'Could not load a progressive hint right now.'
+      setQuizErr(msg)
+      announce(msg, 'assertive')
+    } finally {
+      setSocraticBusy(false)
+    }
+  }
   const resultRef = useRef<HTMLHeadingElement>(null)
   const formRef = useRef<HTMLFormElement>(null)
   const answerByVoice = useRef(false)
@@ -337,14 +379,19 @@ export default function AskTeacherPage() {
     },
     quiz_hint: () => {
       if (!quizQ) return 'Start an interactive quiz first to request a hint.'
-      applyRecommendedStrategy('guided', `Give me a hint to solve this without telling the final answer: ${quizQ.prompt}`)
-      return 'Asking for a guided hint without revealing the final answer.'
+      if (socraticHint && socraticHint.level >= 4 && !socraticHint.reveals_answer) {
+        return 'All progressive hints have been shown. Try answering, or ask to show the full explanation.'
+      }
+      const next = Math.min((socraticHint?.level ?? 0) + 1, 4)
+      void requestSocraticHint(false)
+      return `Getting progressive hint level ${next} without revealing the final answer.`
     },
     stop_quiz: () => {
       if (!quizQ) return 'No interactive quiz is active right now.'
       setQuizQ(null)
       setQuizEval(null)
       setQuizAnswer('')
+      setSocraticHint(null)
       setQuizDiagnosticCategory(null)
       quizAttemptKeyRef.current = null
       clearQuizDraft()
@@ -619,7 +666,7 @@ export default function AskTeacherPage() {
                 {quizBusy ? 'Loading…' : 'Quiz me interactively'}
               </button>
             ) : (
-              <button type="button" className="btn btn-outline btn-sm" onClick={() => { setQuizQ(null); setQuizEval(null); setQuizAnswer(''); setQuizDiagnosticCategory(null); quizAttemptKeyRef.current = null; clearQuizDraft(); announce('Exited interactive quiz.') }}>
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => { setQuizQ(null); setQuizEval(null); setQuizAnswer(''); setSocraticHint(null); setQuizDiagnosticCategory(null); quizAttemptKeyRef.current = null; clearQuizDraft(); announce('Exited interactive quiz.') }}>
                 Exit interactive quiz
               </button>
             )}
@@ -666,10 +713,36 @@ export default function AskTeacherPage() {
                 <button type="submit" disabled={quizBusy || !quizAnswer.trim()} className="btn btn-primary btn-sm">
                   {quizBusy ? 'Checking…' : 'Check answer'}
                 </button>
+                <button
+                  type="button"
+                  disabled={socraticBusy || (socraticHint !== null && socraticHint.level >= 4 && !socraticHint.reveals_answer)}
+                  className="btn btn-outline btn-sm"
+                  onClick={() => void requestSocraticHint(false)}
+                >
+                  {socraticBusy
+                    ? 'Loading hint…'
+                    : socraticHint && socraticHint.next_hint_level
+                      ? `Next hint (Level ${socraticHint.next_hint_level})`
+                      : socraticHint && socraticHint.level >= 4
+                        ? 'All hints shown'
+                        : 'Get progressive hint'}
+                </button>
+                <button type="button" disabled={socraticBusy} className="btn btn-outline btn-sm" onClick={() => void requestSocraticHint(true)}>
+                  Show full explanation
+                </button>
                 <button type="button" disabled={quizBusy} className="btn btn-outline btn-sm" onClick={() => void startQuiz(quizSeen)}>
                   Next diagnostic question
                 </button>
               </div>
+              {socraticHint && (
+                <div role="status" aria-live="polite" className="notice notice-info space-y-1">
+                  <p className="text-xs font-medium">
+                    Stage: <strong>{socraticHint.stage.replace(/_/g, ' ')}</strong> · {socraticHint.hint_label}
+                    {!socraticHint.reveals_answer ? ' (final answer withheld)' : ''}
+                  </p>
+                  <p>{socraticHint.hint}</p>
+                </div>
+              )}
               {quizEval && (
                 <div role="status" aria-live="polite" className={`notice ${quizEval.is_correct ? 'notice-info' : 'notice-warn'} space-y-2`}>
                   <p className="font-semibold">

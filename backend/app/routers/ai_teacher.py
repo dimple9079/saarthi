@@ -19,12 +19,18 @@ from app.ai.personalize import (
     evaluate_diagnostic_outcome,
     format_profile_for_prompt,
 )
+from app.ai.socratic import (
+    SocraticDecision,
+    SocraticHintResult,
+    build_socratic_hint,
+    select_socratic_response,
+)
 from app.ai.teacher import ask
 from app.content_access import approved_questions, topic_has_approved_content
 from app.db import get_db
 from app.deps import require_student
 from app.grading import correct_answer_text, grade, response_text
-from app.models import AIQueryLog, ContentStatus, DiagnosticEvent, PracticeAnswer, Question, QuestionKind, Topic, TopicProgress, User
+from app.models import AIQueryLog, Chapter, ContentStatus, DiagnosticEvent, PracticeAnswer, Question, QuestionKind, Subject, Topic, TopicProgress, User
 
 router = APIRouter(prefix="/api/ai-teacher", tags=["ai teacher"])
 
@@ -281,6 +287,101 @@ def challenge_diagnostic(
         raise
     db.refresh(ev)
     return _diag_event_out(ev)
+
+
+class SocraticHintIn(BaseModel):
+    topic_id: int = Field(gt=0)
+    question_id: int = Field(gt=0)
+    hint_level: int = Field(default=1, ge=1, le=4)
+    previous_hint_level: int | None = Field(default=None, ge=1, le=4)
+    reveal_full: bool = False
+
+
+class SocraticNextIn(BaseModel):
+    topic_id: int = Field(gt=0)
+    is_correct: bool | None = None
+    hints_used_this_question: int = Field(default=0, ge=0, le=20)
+    student_requested_simpler: bool = False
+    student_requested_answer: bool = False
+    paused: bool = False
+
+
+def _topic_subject_name(db: Session, topic: Topic) -> str | None:
+    ch = db.get(Chapter, topic.chapter_id)
+    if ch is None:
+        return None
+    subj = db.get(Subject, ch.subject_id)
+    return subj.name if subj is not None else None
+
+
+@router.post("/socratic/hint", response_model=SocraticHintResult)
+def socratic_progressive_hint(
+    data: SocraticHintIn,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_student),
+) -> SocraticHintResult:
+    """Return a grounded progressive hint (levels 1..4) or explicit full explanation (5).
+
+    Tracks actual hint usage on TopicProgress.hints_used without duplicating storage.
+    """
+    topic = db.get(Topic, data.topic_id)
+    if topic is None or not topic_has_approved_content(db, topic.id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Topic not found.")
+    q = db.get(Question, data.question_id)
+    if q is None or q.topic_id != topic.id or q.status != ContentStatus.approved:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Approved question not found.")
+
+    now = datetime.now(UTC)
+    if not data.reveal_full:
+        updated = db.execute(
+            update(TopicProgress)
+            .where(TopicProgress.user_id == user.id, TopicProgress.topic_id == topic.id)
+            .values(hints_used=TopicProgress.hints_used + 1, last_opened_at=now)
+        ).rowcount
+        if not updated:
+            db.add(TopicProgress(user_id=user.id, topic_id=topic.id, hints_used=1, last_opened_at=now))
+        db.commit()
+
+    tp = db.scalar(
+        select(TopicProgress).where(TopicProgress.user_id == user.id, TopicProgress.topic_id == topic.id)
+    )
+    hints_total = tp.hints_used if tp is not None else 0
+    return build_socratic_hint(
+        topic_id=topic.id,
+        topic_title=topic.title,
+        subject_name=_topic_subject_name(db, topic),
+        question_id=q.id,
+        question_prompt=q.prompt,
+        hint_level=data.hint_level,
+        previous_hint_level=data.previous_hint_level,
+        explanation_text=q.explanation or "",
+        hints_used_total=hints_total,
+        reveal_full=data.reveal_full,
+    )
+
+
+@router.post("/socratic/next", response_model=SocraticDecision)
+def socratic_next_step(
+    data: SocraticNextIn,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_student),
+) -> SocraticDecision:
+    """Select the next adaptive Socratic teaching stage, bounded difficulty, and strategy."""
+    topic = db.get(Topic, data.topic_id)
+    if topic is None or not topic_has_approved_content(db, topic.id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Topic not found.")
+    profile = build_understanding_profile(db, user, topic.id)
+    diagnoses = diagnose_misconceptions(db, user, topic.id)
+    return select_socratic_response(
+        profile,
+        diagnoses,
+        subject_name=_topic_subject_name(db, topic),
+        is_correct=data.is_correct,
+        hints_used_this_question=data.hints_used_this_question,
+        student_requested_simpler=data.student_requested_simpler,
+        student_requested_answer=data.student_requested_answer,
+        paused=data.paused,
+    )
 
 
 @router.get("/status", response_model=StatusOut)

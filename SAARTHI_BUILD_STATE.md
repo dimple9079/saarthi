@@ -538,8 +538,42 @@
   - **Live Chromium E2E (live FastAPI + PostgreSQL 18):** **`2/2` passed (`7.7s`)** — `e2e/diagnostic-lifecycle.spec.ts` (`4.5s`) and `e2e/learning-profile.spec.ts` (`2.2s`).
   - **Direct PostgreSQL 18 audit proof:** `('m823.a.1798769561778@saarthi.app', 'conceptual_misunderstanding', 'suspected', 'diagnostic_pending', False)` followed by `('m823.a.1798769561778@saarthi.app', 'conceptual_misunderstanding', 'diagnostic_pending', 'confirmed', False)`.
 
+## Milestone 8.3 — Adaptive Socratic Teaching & Guided Problem Solving
+
+- `backend/app/ai/socratic.py` (new): Reusable Socratic teaching engine (zero new DB tables/migrations) featuring:
+  - 8 explicit teaching stages (`assessing`, `questioning`, `hinting`, `guided_practice`, `corrective_explanation`, `independent_check`, `completed`, `paused`).
+  - Controlled progressive hint ladder (`1` conceptual nudge, `2` relevant principle/formula, `3` guided first step, `4` partial worked reasoning, `5` explicit full explanation only when `reveal_full=True`), suppressing consecutive duplicate levels (`<4`) and never spoiling the final answer prematurely.
+  - Subject-specific Socratic cues for `physics`, `mathematics`, `chemistry`, and `biology` (plus neutral `science` fallback).
+  - Bounded adaptive difficulty (`1..3`) where heavy hint usage prevents auto-promotion to level 3 mastery.
+  - Adaptive response selector covering independent correct, hint-assisted correct, isolated wrong, repeated wrong, ambiguous, simpler request, explicit answer request, and paused state.
+- `backend/app/routers/ai_teacher.py`: Added `POST /api/ai-teacher/socratic/hint` (approved topic/question check, increments existing `TopicProgress.hints_used` without duplicating storage) and `POST /api/ai-teacher/socratic/next` (reuses `build_understanding_profile()` + `diagnose_misconceptions()`).
+- `backend/app/ai/tools.py`: Added controlled allowlisted `socratic_hint` tool to `TOOL_REGISTRY` reusing `build_socratic_hint()`.
+- `frontend/src/lib/voice/intents.ts`: Added natural Hinglish/Hindi hint phrases (`hint do`, `thoda aur clue`, `aur clue`, `next step samjhao`, `answer mat batao`, `clue`) routing to `quiz_hint`.
+- `frontend/src/pages/AskTeacherPage.tsx`: Added progressive **`Get progressive hint`** (`Next hint (Level N)`) and explicit **`Show full explanation`** controls inside `Interactive teaching check`, with stage/level live announcements and non-spoiler labelling.
+- `backend/tests/test_socratic_teaching.py` (new): Verified hint ladder non-repeat & non-spoiler guarantees, explicit reveal, subject-specific cues, adaptive difficulty & response matrix, `404` content guards, `TopicProgress.hints_used` tracking, and central agent `socratic_hint` tool execution.
+- **Verification:**
+  - Backend regression (`test_socratic_teaching` + 10 suites, SQLite in-memory): **`53/53` passed** (`test_socratic_teaching`: `4/4` in `0.195s`; prior 10 suites: `49/49`).
+  - Frontend production build (`tsc -b && vite build`): Exit **`0`** (`84` modules, `2.36s`).
+  - Full frontend Vitest: **`39/39` files, `514/514` tests passed (`48.78s`)**, including all `212/212` voice intent tests.
+
+## Milestone 8.3.1 — Live Adaptive Socratic Teaching E2E
+
+- **Real integration fix found & applied:** In `frontend/src/pages/AskTeacherPage.tsx`, `quiz_hint` voice command previously bypassed the progressive hint ladder by jumping straight to the Gemini form. Updated `quiz_hint` to invoke `requestSocraticHint(false)` when a quiz question is active (capping cleanly at level 4 with an explicit message) and cleared `socraticHint` on `stop_quiz` and `Exit interactive quiz`.
+- `frontend/e2e/socratic-teaching.spec.ts` (new): Live Chromium E2E covering:
+  - Student A (2 wrong practice answers on approved Physics Topic 1) vs Student B (0 evidence) receive distinct Socratic recommendations (`corrective_explanation`/`alternative` vs `assessing`/`simple`).
+  - Real UI progression through **Hint 1 → Hint 2 → Hint 3 → Hint 4** with `(final answer withheld)`, zero duplicate consecutive hints, and button disabling at `All hints shown`.
+  - Real UI answer submission with deterministic grading (`Correct` / `Incorrect — Next step:`).
+  - Explicit **`Show full explanation`** reveal (`Full grounded explanation`).
+  - Hint-assisted correct answer stays at `independent_check` (`difficulty <= 2`, never auto-promoted to mastery).
+- **Verification (distinguished by test layer):**
+  - **Deterministic logic / SQLite backend tests:** **`53/53` passed** (prior 8.3 run).
+  - **Frontend production build (`tsc -b && vite build`):** Exit **`0`** (`84` modules, `373 ms`).
+  - **Live Chromium E2E (live FastAPI + PostgreSQL 18):** **`3/3` passed (`11.5s`)** — `e2e/socratic-teaching.spec.ts` (`3.1s`), `e2e/diagnostic-lifecycle.spec.ts` (`4.6s`), `e2e/learning-profile.spec.ts` (`2.3s`).
+  - **Direct PostgreSQL 18 audit proof:** `PG_SOCRATIC_HINTS: [('m831.a.1798770022208@saarthi.app', 4)]` (explicit reveal did not increment `hints_used`); `PG_SOCRATIC_PRACTICE: [('m831.a.1798770022208@saarthi.app', 3)]`; `CLEANED_USERS: 6`.
+- **Honest scope note:** Live Gemini explanation generation was not invoked inside the automated Playwright spec (tested separately in Milestones 5/7.4/8). In-session `socraticHint` level state is intentionally session-only (not persisted across reload), while `TopicProgress.hints_used`, `PracticeAnswer`, and `DiagnosticEvent` are durably persisted in PostgreSQL 18.
+
 ## Next Concrete Task
 
-1. Review and commit Milestone 8.2 + 8.2.1 + 8.2.2 + 8.2.3 changes (`13` files: 9 modified + 4 new) on `integration/dec30-recovery` when ready.
+1. Review and commit Milestone 8.3 + 8.3.1 changes (`8` files: 5 modified + 3 new) on `integration/dec30-recovery` when ready.
 2. Execute the **manual NVDA / JAWS / Windows speech / Braille display / embosser / blind-student usability checklist** above.
 3. Complete independent subject-teacher review for the 4 review-gated showcase chapters (`Current Electricity`, `Straight Lines`, `Chemical Bonding and Molecular Structure`, `Cell: The Unit of Life`) and `Electrochemistry` (Daniell cell).

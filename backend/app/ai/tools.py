@@ -14,9 +14,12 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
+from datetime import UTC, datetime
+
 from app.adaptive import compute_adaptive_summary
 from app.ai import teacher as ai_teacher
 from app.ai.personalize import build_understanding_profile, diagnose_misconceptions, format_profile_for_prompt
+from app.ai.socratic import build_socratic_hint
 from app.content_access import topic_ids_with_approved_content
 from app.models import (
     Chapter,
@@ -26,9 +29,12 @@ from app.models import (
     Question,
     QuestionKind,
     StemInteraction,
+    Subject,
     Topic,
+    TopicProgress,
     User,
 )
+from sqlalchemy import update
 from app.stem.solvers import (
     analyze_graph_points,
     balance_chemical_equation,
@@ -378,11 +384,53 @@ def _run_diagnose_misconception(db: Session, user: User, args: BaseModel) -> dic
     }
 
 
+class SocraticHintToolArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    topic_id: int = Field(gt=0)
+    question_id: int = Field(gt=0)
+    hint_level: int = Field(default=1, ge=1, le=4)
+    reveal_full: bool = False
+
+
+def _run_socratic_hint(db: Session, user: User, args: BaseModel) -> dict:
+    a = args  # type: SocraticHintToolArgs
+    t = _require_approved_topic(db, a.topic_id)
+    q = db.get(Question, a.question_id)
+    if q is None or q.topic_id != t.id or q.status != ContentStatus.approved:
+        raise ValueError(f"Approved question {a.question_id} not found for topic {t.id}.")
+    ch = db.get(Chapter, t.chapter_id)
+    subj = db.get(Subject, ch.subject_id) if ch is not None else None
+    if not a.reveal_full:
+        now = datetime.now(UTC)
+        updated = db.execute(
+            update(TopicProgress)
+            .where(TopicProgress.user_id == user.id, TopicProgress.topic_id == t.id)
+            .values(hints_used=TopicProgress.hints_used + 1, last_opened_at=now)
+        ).rowcount
+        if not updated:
+            db.add(TopicProgress(user_id=user.id, topic_id=t.id, hints_used=1, last_opened_at=now))
+        db.commit()
+    tp = db.scalar(select(TopicProgress).where(TopicProgress.user_id == user.id, TopicProgress.topic_id == t.id))
+    return build_socratic_hint(
+        topic_id=t.id,
+        topic_title=t.title,
+        subject_name=subj.name if subj is not None else None,
+        question_id=q.id,
+        question_prompt=q.prompt,
+        hint_level=a.hint_level,
+        previous_hint_level=None,
+        explanation_text=q.explanation or "",
+        hints_used_total=tp.hints_used if tp is not None else 0,
+        reveal_full=a.reveal_full,
+    ).model_dump()
+
+
 TOOL_REGISTRY: dict[str, ToolSpec] = {
     "open_topic": ToolSpec("open_topic", "read_only", TopicToolArgs, _run_open_topic),
     "ask_teacher": ToolSpec("ask_teacher", "reversible", TeacherToolArgs, _run_ask_teacher),
     "teacher_explain": ToolSpec("teacher_explain", "reversible", TeacherExplainToolArgs, _run_teacher_explain),
     "diagnose_misconception": ToolSpec("diagnose_misconception", "read_only", TopicToolArgs, _run_diagnose_misconception),
+    "socratic_hint": ToolSpec("socratic_hint", "reversible", SocraticHintToolArgs, _run_socratic_hint),
     "stem_solve": ToolSpec("stem_solve", "reversible", StemToolArgs, _run_stem_solve),
     "practice_question": ToolSpec("practice_question", "reversible", TopicToolArgs, _run_practice_question),
     "open_practice": ToolSpec("open_practice", "reversible", TopicToolArgs, _run_open_practice),

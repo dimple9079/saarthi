@@ -324,7 +324,9 @@ export function parseCommand(raw: string): Intent {
 
   if (
     t.includes('give me a hint') || t.includes('hint please') || t.includes('ek hint')
-    || t.includes('show hint') || t === 'hint'
+    || t.includes('show hint') || t.includes('hint do') || t.includes('thoda aur clue')
+    || t.includes('aur clue') || t.includes('next step samjhao') || t.includes('answer mat batao')
+    || t === 'hint' || t === 'clue'
   ) return { type: 'quiz_hint' }
   if (
     t.includes('start an interactive quiz') || t.includes('start interactive quiz')
