@@ -5,6 +5,8 @@ import { api, ApiError } from '../lib/api'
 import { useApi } from '../lib/useApi'
 import { useAuth } from '../lib/auth'
 import { ErrorMessage, Loading } from '../components/Status'
+import { FreeBodyDiagramPanel } from '../components/FreeBodyDiagramPanel'
+import { DraftImportPanel } from '../components/DraftImportPanel'
 
 interface TopicSummary {
   topic_id: number
@@ -415,6 +417,11 @@ export function ReviewTopicPage() {
           </ul>
         )}
       </section>
+
+      <div className="mt-8 space-y-6">
+        <DraftImportPanel />
+        <FreeBodyDiagramPanel />
+      </div>
     </>
   )
 }

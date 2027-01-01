@@ -395,3 +395,25 @@ def classify_question_difficulty(
         "reviewer_name": user.display_name,
         "independent_review": True,
     }
+
+
+@router.post("/import-draft")
+def import_draft(
+    payload: dict,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_reviewer),
+) -> dict:
+    """Controlled, idempotent intake of a validated ChapterDraftPackage into existing draft tables.
+
+    Students receive HTTP 403. Invalid or self-approved packages receive HTTP 422 before any write.
+    Missing syllabus chapters receive HTTP 404. Never auto-approves content.
+    """
+    from app.content.authoring_pipeline import import_draft_package
+
+    try:
+        result = import_draft_package(db, payload, authored_by=user.display_name or user.email)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    if not result["imported"]:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, result["validation"])
+    return result
