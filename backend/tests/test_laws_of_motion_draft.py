@@ -14,7 +14,7 @@ from app.stem.solvers import solve_atwood_machine, solve_force, solve_inclined_p
 class LawsOfMotionDraftTests(unittest.TestCase):
     def test_all_topics_and_questions_remain_strictly_draft(self):
         self.assertEqual(len(DRAFT_TOPICS), 4)
-        self.assertEqual(len(DRAFT_PRACTICE_QUESTIONS), 6)
+        self.assertEqual(len(DRAFT_PRACTICE_QUESTIONS), 7)
         for t in DRAFT_TOPICS:
             self.assertEqual(t["status"], "draft")
             self.assertIn(LAWS_OF_MOTION_PROVENANCE, t["sources"])

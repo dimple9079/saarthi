@@ -17,7 +17,7 @@ class AuthoringPipelineTests(unittest.TestCase):
         self.assertEqual(report.summary["subject"], "physics")
         self.assertEqual(report.summary["class_level"], 11)
         self.assertEqual(report.summary["topic_count"], 4)
-        self.assertEqual(report.summary["question_count"], 6)
+        self.assertEqual(report.summary["question_count"], 7)
         self.assertEqual(pkg["status"], "draft")
 
     def test_reusable_across_pcmb_classes_11_and_12(self):
@@ -168,7 +168,7 @@ class AuthoringPipelineTests(unittest.TestCase):
             self.assertEqual(b1["status"], "draft")
             self.assertEqual(b1["topics_created"], 4)
             self.assertEqual(b1["topics_skipped"], 0)
-            self.assertEqual(b1["questions_created"], 6)
+            self.assertEqual(b1["questions_created"], 7)
             self.assertEqual(b1["questions_skipped"], 0)
 
             # 4. Second import is idempotent (zero duplicates created)
@@ -178,9 +178,9 @@ class AuthoringPipelineTests(unittest.TestCase):
             self.assertEqual(b2["topics_created"], 0)
             self.assertEqual(b2["topics_skipped"], 4)
             self.assertEqual(b2["questions_created"], 0)
-            self.assertEqual(b2["questions_skipped"], 6)
+            self.assertEqual(b2["questions_skipped"], 7)
             self.assertEqual(db.query(Topic).count(), 4)
-            self.assertEqual(db.query(Question).count(), 6)
+            self.assertEqual(db.query(Question).count(), 7)
 
             # 5. Student content-access helpers expose ZERO draft rows
             for tc in db.scalars(select(TopicContent)).all():

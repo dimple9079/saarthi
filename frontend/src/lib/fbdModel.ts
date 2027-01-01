@@ -122,24 +122,34 @@ export function computeAtwoodFbd(
   m1Kg: number,
   m2Kg: number,
   g: number = 9.8,
-): { forces: FbdForce[]; accelerationMs2: number; tensionN: number; summary: string; reviewStatus: 'review_required' } {
+): { forces: FbdForce[]; accelerationMs2: number; tensionN: number; g: number; summary: string; assumptions: string[]; reviewStatus: 'review_required' } {
   if (![m1Kg, m2Kg, g].every(Number.isFinite) || m1Kg <= 0 || m2Kg <= 0 || g <= 0) {
     throw new Error('m1, m2, and g must all be strictly positive finite numbers.')
+  }
+  if (g > 30) {
+    throw new Error('Gravity g must be <= 30 m/s².')
   }
   const accel = ((m1Kg - m2Kg) * g) / (m1Kg + m2Kg)
   const tension = (2 * m1Kg * m2Kg * g) / (m1Kg + m2Kg)
   const dir = accel > 1e-9 ? 'm1 downward, m2 upward' : accel < -1e-9 ? 'm2 downward, m1 upward' : 'balanced equilibrium'
   const forces: FbdForce[] = [
-    { id: 'm1-weight', name: 'Mass 1 weight (m₁g)', magnitudeN: r3(m1Kg * g), direction: 'Downward on m₁', parallelComponentN: r3(m1Kg * g), perpendicularComponentN: 0, explanation: `Downward gravity on m₁ = ${r3(m1Kg * g)} N.` },
+    { id: 'm1-weight', name: 'Mass 1 weight (m₁g)', magnitudeN: r3(m1Kg * g), direction: 'Downward on m₁', parallelComponentN: r3(m1Kg * g), perpendicularComponentN: 0, explanation: `Downward gravity on m₁ using g = ${r3(g)} m/s²: ${r3(m1Kg)} × ${r3(g)} = ${r3(m1Kg * g)} N.` },
     { id: 'm1-tension', name: 'String tension on m₁ (T)', magnitudeN: r3(tension), direction: 'Upward on m₁', parallelComponentN: r3(-tension), perpendicularComponentN: 0, explanation: `Ideal pulley tension pulls m₁ upward with ${r3(tension)} N.` },
-    { id: 'm2-weight', name: 'Mass 2 weight (m₂g)', magnitudeN: r3(m2Kg * g), direction: 'Downward on m₂', parallelComponentN: r3(-m2Kg * g), perpendicularComponentN: 0, explanation: `Downward gravity on m₂ = ${r3(m2Kg * g)} N.` },
+    { id: 'm2-weight', name: 'Mass 2 weight (m₂g)', magnitudeN: r3(m2Kg * g), direction: 'Downward on m₂', parallelComponentN: r3(-m2Kg * g), perpendicularComponentN: 0, explanation: `Downward gravity on m₂ using g = ${r3(g)} m/s²: ${r3(m2Kg)} × ${r3(g)} = ${r3(m2Kg * g)} N.` },
     { id: 'm2-tension', name: 'String tension on m₂ (T)', magnitudeN: r3(tension), direction: 'Upward on m₂', parallelComponentN: r3(tension), perpendicularComponentN: 0, explanation: `Same ideal tension pulls m₂ upward with ${r3(tension)} N.` },
   ]
   return {
     forces,
     accelerationMs2: r3(accel),
     tensionN: r3(tension),
+    g: r3(g),
     reviewStatus: 'review_required',
-    summary: `Atwood machine (m₁ = ${r3(m1Kg)} kg, m₂ = ${r3(m2Kg)} kg): |a| = ${r3(Math.abs(accel))} m/s² (${dir}), T = ${r3(tension)} N.`,
+    summary: `Atwood machine (m₁ = ${r3(m1Kg)} kg, m₂ = ${r3(m2Kg)} kg, g = ${r3(g)} m/s²): |a| = ${r3(Math.abs(accel))} m/s² (${dir}), T = ${r3(tension)} N.`,
+    assumptions: [
+      'Massless, inextensible string and ideal massless, frictionless pulley',
+      'No air resistance',
+      `Uniform gravitational field g = ${r3(g)} m/s² (choose 9.8 m/s² standard or 10 m/s² exam approximation)`,
+      'Review-required preview component — Laws of Motion chapter is not yet approved for student publication',
+    ],
   }
 }

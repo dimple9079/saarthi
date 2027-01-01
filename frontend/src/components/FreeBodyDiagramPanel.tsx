@@ -17,27 +17,29 @@ export function FreeBodyDiagramPanel() {
   const [mu, setMu] = useState('0.2')
   const [m1, setM1] = useState('6')
   const [m2, setM2] = useState('4')
+  const [gravity, setGravity] = useState('9.8')
   const [selectedForceIdx, setSelectedForceIdx] = useState(0)
   const [err, setErr] = useState<string | null>(null)
   const [summaryText, setSummaryText] = useState<string>('')
-  const [forces, setForces] = useState(() => computeInclinedFbd(10, 30, 0.2).forces)
-  const [assumptions, setAssumptions] = useState(() => computeInclinedFbd(10, 30, 0.2).assumptions)
+  const [forces, setForces] = useState(() => computeInclinedFbd(10, 30, 0.2, 9.8).forces)
+  const [assumptions, setAssumptions] = useState(() => computeInclinedFbd(10, 30, 0.2, 9.8).assumptions)
 
   function recalculate(e: React.FormEvent) {
     e.preventDefault()
     setErr(null)
     try {
+      const gVal = Number(gravity)
       if (system === 'inclined') {
-        const res = computeInclinedFbd(Number(mass), Number(angle), Number(mu))
+        const res = computeInclinedFbd(Number(mass), Number(angle), Number(mu), gVal)
         setForces(res.forces)
         setAssumptions(res.assumptions)
         setSummaryText(res.summary)
         setSelectedForceIdx(0)
         announce(res.summary)
       } else {
-        const res = computeAtwoodFbd(Number(m1), Number(m2))
+        const res = computeAtwoodFbd(Number(m1), Number(m2), gVal)
         setForces(res.forces)
-        setAssumptions(['Massless, inextensible string and ideal frictionless pulley', 'Review-required preview component'])
+        setAssumptions(res.assumptions)
         setSummaryText(res.summary)
         setSelectedForceIdx(0)
         announce(res.summary)
@@ -82,7 +84,16 @@ export function FreeBodyDiagramPanel() {
             <div><label htmlFor="fbd-m2" className="label">Mass m₂ (kg)</label><input id="fbd-m2" className="field" value={m2} onChange={(e) => setM2(e.target.value)} /></div>
           </div>
         )}
-        <button type="submit" className="btn btn-primary btn-sm">Recalculate forces</button>
+        <div className="flex flex-wrap items-end gap-3">
+          <div>
+            <label htmlFor="fbd-g" className="label">Gravity g (m/s²)</label>
+            <select id="fbd-g" className="field" value={gravity} onChange={(e) => setGravity(e.target.value)}>
+              <option value="9.8">9.8 m/s² (standard)</option>
+              <option value="10">10 m/s² (exam approximation)</option>
+            </select>
+          </div>
+          <button type="submit" className="btn btn-primary btn-sm">Recalculate forces</button>
+        </div>
       </form>
 
       {summaryText && <p role="status" aria-live="polite" className="notice notice-ok text-sm mb-3">{summaryText}</p>}

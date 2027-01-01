@@ -38,6 +38,14 @@ describe('Deterministic Free-Body Diagram model (review-only)', () => {
     const uneq = computeAtwoodFbd(6, 4, 10)
     expect(uneq.accelerationMs2).toBe(2)
     expect(uneq.tensionN).toBe(48)
+    expect(uneq.g).toBe(10)
+    expect(uneq.summary).toContain('g = 10 m/s²')
+    expect(uneq.assumptions.some((a) => /g = 10 m\/s²/.test(a))).toBe(true)
     expect(uneq.forces).toHaveLength(4)
+  })
+
+  it('rejects non-positive or unrealistic gravity values', () => {
+    expect(() => computeAtwoodFbd(6, 4, 0)).toThrow()
+    expect(() => computeAtwoodFbd(6, 4, 35)).toThrow()
   })
 })
