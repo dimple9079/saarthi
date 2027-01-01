@@ -354,10 +354,12 @@ def is_degenerate(text: str) -> bool:
 def _passage_fallback(
     result, message: str, provider_name: str, latency: int | None = None, max_passages: int = 2
 ) -> "TeacherAnswer":
+    selected = result.passages[:max_passages]
     return TeacherAnswer(
         outcome="unavailable",
         message=message,
-        lesson_passages=[{"source": _ref(p).__dict__, "text": p.text} for p in result.passages[:max_passages]],
+        sources=[_ref(p) for p in selected],
+        lesson_passages=[{"source": _ref(p).__dict__, "text": p.text} for p in selected],
         provider=provider_name,
         latency_ms=latency,
     )

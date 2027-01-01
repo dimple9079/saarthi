@@ -165,7 +165,11 @@ test('progress persists after sign out and sign in', async ({ page, request }) =
   await expect(page).toHaveURL(/\/login$/)
   await keyboardLogin(page, email, 'e2e-password-1')
   await expect(page.getByText(/You have completed 1 of 11 available topics/)).toBeVisible()
-  await expect(page.getByRole('listitem').filter({ hasText: "Population attributes and growth curves" })).toContainText('Completed.')
+  await expect(
+    page.getByRole('region', { name: 'Continue learning' })
+      .getByRole('listitem')
+      .filter({ hasText: "Population attributes and growth curves" }),
+  ).toContainText('Completed.')
 })
 
 /** Tab until an element matching role+name has focus. */

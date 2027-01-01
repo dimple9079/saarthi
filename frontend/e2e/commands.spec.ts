@@ -114,7 +114,7 @@ test('typed commands drive the full journey in English, Hinglish and Hindi', asy
   await command(page, 'next question')
   await expect(page.getByTestId('announcer')).toContainText('Next question is not available on this page')
   await command(page, 'what is the weather')
-  await expect(page.getByTestId('announcer')).toContainText(/did not understand|only help with/i)
+  await expect(page.getByTestId('announcer')).toContainText(/did not understand|only help with|not sure what you meant/i)
   await command(page, 'dashboard')
   await expect(page.getByRole('heading', { level: 1, name: /Welcome/ })).toBeVisible()
 })

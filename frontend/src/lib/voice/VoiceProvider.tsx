@@ -1909,8 +1909,24 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
             window.clearTimeout(timer)
             if (agentInFlightRef.current?.key === dedupeKey) agentInFlightRef.current = null
           }
-          // Natural educational questions route straight to AI Teacher even if the agent classifier is offline.
-          const isEducationalQuestion = /\?|\b(?:what|why|how|when|where|explain|example|define|difference|easy|simple|samjhao|samjha|batao|kya|kyu|kyun|kaise|udaharan)\b|क्या|क्यों|कैसे|समझाओ|समझा|उदाहरण|अंतर/i.test(text)
+          // Natural educational questions route straight to AI Teacher even if the agent classifier is offline,
+          // but bare interrogatives without academic/lesson context must fall through to not_understood.
+          const hasExplicitTeachingVerb = /\b(?:explain|define|derive|difference between|compare|give (?:me )?(?:an|another) example|samjhao|samjha|udaharan)\b|समझाओ|समझा|उदाहरण|अंतर/i.test(text)
+          const hasQuestionCue = /\?|\b(?:what|why|how|when|where|easy|simple|batao|kya|kyu|kyun|kaise)\b|क्या|क्यों|कैसे/i.test(text)
+          const hasStudyContext = /\b(?:this|that|it|these|those|topic|lesson|chapter|concept|formula|equation|graph|slope|tangent|derivative|integral|matrix|matrices|vector|limit|continuity|circle|parabola|ellipse|hyperbola|plane|law|unit|value|question|answer|problem|numerical|derivation|theorem|example|sawal|physics|chemistry|biology|math|maths|mathematics|force|velocity|acceleration|speed|motion|displacement|distance|mass|energy|work|power|momentum|friction|torque|gravity|gravitation|pendulum|projectile|current|voltage|resistance|circuit|charge|field|wave|optic|lens|mirror|atom|nucleus|quantum|reaction|rate|order|half[- ]life|kinetics|equilibrium|acid|base|molecule|bond|element|carbon|solution|molar|cell|dna|rna|gene|allele|population|growth|species|ecology|heart|enzyme|protein|hormone|plant|angle|radius|area|volume|newton|joule|watt|ohm|volt|ampere|mole|litre|metre|meter|hertz|ye|yeh|iska|iski|isme)\b/i.test(text)
+          const activeTerms = [
+            pageContextRef.current.topic_title,
+            pageContextRef.current.chapter_title,
+            pageContextRef.current.subject,
+          ]
+            .filter((s): s is string => Boolean(s))
+            .join(' ')
+            .toLowerCase()
+            .split(/[^a-z0-9]+/)
+            .filter((w) => w.length >= 4)
+          const textLower = text.toLowerCase()
+          const mentionsActiveLesson = activeTerms.some((term) => textLower.includes(term))
+          const isEducationalQuestion = hasExplicitTeachingVerb || (hasQuestionCue && (hasStudyContext || mentionsActiveLesson))
           if (isEducationalQuestion) {
             const q = text.trim().slice(0, 500)
             const targetTopicId = topicId ? Number(topicId) : (pageContextRef.current.topic_id ?? null)
