@@ -40,9 +40,11 @@ const emptyImprovement = {
   spoken_summary: 'Insufficient evidence on Motion. Baseline has 1 of 3 distinct questions and follow-up has 0 of 3.',
 }
 
-function mockProfileAndImprovement(profile: unknown, improvement: unknown = emptyImprovement) {
+function mockProfileAndImprovement(profile: unknown, improvement: unknown = emptyImprovement, remediation: unknown = null) {
   mockGet.mockImplementation((url?: string) => {
-    if (String(url ?? '').includes('/improvement/')) return Promise.resolve(improvement)
+    const u = String(url ?? '')
+    if (u.includes('/improvement/')) return Promise.resolve(improvement)
+    if (u.includes('/remediation')) return remediation ? Promise.resolve(remediation) : Promise.reject(new Error('not found'))
     return Promise.resolve(profile)
   })
 }
@@ -227,5 +229,60 @@ describe('LearningProfilePanel', () => {
     expect(screen.getByText('100%')).toBeInTheDocument()
     expect(screen.getByText('+67%')).toBeInTheDocument()
     expect(screen.getByText(/not labeled as independent mastery/i)).toBeInTheDocument()
+  })
+
+  it('renders Next remedial step card from /api/progress/topics/{id}/remediation and fires strategy action', async () => {
+    const onApplyStrategy = vi.fn()
+    mockProfileAndImprovement(
+      {
+        ...base,
+        evidence_state: 'probable_misconception',
+        confidence: 'medium',
+        recommended_strategy: 'alternative',
+        strategy_reason: 'Confirmed misconception.',
+      },
+      emptyImprovement,
+      {
+        topic_id: 1,
+        topic_title: 'Acceleration',
+        action: 'remediate_misconception',
+        target_difficulty: 'easy',
+        recommended_strategy: 'alternative',
+        evidence_state: 'probable_misconception',
+        confidence: 'medium',
+        hints_used: 1,
+        repeated_mistakes: 2,
+        active_misconception_category: 'formula_selection_error',
+        active_misconception_status: 'confirmed',
+        active_misconception_summary: 'Confused F*m with F/m.',
+        improvement_status: 'insufficient_evidence',
+        delta_percent: null,
+        independent_mastery_proven: false,
+        reason: 'Active confirmed misconception requires targeted remediation.',
+        next_question: {
+          question_id: 42,
+          qtype: 'numeric',
+          kind: 'practice',
+          difficulty: 'easy',
+          prompt: 'A 20 N force acts on a 4 kg block. Find acceleration.',
+          unit: 'm/s²',
+          is_fresh_non_overlapping: true,
+          route: '/topics/1/practice',
+        },
+        available_fresh_count: 2,
+        route: '/topics/1/ask',
+      },
+    )
+    render(
+      <AnnouncerProvider>
+        <LearningProfilePanel userId={1} topicId="1" refreshKey={0} onApplyStrategy={onApplyStrategy} />
+      </AnnouncerProvider>,
+    )
+    expect(await screen.findByText('Next remedial step')).toBeInTheDocument()
+    expect(screen.getByText('Remediate misconception')).toBeInTheDocument()
+    expect(screen.getByText(/A 20 N force acts on a 4 kg block/i)).toBeInTheDocument()
+    expect(screen.getByText(/2 fresh approved practice question\(s\) remaining/i)).toBeInTheDocument()
+    screen.getByRole('button', { name: /Apply alternative mode/i }).click()
+    expect(onApplyStrategy).toHaveBeenCalledWith('alternative')
   })
 })

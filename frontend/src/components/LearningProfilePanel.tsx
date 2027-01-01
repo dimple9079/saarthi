@@ -128,6 +128,45 @@ const IMPROVEMENT_LABEL: Record<LearningImprovementData['status'], string> = {
   performance_declined: 'Performance declined',
 }
 
+export interface RemediationPlanData {
+  topic_id: number
+  topic_title: string
+  action: 'gather_baseline' | 'remediate_misconception' | 'guided_practice' | 'independent_retest' | 'step_up_challenge'
+  target_difficulty: 'easy' | 'medium' | 'hard'
+  recommended_strategy: string
+  evidence_state: string
+  confidence: string
+  hints_used: number
+  repeated_mistakes: number
+  active_misconception_category: string | null
+  active_misconception_status: string | null
+  active_misconception_summary: string | null
+  improvement_status: string
+  delta_percent: number | null
+  independent_mastery_proven: boolean
+  reason: string
+  next_question: {
+    question_id: number
+    qtype: string
+    kind: string
+    difficulty: string | null
+    prompt: string
+    unit: string | null
+    is_fresh_non_overlapping: boolean
+    route: string
+  } | null
+  available_fresh_count: number
+  route: string
+}
+
+const REMEDIATION_LABEL: Record<RemediationPlanData['action'], string> = {
+  gather_baseline: 'Gather baseline evidence',
+  remediate_misconception: 'Remediate misconception',
+  guided_practice: 'Guided practice',
+  independent_retest: 'Independent retest',
+  step_up_challenge: 'Step-up challenge',
+}
+
 interface Props {
   userId: number | undefined
   topicId: string | undefined
@@ -140,6 +179,7 @@ export default function LearningProfilePanel({ userId, topicId, refreshKey, onSt
   const announce = useAnnounce()
   const [profile, setProfile] = useState<UnderstandingProfileData | null>(null)
   const [improvement, setImprovement] = useState<LearningImprovementData | null>(null)
+  const [remediation, setRemediation] = useState<RemediationPlanData | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [challengeCat, setChallengeCat] = useState<string | null>(null)
@@ -152,12 +192,18 @@ export default function LearningProfilePanel({ userId, topicId, refreshKey, onSt
     // Immediately clear stale profile so another student's or topic's data is never shown.
     setProfile(null)
     setImprovement(null)
+    setRemediation(null)
     setError(null)
     if (!userId || !topicId) {
       setLoading(false)
       return
     }
     setLoading(true)
+    void api.get<RemediationPlanData>(`/api/progress/topics/${topicId}/remediation`)
+      .then((rem) => {
+        if (reqId === reqIdRef.current) setRemediation(rem)
+      })
+      .catch(() => { /* remediation card is optional; profile still renders */ })
     void api.get<LearningImprovementData>(`/api/ai-teacher/improvement/${topicId}`)
       .then((imp) => {
         if (reqId === reqIdRef.current) setImprovement(imp)
@@ -220,6 +266,41 @@ export default function LearningProfilePanel({ userId, topicId, refreshKey, onSt
           <p className="notice">
             <strong>Why this strategy:</strong> {profile.strategy_reason}
           </p>
+
+          {remediation && (
+            <div className="rounded-xl border border-[var(--line)] p-3 space-y-2" aria-labelledby="remediation-heading">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 id="remediation-heading" className="font-semibold">Next remedial step</h3>
+                <span className="text-xs font-medium">
+                  Action: <strong>{REMEDIATION_LABEL[remediation.action]}</strong> · Target difficulty: <strong className="capitalize">{remediation.target_difficulty}</strong>
+                </span>
+              </div>
+              <p>{remediation.reason}</p>
+              {remediation.next_question && (
+                <div className="rounded-lg bg-[var(--bg-2)] p-3 text-xs space-y-1">
+                  <p className="font-semibold">
+                    Recommended question{remediation.next_question.is_fresh_non_overlapping ? ' (fresh, unseen)' : ''}
+                    {remediation.next_question.difficulty ? ` · ${remediation.next_question.difficulty}` : ''}:
+                  </p>
+                  <p>{remediation.next_question.prompt}</p>
+                  <p className="text-muted">
+                    {remediation.available_fresh_count} fresh approved practice question(s) remaining on this topic.
+                  </p>
+                </div>
+              )}
+              <div className="flex flex-wrap gap-2 pt-1">
+                {onApplyStrategy && (
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    onClick={() => onApplyStrategy(remediation.recommended_strategy)}
+                  >
+                    Apply {remediation.recommended_strategy} mode
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
 
           {(profile.baseline_percent !== null || profile.latest_percent !== null || profile.improvement_delta !== null) && (
             <dl className="grid gap-3 sm:grid-cols-3">
