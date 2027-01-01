@@ -1,11 +1,13 @@
 from datetime import UTC, datetime
 from typing import Literal
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, Header, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
 
 from app import ratelimit
 from app.adaptive import compute_adaptive_summary
@@ -30,7 +32,21 @@ from app.content_access import approved_questions, topic_has_approved_content
 from app.db import get_db
 from app.deps import require_student
 from app.grading import correct_answer_text, grade, response_text
-from app.models import AIQueryLog, Chapter, ContentStatus, DiagnosticEvent, PracticeAnswer, Question, QuestionKind, Subject, Topic, TopicProgress, User
+from app.models import (
+    AIQueryLog,
+    Chapter,
+    ContentStatus,
+    DiagnosticEvent,
+    HintEvent,
+    PracticeAnswer,
+    Question,
+    QuestionKind,
+    SocraticSession,
+    Subject,
+    Topic,
+    TopicProgress,
+    User,
+)
 
 router = APIRouter(prefix="/api/ai-teacher", tags=["ai teacher"])
 
@@ -229,6 +245,7 @@ def evaluate_diagnostic_attempt(
             return _diag_event_out(existing, duplicate=True)
         raise
     db.refresh(ev)
+    _complete_socratic_session(db, user.id, topic.id, q.id)
     return _diag_event_out(ev)
 
 
@@ -295,6 +312,174 @@ class SocraticHintIn(BaseModel):
     hint_level: int = Field(default=1, ge=1, le=4)
     previous_hint_level: int | None = Field(default=None, ge=1, le=4)
     reveal_full: bool = False
+    request_key: str | None = Field(default=None, max_length=64)
+
+
+class SocraticSessionIn(BaseModel):
+    question_id: int | None = Field(default=None, gt=0)
+    status: Literal["active", "paused", "cancelled"] = "active"
+    stage: str = Field(default="assessing", max_length=32)
+    answer_draft: str = Field(default="", max_length=400)
+    diagnostic_category: DiagnosticCategory | None = None
+    seen_question_ids: list[int] = Field(default_factory=list, max_length=50)
+    new_session: bool = False
+
+
+class SocraticSessionOut(BaseModel):
+    session_id: str
+    topic_id: int
+    question_id: int | None = None
+    question: dict | None = None
+    status: str
+    stage: str
+    hint_level: int
+    delivered_hints: list[dict]
+    answer_draft: str
+    diagnostic_category: str | None = None
+    seen_question_ids: list[int]
+    updated_at: str | None = None
+
+
+def _serialize_socratic_session(db: Session, row: SocraticSession) -> SocraticSessionOut:
+    q_payload: dict | None = None
+    if row.question_id is not None and row.status in ("active", "paused"):
+        q = db.get(Question, row.question_id)
+        if q is not None and q.topic_id == row.topic_id and q.status == ContentStatus.approved:
+            q_payload = {
+                "question_id": q.id,
+                "topic_id": q.topic_id,
+                "qtype": q.qtype.value,
+                "prompt": q.prompt,
+                "options": q.options,
+                "unit": q.unit,
+                "source": "approved_question_bank",
+            }
+    return SocraticSessionOut(
+        session_id=row.session_id,
+        topic_id=row.topic_id,
+        question_id=row.question_id,
+        question=q_payload,
+        status=row.status,
+        stage=row.stage,
+        hint_level=row.hint_level,
+        delivered_hints=list(row.delivered_hints or []),
+        answer_draft=row.answer_draft or "",
+        diagnostic_category=row.diagnostic_category,
+        seen_question_ids=list(row.seen_question_ids or []),
+        updated_at=row.updated_at.isoformat() if row.updated_at else None,
+    )
+
+
+def _complete_socratic_session(db: Session, user_id: int, topic_id: int, question_id: int) -> None:
+    row = db.scalar(
+        select(SocraticSession).where(
+            SocraticSession.user_id == user_id,
+            SocraticSession.topic_id == topic_id,
+        )
+    )
+    if row is not None and row.status in ("active", "paused") and row.question_id == question_id:
+        row.status = "completed"
+        row.stage = "completed"
+        row.answer_draft = ""
+        db.commit()
+
+
+@router.get("/socratic/session/{topic_id}", response_model=SocraticSessionOut | None)
+def get_socratic_session(
+    topic_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_student),
+) -> SocraticSessionOut | None:
+    topic = db.get(Topic, topic_id)
+    if topic is None or not topic_has_approved_content(db, topic.id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Topic not found.")
+    row = db.scalar(
+        select(SocraticSession).where(
+            SocraticSession.user_id == user.id,
+            SocraticSession.topic_id == topic.id,
+        )
+    )
+    if row is None:
+        return None
+    return _serialize_socratic_session(db, row)
+
+
+@router.put("/socratic/session/{topic_id}", response_model=SocraticSessionOut)
+def upsert_socratic_session(
+    topic_id: int,
+    data: SocraticSessionIn,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_student),
+) -> SocraticSessionOut:
+    topic = db.get(Topic, topic_id)
+    if topic is None or not topic_has_approved_content(db, topic.id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Topic not found.")
+    if data.question_id is not None:
+        q = db.get(Question, data.question_id)
+        if q is None or q.topic_id != topic.id or q.status != ContentStatus.approved:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Approved question not found.")
+
+    row = db.scalar(
+        select(SocraticSession).where(
+            SocraticSession.user_id == user.id,
+            SocraticSession.topic_id == topic.id,
+        )
+    )
+    if row is None:
+        row = SocraticSession(
+            user_id=user.id,
+            topic_id=topic.id,
+            session_id=f"soc-{uuid4().hex[:16]}",
+            question_id=data.question_id,
+            status=data.status,
+            stage=data.stage,
+            hint_level=0,
+            delivered_hints=[],
+            answer_draft=data.answer_draft[:400],
+            diagnostic_category=data.diagnostic_category,
+            seen_question_ids=list(dict.fromkeys(data.seen_question_ids))[:50],
+        )
+        db.add(row)
+    else:
+        if data.new_session or row.question_id != data.question_id:
+            row.session_id = f"soc-{uuid4().hex[:16]}"
+            row.hint_level = 0
+            row.delivered_hints = []
+            flag_modified(row, "delivered_hints")
+        row.question_id = data.question_id
+        row.status = data.status
+        row.stage = data.stage
+        row.answer_draft = data.answer_draft[:400]
+        row.diagnostic_category = data.diagnostic_category
+        row.seen_question_ids = list(dict.fromkeys(data.seen_question_ids))[:50]
+        flag_modified(row, "seen_question_ids")
+    db.commit()
+    db.refresh(row)
+    return _serialize_socratic_session(db, row)
+
+
+@router.delete("/socratic/session/{topic_id}", response_model=SocraticSessionOut | None)
+def cancel_socratic_session(
+    topic_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_student),
+) -> SocraticSessionOut | None:
+    topic = db.get(Topic, topic_id)
+    if topic is None or not topic_has_approved_content(db, topic.id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Topic not found.")
+    row = db.scalar(
+        select(SocraticSession).where(
+            SocraticSession.user_id == user.id,
+            SocraticSession.topic_id == topic.id,
+        )
+    )
+    if row is None:
+        return None
+    row.status = "cancelled"
+    row.stage = "paused"
+    db.commit()
+    db.refresh(row)
+    return _serialize_socratic_session(db, row)
 
 
 class SocraticNextIn(BaseModel):
@@ -317,12 +502,14 @@ def _topic_subject_name(db: Session, topic: Topic) -> str | None:
 @router.post("/socratic/hint", response_model=SocraticHintResult)
 def socratic_progressive_hint(
     data: SocraticHintIn,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     db: Session = Depends(get_db),
     user: User = Depends(require_student),
 ) -> SocraticHintResult:
     """Return a grounded progressive hint (levels 1..4) or explicit full explanation (5).
 
-    Tracks actual hint usage on TopicProgress.hints_used without duplicating storage.
+    Tracks actual hint usage on TopicProgress.hints_used using HintEvent idempotency
+    and updates the student's SocraticSession continuity record without duplicating hints.
     """
     topic = db.get(Topic, data.topic_id)
     if topic is None or not topic_has_approved_content(db, topic.id):
@@ -331,8 +518,78 @@ def socratic_progressive_hint(
     if q is None or q.topic_id != topic.id or q.status != ContentStatus.approved:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Approved question not found.")
 
+    req_key = (idempotency_key or data.request_key or "").strip()[:64] or None
+    sess = db.scalar(
+        select(SocraticSession).where(
+            SocraticSession.user_id == user.id,
+            SocraticSession.topic_id == topic.id,
+        )
+    )
+    existing_hints = list(sess.delivered_hints or []) if sess is not None else []
+
+    # Idempotency: duplicate hint request returns the previously delivered hint without incrementing hints_used.
+    if req_key and not data.reveal_full:
+        prev_ev = db.scalar(
+            select(HintEvent).where(
+                HintEvent.user_id == user.id,
+                HintEvent.topic_id == topic.id,
+                HintEvent.request_key == req_key,
+            )
+        )
+        if prev_ev is not None:
+            matched = next((h for h in existing_hints if h.get("request_key") == req_key), None)
+            tp = db.scalar(select(TopicProgress).where(TopicProgress.user_id == user.id, TopicProgress.topic_id == topic.id))
+            hints_total = tp.hints_used if tp is not None else 0
+            if matched is not None:
+                lvl = int(matched.get("level", data.hint_level))
+                return SocraticHintResult(
+                    topic_id=topic.id,
+                    question_id=q.id,
+                    subject_focus="physics" if "phys" in (_topic_subject_name(db, topic) or "").lower() else "science",
+                    level=lvl,
+                    hint_label=str(matched.get("hint_label", "")),
+                    hint=str(matched.get("hint", "")),
+                    stage=matched.get("stage", "hinting"),  # type: ignore[arg-type]
+                    next_stage=matched.get("next_stage", "guided_practice"),  # type: ignore[arg-type]
+                    reveals_answer=bool(matched.get("reveals_answer", False)),
+                    hints_used=hints_total,
+                    next_hint_level=lvl + 1 if lvl < 4 else None,
+                    recommended_strategy=matched.get("recommended_strategy", "guided"),  # type: ignore[arg-type]
+                )
+            return build_socratic_hint(
+                topic_id=topic.id,
+                topic_title=topic.title,
+                subject_name=_topic_subject_name(db, topic),
+                question_id=q.id,
+                question_prompt=q.prompt,
+                hint_level=data.hint_level,
+                previous_hint_level=data.previous_hint_level,
+                explanation_text=q.explanation or "",
+                hints_used_total=hints_total,
+                reveal_full=False,
+            )
+
     now = datetime.now(UTC)
     if not data.reveal_full:
+        if req_key:
+            db.add(HintEvent(user_id=user.id, topic_id=topic.id, request_key=req_key))
+            try:
+                db.flush()
+            except IntegrityError:
+                db.rollback()
+                tp = db.scalar(select(TopicProgress).where(TopicProgress.user_id == user.id, TopicProgress.topic_id == topic.id))
+                return build_socratic_hint(
+                    topic_id=topic.id,
+                    topic_title=topic.title,
+                    subject_name=_topic_subject_name(db, topic),
+                    question_id=q.id,
+                    question_prompt=q.prompt,
+                    hint_level=data.hint_level,
+                    previous_hint_level=data.previous_hint_level,
+                    explanation_text=q.explanation or "",
+                    hints_used_total=tp.hints_used if tp is not None else 0,
+                    reveal_full=False,
+                )
         updated = db.execute(
             update(TopicProgress)
             .where(TopicProgress.user_id == user.id, TopicProgress.topic_id == topic.id)
@@ -346,7 +603,7 @@ def socratic_progressive_hint(
         select(TopicProgress).where(TopicProgress.user_id == user.id, TopicProgress.topic_id == topic.id)
     )
     hints_total = tp.hints_used if tp is not None else 0
-    return build_socratic_hint(
+    result = build_socratic_hint(
         topic_id=topic.id,
         topic_title=topic.title,
         subject_name=_topic_subject_name(db, topic),
@@ -358,6 +615,52 @@ def socratic_progressive_hint(
         hints_used_total=hints_total,
         reveal_full=data.reveal_full,
     )
+
+    # Persist hint onto SocraticSession without duplicating entries for the same level.
+    sess = db.scalar(
+        select(SocraticSession).where(
+            SocraticSession.user_id == user.id,
+            SocraticSession.topic_id == topic.id,
+        )
+    )
+    if sess is None:
+        sess = SocraticSession(
+            user_id=user.id,
+            topic_id=topic.id,
+            session_id=f"soc-{uuid4().hex[:16]}",
+            question_id=q.id,
+            status="active",
+            stage=result.stage,
+            hint_level=min(result.level, 4) if not data.reveal_full else 4,
+            delivered_hints=[],
+            answer_draft="",
+            seen_question_ids=[q.id],
+        )
+        db.add(sess)
+    elif sess.question_id != q.id:
+        sess.session_id = f"soc-{uuid4().hex[:16]}"
+        sess.question_id = q.id
+        sess.delivered_hints = []
+        sess.hint_level = 0
+    hints_list = [dict(h) for h in (sess.delivered_hints or [])]
+    if not any(h.get("level") == result.level for h in hints_list):
+        hints_list.append({
+            "level": result.level,
+            "hint_label": result.hint_label,
+            "hint": result.hint,
+            "stage": result.stage,
+            "next_stage": result.next_stage,
+            "reveals_answer": result.reveals_answer,
+            "recommended_strategy": result.recommended_strategy,
+            "request_key": req_key,
+        })
+    sess.delivered_hints = hints_list
+    flag_modified(sess, "delivered_hints")
+    sess.stage = result.stage
+    if not data.reveal_full:
+        sess.hint_level = max(sess.hint_level, min(result.level, 4))
+    db.commit()
+    return result
 
 
 @router.post("/socratic/next", response_model=SocraticDecision)
@@ -633,4 +936,5 @@ def evaluate_diagnostic_answer(
                 return _build_eval(existing.is_correct, is_dup=True)
         raise
 
+    _complete_socratic_session(db, user.id, q.topic_id, q.id)
     return _build_eval(ok, is_dup=False)

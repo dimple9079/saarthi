@@ -570,10 +570,28 @@
   - **Frontend production build (`tsc -b && vite build`):** Exit **`0`** (`84` modules, `373 ms`).
   - **Live Chromium E2E (live FastAPI + PostgreSQL 18):** **`3/3` passed (`11.5s`)** — `e2e/socratic-teaching.spec.ts` (`3.1s`), `e2e/diagnostic-lifecycle.spec.ts` (`4.6s`), `e2e/learning-profile.spec.ts` (`2.3s`).
   - **Direct PostgreSQL 18 audit proof:** `PG_SOCRATIC_HINTS: [('m831.a.1798770022208@saarthi.app', 4)]` (explicit reveal did not increment `hints_used`); `PG_SOCRATIC_PRACTICE: [('m831.a.1798770022208@saarthi.app', 3)]`; `CLEANED_USERS: 6`.
-- **Honest scope note:** Live Gemini explanation generation was not invoked inside the automated Playwright spec (tested separately in Milestones 5/7.4/8). In-session `socraticHint` level state is intentionally session-only (not persisted across reload), while `TopicProgress.hints_used`, `PracticeAnswer`, and `DiagnosticEvent` are durably persisted in PostgreSQL 18.
+- **Honest scope note:** Updated in **Milestone 8.3.2** below with additive `socratic_sessions` persistence and `HintEvent` idempotency.
+
+## Milestone 8.3.2 — Persistent Socratic Session Continuity
+
+- `backend/app/models.py` + `backend/alembic/versions/e1f2a3b4c5d6_socratic_sessions.py`: Added additive `SocraticSession` (`socratic_sessions`, revising `d0e1f2a3b4c5 → e1f2a3b4c5d6 (head)`) keyed by `UniqueConstraint("user_id", "topic_id", name="uq_socratic_session_user_topic")` — keeping per-`(student, topic)` state completely isolated from `AgentContext` multi-step workflows while reusing `HintEvent`, `TopicProgress`, `PracticeAnswer`, and `DiagnosticEvent` as the authoritative evidence ledgers.
+- `backend/app/routers/ai_teacher.py`:
+  - Added `GET /api/ai-teacher/socratic/session/{topic_id}`, `PUT /api/ai-teacher/socratic/session/{topic_id}` (refuses client-forged `completed` via `Literal["active","paused","cancelled"]`), and `DELETE /api/ai-teacher/socratic/session/{topic_id}` (marks `cancelled`).
+  - Upgraded `POST /api/ai-teacher/socratic/hint` with optional `request_key` / `Idempotency-Key` backed by existing **`HintEvent`** (`uq_hint_event_user_topic_key`) so duplicate/retried requests return the previously delivered hint without incrementing `TopicProgress.hints_used`, and persisted delivered hints onto `SocraticSession.delivered_hints`.
+  - Upgraded `POST /api/ai-teacher/teach/evaluate` and `POST /api/ai-teacher/diagnose/evaluate` to mark active `SocraticSession` rows `completed` (clearing `answer_draft`).
+- `frontend/src/pages/AskTeacherPage.tsx`: Restores active/paused `SocraticSession` on mount (exact question, hint level/text, draft, diagnostic category, seen IDs — never incrementing `hints_used` or auto-submitting), persists drafts via debounced `PUT`, sends stable `request_key` per hint level, displays a completion notice for finished sessions, and cancels via `DELETE` on exit.
+- `backend/tests/test_socratic_session.py` (new): Verified hint idempotency, draft/diagnostic recovery without re-counting, rejecting client-forged `completed` (`422`), backend evaluation completion, duplicate answer suppression, topic isolation, wrong-topic/unapproved `404`, student isolation, and cancellation.
+- `frontend/e2e/socratic-continuity.spec.ts` (new): Live Chromium E2E verifying login → start → Hint 1 & 2 → answer draft → reload restores exact question/Hint 2/draft → Hint 3 (no repeat) → submit → reload shows completed state.
+- **Verification:**
+  - Alembic PostgreSQL 18 migration: upgraded `d0e1f2a3b4c5 → e1f2a3b4c5d6 (head)` (single linear head).
+  - Backend regression (12 suites, SQLite in-memory): **`55/55` passed (`2.039s`)**.
+  - Frontend production build (`tsc -b && vite build`): Exit **`0`** (`84` modules, `416 ms`).
+  - Full frontend Vitest: **`39/39` files, `514/514` tests passed (`12.17s`)**.
+  - Live Chromium E2E (live FastAPI + PostgreSQL 18): **`4/4` passed (`13.9s`)** — `e2e/socratic-continuity.spec.ts` (`3.1s`), `e2e/socratic-teaching.spec.ts` (`3.0s`), `e2e/diagnostic-lifecycle.spec.ts` (`4.3s`), `e2e/learning-profile.spec.ts` (`2.4s`).
+  - **Direct PostgreSQL 18 audit proof:** `PG_SOC_SESSION: ('m832.a.1798770544274@saarthi.app', 'completed', 3)`, `PG_SOC_HINTS_USED: 3`, `PG_SOC_HINT_EVENTS: 3`, `PG_SOC_PRACTICE: 1`, `CLEANED_USERS: 7`.
 
 ## Next Concrete Task
 
-1. Review and commit Milestone 8.3 + 8.3.1 changes (`8` files: 5 modified + 3 new) on `integration/dec30-recovery` when ready.
+1. Review and commit Milestone 8.3.2 changes (`7` files: 4 modified + 3 new) on `integration/dec30-recovery` when ready.
 2. Execute the **manual NVDA / JAWS / Windows speech / Braille display / embosser / blind-student usability checklist** above.
 3. Complete independent subject-teacher review for the 4 review-gated showcase chapters (`Current Electricity`, `Straight Lines`, `Chemical Bonding and Molecular Structure`, `Cell: The Unit of Life`) and `Electrochemistry` (Daniell cell).

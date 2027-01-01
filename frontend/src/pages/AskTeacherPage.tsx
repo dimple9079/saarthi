@@ -85,7 +85,11 @@ export default function AskTeacherPage() {
     next_hint_level: number | null
   } | null>(null)
   const [socraticBusy, setSocraticBusy] = useState(false)
+  const [socraticSessionId, setSocraticSessionId] = useState<string | null>(null)
+  const [socraticNotice, setSocraticNotice] = useState<string | null>(null)
   const [profileRefresh, setProfileRefresh] = useState(0)
+  const socraticReqRef = useRef(0)
+  const socraticDraftTimerRef = useRef<number | null>(null)
   const quizInFlightRef = useRef(false)
   const quizAttemptKeyRef = useRef<string | null>(null)
   const quizDraftKey = user?.id && topicId ? `saarthi:diag-draft:${user.id}:${topicId}` : null
@@ -116,40 +120,128 @@ export default function AskTeacherPage() {
     } catch { /* ignore storage errors */ }
   }
 
-  // Restore unfinished diagnostic session after reload strictly for the same student and topic.
+  // Restore unfinished diagnostic or Socratic session after reload strictly for the same student and topic.
   useEffect(() => {
+    const reqId = ++socraticReqRef.current
     setQuizQ(null)
     setQuizEval(null)
     setQuizAnswer('')
     setQuizErr(null)
+    setSocraticHint(null)
+    setSocraticSessionId(null)
+    setSocraticNotice(null)
     setQuizDiagnosticCategory(null)
     quizAttemptKeyRef.current = null
-    if (!quizDraftKey || !user?.id || !topicId) return
-    try {
-      const raw = sessionStorage.getItem(quizDraftKey)
-      if (!raw) return
-      const parsed = JSON.parse(raw) as {
-        user_id?: number
-        topic_id?: number
-        question?: typeof quizQ
-        answer?: string
-        category?: MisconceptionDiagnosisItem['category']
-        seen?: number[]
-        request_key?: string | null
+    if (!user?.id || !topicId) return
+
+    let restoredLocal = false
+    if (quizDraftKey) {
+      try {
+        const raw = sessionStorage.getItem(quizDraftKey)
+        if (raw) {
+          const parsed = JSON.parse(raw) as {
+            user_id?: number
+            topic_id?: number
+            question?: typeof quizQ
+            answer?: string
+            category?: MisconceptionDiagnosisItem['category']
+            seen?: number[]
+            request_key?: string | null
+          }
+          if (parsed.user_id === user.id && parsed.topic_id === Number(topicId) && parsed.question && parsed.category) {
+            setQuizQ(parsed.question)
+            setQuizAnswer(typeof parsed.answer === 'string' ? parsed.answer : '')
+            setQuizDiagnosticCategory(parsed.category)
+            setQuizSeen(Array.isArray(parsed.seen) ? parsed.seen : [parsed.question.question_id])
+            quizAttemptKeyRef.current = parsed.request_key ?? null
+            restoredLocal = true
+          } else {
+            sessionStorage.removeItem(quizDraftKey)
+          }
+        }
+      } catch {
+        try { sessionStorage.removeItem(quizDraftKey) } catch { /* ignore */ }
       }
-      if (parsed.user_id !== user.id || parsed.topic_id !== Number(topicId) || !parsed.question || !parsed.category) {
-        sessionStorage.removeItem(quizDraftKey)
-        return
-      }
-      setQuizQ(parsed.question)
-      setQuizAnswer(typeof parsed.answer === 'string' ? parsed.answer : '')
-      setQuizDiagnosticCategory(parsed.category)
-      setQuizSeen(Array.isArray(parsed.seen) ? parsed.seen : [parsed.question.question_id])
-      quizAttemptKeyRef.current = parsed.request_key ?? null
-    } catch {
-      try { sessionStorage.removeItem(quizDraftKey) } catch { /* ignore */ }
     }
+
+    // Backend persistent Socratic session continuity (never increments hints_used, never auto-submits).
+    void api.get<{
+      session_id: string
+      topic_id: number
+      question_id: number | null
+      question: typeof quizQ
+      status: string
+      stage: string
+      hint_level: number
+      delivered_hints: Array<{
+        level: number
+        hint_label: string
+        hint: string
+        stage: string
+        reveals_answer: boolean
+        next_hint_level?: number | null
+      }>
+      answer_draft: string
+      diagnostic_category: MisconceptionDiagnosisItem['category'] | null
+      seen_question_ids: number[]
+    } | null>(`/api/ai-teacher/socratic/session/${topicId}`)
+      .then((sess) => {
+        if (reqId !== socraticReqRef.current || !sess) return
+        if (sess.status === 'completed') {
+          if (!restoredLocal) {
+            setSocraticSessionId(sess.session_id)
+            setSocraticNotice('Your previous Socratic session on this topic is completed. Start a new question when you are ready.')
+          }
+          return
+        }
+        if ((sess.status === 'active' || sess.status === 'paused') && sess.question) {
+          setSocraticSessionId(sess.session_id)
+          setQuizQ(sess.question)
+          if (sess.answer_draft) setQuizAnswer(sess.answer_draft)
+          if (sess.diagnostic_category) setQuizDiagnosticCategory(sess.diagnostic_category)
+          if (Array.isArray(sess.seen_question_ids) && sess.seen_question_ids.length > 0) {
+            setQuizSeen(sess.seen_question_ids)
+          }
+          const lastHint = sess.delivered_hints[sess.delivered_hints.length - 1]
+          if (lastHint) {
+            setSocraticHint({
+              level: lastHint.level,
+              hint_label: lastHint.hint_label,
+              hint: lastHint.hint,
+              stage: lastHint.stage,
+              reveals_answer: lastHint.reveals_answer,
+              next_hint_level: lastHint.level < 4 ? lastHint.level + 1 : null,
+            })
+          }
+          setSocraticNotice(
+            sess.status === 'paused'
+              ? 'Session paused. Your question, hints, and answer draft are restored.'
+              : 'Resumed your saved Socratic session — no hints were re-counted.',
+          )
+        }
+      })
+      .catch(() => { /* ignore transient restore failures */ })
   }, [quizDraftKey, topicId, user?.id])
+
+  // Persist unfinished answer draft to backend SocraticSession (debounced, never auto-submits).
+  useEffect(() => {
+    if (!topicId || !user?.id || !quizQ || quizEval) return
+    if (socraticDraftTimerRef.current) window.clearTimeout(socraticDraftTimerRef.current)
+    socraticDraftTimerRef.current = window.setTimeout(() => {
+      void api.put(`/api/ai-teacher/socratic/session/${topicId}`, {
+        question_id: quizQ.question_id,
+        status: 'active',
+        stage: socraticHint?.stage ?? 'questioning',
+        answer_draft: quizAnswer.slice(0, 400),
+        diagnostic_category: quizDiagnosticCategory,
+        seen_question_ids: quizSeen,
+        new_session: false,
+      }).catch(() => { /* ignore background draft save error */ })
+    }, 150)
+    return () => {
+      if (socraticDraftTimerRef.current) window.clearTimeout(socraticDraftTimerRef.current)
+    }
+  }, [quizQ, quizAnswer, quizDiagnosticCategory, quizEval, quizSeen, socraticHint?.stage, topicId, user?.id])
 
   // Persist unfinished diagnostic draft on answer change.
   useEffect(() => {
@@ -186,8 +278,21 @@ export default function AskTeacherPage() {
       const nextSeen = quizSeen.includes(q.question_id) ? quizSeen : [...quizSeen, q.question_id]
       setQuizQ(q)
       setQuizSeen(nextSeen)
+      setSocraticNotice(null)
       quizInFlightRef.current = false
       quizAttemptKeyRef.current = null
+      try {
+        const created = await api.put<{ session_id: string }>(`/api/ai-teacher/socratic/session/${topicId}`, {
+          question_id: q.question_id,
+          status: 'active',
+          stage: 'questioning',
+          answer_draft: '',
+          diagnostic_category: diagnosticCategory,
+          seen_question_ids: nextSeen,
+          new_session: true,
+        })
+        setSocraticSessionId(created.session_id)
+      } catch { /* ignore transient session save error */ }
       if (diagnosticCategory) {
         saveQuizDraft(q, '', diagnosticCategory, nextSeen, null)
         announce(`Diagnostic check loaded for ${diagnosticCategory.replace(/_/g, ' ')}: ${q.prompt}`)
@@ -309,6 +414,9 @@ export default function AskTeacherPage() {
     setSocraticBusy(true)
     setQuizErr(null)
     const nextLevel = revealFull ? 4 : Math.min((socraticHint?.level ?? 0) + 1, 4)
+    const hintKey = revealFull
+      ? undefined
+      : `soc-hint-${socraticSessionId ?? `q${quizQ.question_id}`}-${quizQ.question_id}-L${nextLevel}`
     try {
       const h = await api.post<{
         level: number
@@ -323,6 +431,7 @@ export default function AskTeacherPage() {
         hint_level: nextLevel,
         previous_hint_level: socraticHint && socraticHint.level <= 4 ? socraticHint.level : null,
         reveal_full: revealFull,
+        request_key: hintKey,
       })
       setSocraticHint(h)
       announce(`${h.hint_label}: ${h.hint}`)
@@ -666,11 +775,12 @@ export default function AskTeacherPage() {
                 {quizBusy ? 'Loading…' : 'Quiz me interactively'}
               </button>
             ) : (
-              <button type="button" className="btn btn-outline btn-sm" onClick={() => { setQuizQ(null); setQuizEval(null); setQuizAnswer(''); setSocraticHint(null); setQuizDiagnosticCategory(null); quizAttemptKeyRef.current = null; clearQuizDraft(); announce('Exited interactive quiz.') }}>
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => { setQuizQ(null); setQuizEval(null); setQuizAnswer(''); setSocraticHint(null); setSocraticNotice(null); setQuizDiagnosticCategory(null); quizAttemptKeyRef.current = null; clearQuizDraft(); if (topicId) void api.delete(`/api/ai-teacher/socratic/session/${topicId}`).catch(() => {}); announce('Exited interactive quiz.') }}>
                 Exit interactive quiz
               </button>
             )}
           </div>
+          {socraticNotice && <p role="status" className="notice notice-info mb-3 text-sm">{socraticNotice}</p>}
           {quizErr && <p role="alert" className="notice notice-bad mb-3">{quizErr}</p>}
           {!quizQ && (
             <p className="hint">

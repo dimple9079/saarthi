@@ -466,3 +466,30 @@ class DiagnosticEvent(Base):
     previous_status: Mapped[str] = mapped_column(String(24))
     new_status: Mapped[str] = mapped_column(String(24))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SocraticSession(Base):
+    """Persistent, student- and topic-isolated Socratic teaching session continuity state.
+
+    Reuses HintEvent, TopicProgress, PracticeAnswer, and DiagnosticEvent for authoritative evidence.
+    """
+
+    __tablename__ = "socratic_sessions"
+    __table_args__ = (
+        UniqueConstraint("user_id", "topic_id", name="uq_socratic_session_user_topic"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    topic_id: Mapped[int] = mapped_column(ForeignKey("topics.id", ondelete="CASCADE"), index=True)
+    session_id: Mapped[str] = mapped_column(String(64))
+    question_id: Mapped[int | None] = mapped_column(ForeignKey("questions.id", ondelete="SET NULL"), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="active")  # active|paused|completed|cancelled
+    stage: Mapped[str] = mapped_column(String(32), default="assessing")
+    hint_level: Mapped[int] = mapped_column(Integer, default=0)
+    delivered_hints: Mapped[list] = mapped_column(JSON, default=list)
+    answer_draft: Mapped[str] = mapped_column(String(400), default="")
+    diagnostic_category: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    seen_question_ids: Mapped[list] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
