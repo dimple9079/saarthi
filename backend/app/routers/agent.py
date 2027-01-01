@@ -132,7 +132,28 @@ Rules:
   - math_expression: {{"problem_type":"math_expression","expression":"..."}}
   - math_quadratic: {{"problem_type":"math_quadratic","a":num,"b":num,"c":num}}
   - math_derivative: {{"problem_type":"math_derivative","coefficients":[c0,c1,...],"evaluate_at":num_or_null}}
+  - math_integral: {{"problem_type":"math_integral","coefficients":[c0,c1,...],"lower":num_or_null,"upper":num_or_null}}
   - matrix_multiply: {{"problem_type":"matrix_multiply","matrix_a":[[...],[...]],"matrix_b":[[...],[...]]}}
+  - math_circle: {{"problem_type":"math_circle","h":num,"k":num,"r":num}}
+  - math_parabola: {{"problem_type":"math_parabola","a":num,"orientation":"y2=4ax"|"x2=4ay"}}
+  - math_ellipse: {{"problem_type":"math_ellipse","h":num,"k":num,"a":num,"b":num,"orientation":"horizontal"|"vertical"}}
+  - math_hyperbola: {{"problem_type":"math_hyperbola","h":num,"k":num,"a":num,"b":num,"orientation":"horizontal"|"vertical"}}
+  - math_vectors: {{"problem_type":"math_vectors","v1":[x,y,z],"v2":[x,y,z]}}
+  - math_plane_distance: {{"problem_type":"math_plane_distance","point":[x,y,z],"normal":[A,B,C],"d":num}}
+  - math_limit: {{"problem_type":"math_limit","expression":"sin(x)/x","x0":0,"side":"both"|"left"|"right"}}
+  - math_continuity: {{"problem_type":"math_continuity","expression":"(x**2-1)/(x-1)","x0":1}}
+  - math_3d_plane: {{"problem_type":"math_3d_plane","point":[x,y,z],"normal":[A,B,C],"second_normal":[A2,B2,C2]}}
+  - math_3d_line_plane: {{"problem_type":"math_3d_line_plane","line_point":[x,y,z],"line_dir":[dx,dy,dz],"normal":[A,B,C],"d":num}}
+  - physics_torque_angular: {{"problem_type":"physics_torque_angular","radius_m":num,"force_n":num,"angle_deg":90,"inertia_kgm2":num_or_null,"omega_rads":num_or_null}}
+  - physics_moment_of_inertia: {{"problem_type":"physics_moment_of_inertia","shape":"solid_sphere"|"hollow_sphere"|"solid_cylinder"|"hollow_cylinder"|"disc"|"ring"|"rod_center"|"rod_end","mass_kg":num,"radius_m":num_or_null,"length_m":num_or_null}}
+  - physics_angular_conservation: {{"problem_type":"physics_angular_conservation","i1_kgm2":num,"omega1_rads":num,"i2_kgm2":num}}
+  - physics_projectile: {{"problem_type":"physics_projectile","u":num,"angle_deg":num,"g":9.8}}
+  - physics_inclined_plane: {{"problem_type":"physics_inclined_plane","mass_kg":num,"angle_deg":num,"mu":num}}
+  - physics_pendulum: {{"problem_type":"physics_pendulum","length_m":num,"g":9.8}}
+  - physics_work_energy: {{"problem_type":"physics_work_energy","mass_kg":num,"force_n":num,"distance_m":num,"angle_deg":num,"speed_ms":num_or_null,"height_m":num_or_null}}
+  - physics_circular_motion: {{"problem_type":"physics_circular_motion","mass_kg":num,"radius_m":num,"speed_ms":num}}
+  - physics_gravitation: {{"problem_type":"physics_gravitation","mass1_kg":num,"mass2_kg":num,"distance_m":num}}
+  - physics_atwood: {{"problem_type":"physics_atwood","m1_kg":num,"m2_kg":num,"g":9.8}}
   - physics_kinematics: {{"problem_type":"physics_kinematics","u":num,"a":num,"t":num}} (or u,v,a)
   - physics_ohms_law: {{"problem_type":"physics_ohms_law","voltage":num,"resistance":num}} (any 2 of voltage,current,resistance)
   - physics_force: {{"problem_type":"physics_force","mass_kg":num,"acceleration_ms2":num}}
@@ -168,10 +189,31 @@ ALLOWED_STEM_TYPES = {
     "math_expression",
     "math_quadratic",
     "math_derivative",
+    "math_integral",
     "matrix_multiply",
+    "math_circle",
+    "math_parabola",
+    "math_ellipse",
+    "math_hyperbola",
+    "math_vectors",
+    "math_plane_distance",
+    "math_limit",
+    "math_continuity",
+    "math_3d_plane",
+    "math_3d_line_plane",
     "physics_kinematics",
     "physics_ohms_law",
     "physics_force",
+    "physics_projectile",
+    "physics_inclined_plane",
+    "physics_pendulum",
+    "physics_work_energy",
+    "physics_circular_motion",
+    "physics_gravitation",
+    "physics_atwood",
+    "physics_torque_angular",
+    "physics_moment_of_inertia",
+    "physics_angular_conservation",
     "chemistry_balance",
     "chemistry_half_life",
     "biology_punnett",
@@ -179,7 +221,11 @@ ALLOWED_STEM_TYPES = {
 }
 ALLOWED_STEM_KEYS = {
     "problem_type", "expression", "a", "b", "c", "coefficients", "evaluate_at",
-    "matrix_a", "matrix_b",
+    "lower", "upper", "matrix_a", "matrix_b", "h", "k", "r", "orientation", "v1", "v2",
+    "point", "normal", "second_normal", "line_point", "line_dir", "d", "x0", "side",
+    "shape", "inertia_kgm2", "omega_rads", "i1_kgm2", "omega1_rads", "i2_kgm2",
+    "angle_deg", "mu", "g", "length_m", "force_n", "distance_m", "speed_ms", "height_m",
+    "radius_m", "mass1_kg", "mass2_kg", "m1_kg", "m2_kg",
     "u", "v", "t", "voltage", "current", "resistance", "mass_kg", "acceleration_ms2",
     "equation", "order", "rate_constant", "initial_conc", "parent1", "parent2",
     "points", "x_label", "y_label",
@@ -202,6 +248,12 @@ def _sanitize_stem_params(raw: object) -> dict | None:
             out[k] = val
         elif isinstance(val, str) and len(val) <= 240:
             out[k] = val.strip()
+        elif k in ("v1", "v2") and isinstance(val, list) and len(val) in (2, 3):
+            if all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in val):
+                out[k] = [float(x) for x in val]
+        elif k in ("point", "normal", "second_normal", "line_point", "line_dir") and isinstance(val, list) and len(val) == 3:
+            if all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in val):
+                out[k] = [float(x) for x in val]
         elif k == "coefficients" and isinstance(val, list) and len(val) <= 12:
             if all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in val):
                 out[k] = val

@@ -48,7 +48,9 @@ import {
 import { labStorageKey, OhmsLawLab } from '../lib/voice/ohmsLawLab'
 import { OhmsLawLabPanel } from '../components/OhmsLawLabPanel'
 import { DiagramExplorerPanel } from '../components/DiagramExplorerPanel'
+import { KinematicsExplorerPanel } from '../components/KinematicsExplorerPanel'
 import { getDiagramForTopic } from '../lib/voice/diagramData'
+import { getStemLinksForTopic } from '../lib/stemLinks'
 import { DiagramExplorer } from '../lib/voice/diagramExplorer'
 import {
   getSavedSpeechRate,
@@ -682,6 +684,31 @@ export default function TopicPage() {
       </nav>
 
       {showOhmsLab && <OhmsLawLabPanel lab={lab} />}
+      {data.subject_slug === 'physics' && /motion in a straight line|position|velocity|acceleration|kinematics|motion graph/i.test(`${data.chapter_title} ${data.title}`) && (
+        <KinematicsExplorerPanel />
+      )}
+      {(() => {
+        const stemLinks = getStemLinksForTopic(data.subject_slug, data.chapter_title, data.title)
+        if (stemLinks.length === 0) return null
+        return (
+          <section aria-labelledby="topic-stem-heading" className="mb-8 card-soft p-4 sm:p-5">
+            <h2 id="topic-stem-heading" className="h3 !mb-2">Explore interactively with STEM Lab</h2>
+            <p className="hint mb-3">Open a deterministic solver pre-linked to this approved topic. Viewing a solution never counts as mastery.</p>
+            <ul className="flex flex-wrap gap-2">
+              {stemLinks.map((lnk) => (
+                <li key={lnk.type}>
+                  <Link
+                    className="btn btn-outline btn-sm"
+                    to={`/stem?${new URLSearchParams({ type: lnk.type, topic_id: String(data.id), topic: data.title }).toString()}`}
+                  >
+                    {lnk.label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )
+      })()}
       {diagramExplorerRef.current && (
         <DiagramExplorerPanel
           explorer={diagramExplorerRef.current}

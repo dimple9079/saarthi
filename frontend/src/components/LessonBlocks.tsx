@@ -1,5 +1,6 @@
 import type { Block } from '../lib/types'
 import { analyzeGraph, fmtNum } from '../lib/voice/graphAnalysis'
+import { AudioGraphSonifyControls } from './AudioGraphSonifyControls'
 import { parseMathExpression } from '../lib/voice/mathExpression'
 
 const NOTE_LABEL = { syllabus: 'Syllabus note', common_mistake: 'Common mistake', tip: 'Tip' } as const
@@ -108,6 +109,7 @@ export function LessonBlock({ block, id }: { block: Block; id: string }) {
               Audio analysis ready: {analysis.points.length} plotted points, {analysis.xLabel} from {fmtNum(analysis.xRange![0])} to {fmtNum(analysis.xRange![1])} {analysis.xUnit}, maximum {fmtNum(analysis.extrema.globalMax[0].y)} {analysis.yUnit}, minimum {fmtNum(analysis.extrema.globalMin[0].y)} {analysis.yUnit}.
             </p>
           )}
+          <AudioGraphSonifyControls analysis={analysis} />
           <dl className="mb-2">
             <dt className="font-semibold">Horizontal axis</dt>
             <dd className="ml-4 mb-2 text-muted">{block.x_axis.label}, in {block.x_axis.unit}</dd>

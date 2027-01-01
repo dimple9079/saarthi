@@ -182,6 +182,25 @@ export class DiagramExplorer {
     return this.emit(this.lastMessage || this.overview())
   }
 
+  explainRegion(region: 'left' | 'right' | 'top' | 'bottom'): string {
+    this.isOpen = true
+    const matches = this.diagram.components.filter((c) => c.location.toLowerCase().includes(region))
+    if (matches.length === 0) {
+      return this.emit(`No components are explicitly labelled in the ${region} region of ${this.diagram.title}. ${this.diagram.spatialRelationships.join(' ')}`)
+    }
+    const summary = matches.map((c) => `${c.label} (${c.brailleLabel}): ${c.location}`).join(' ')
+    return this.emit(`${region.charAt(0).toUpperCase() + region.slice(1)} region of ${this.diagram.title}: ${summary}`)
+  }
+
+  explainSpatialNeighbor(direction: 'above' | 'below'): string {
+    this.isOpen = true
+    const rel = this.diagram.spatialRelationships.filter((s) => s.toLowerCase().includes(direction))
+    if (rel.length === 0) {
+      return this.emit(`Spatial relationships in ${this.diagram.title}: ${this.diagram.spatialRelationships.join(' ')}`)
+    }
+    return this.emit(rel.join(' '))
+  }
+
   /** Handle natural English/Hindi/Hinglish diagram commands; returns null if not a diagram command. */
   handleCommand(raw: string): string | null {
     const text = raw.trim().toLowerCase().replace(/[.!?।,]+$/g, '')
@@ -193,6 +212,11 @@ export class DiagramExplorer {
     if (/pichla (?:component|part)|previous (?:component|part)/.test(text)) return this.previous()
     if (/poora diagram|full diagram|overview|dobara explain|diagram summary/.test(text)) return this.overview()
     if (/step by step|trace (?:the )?flow|connection ko step by step|electron flow explain/.test(text)) return this.traceFlow()
+
+    const regionMatch = text.match(/(?:explain|describe|read)?\s*(?:the\s+)?(left|right|top|bottom)\s+(?:region|side|area|half)/i)
+    if (regionMatch) return this.explainRegion(regionMatch[1].toLowerCase() as 'left' | 'right' | 'top' | 'bottom')
+    if (/\babove\b|\bupar\b/.test(text)) return this.explainSpatialNeighbor('above')
+    if (/\bbelow\b|\bneeche\b/.test(text)) return this.explainSpatialNeighbor('below')
 
     const numMatch = text.match(/(?:part|component)\s*(?:number\s*)?(\d+)/i)
     if (numMatch) return this.selectByNumber(Number(numMatch[1]))

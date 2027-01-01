@@ -15,15 +15,22 @@ from app.stem.engine import StemError, check_explanation_consistency, safe_eval_
 from app.stem.solvers import (
     analyze_graph_points,
     balance_chemical_equation,
+    simulate_experiment,
+    solve_conic_circle,
+    solve_conic_parabola,
     solve_force,
     solve_half_life,
+    solve_inclined_plane,
     solve_kinematics,
     solve_math_expression,
     solve_matrix_multiply,
     solve_ohms_law,
+    solve_pendulum,
     solve_polynomial_derivative,
+    solve_projectile,
     solve_punnett_monohybrid,
     solve_quadratic,
+    solve_vector_ops,
 )
 
 
@@ -116,6 +123,86 @@ class StemSolverUnitTests(unittest.TestCase):
         with self.assertRaises(StemError):
             solve_matrix_multiply([[True]], [[1]])  # bool rejected
 
+    def test_experiment_simulations_all_four_subjects(self):
+        phys = simulate_experiment("physics_motion", {"u": 0, "a": 2, "t_max": 5, "steps": 5}, "v=10")
+        self.assertEqual(phys.data["final"], {"t": 5.0, "x": 25.0, "v": 10.0})
+        self.assertIn("v=10", phys.spoken_summary)
+
+        math_e = simulate_experiment("math_derivative_tangent", {"coefficients": [0, 1, 1], "x_at": 2})
+        self.assertEqual(math_e.data["fx_at"], 6.0)
+        self.assertEqual(math_e.data["slope_at"], 5.0)
+        self.assertEqual(math_e.data["behaviour"], "increasing")
+
+        chem = simulate_experiment("chemistry_kinetics", {"order": 1, "rate_constant": 0.693147, "initial_conc": 2.0, "t_max": 1.0})
+        self.assertAlmostEqual(chem.data["half_life"], 1.0, places=3)
+
+        bio = simulate_experiment("biology_population", {"model": "logistic", "n0": 10, "r": 0.5, "carrying_capacity": 100, "t_max": 5})
+        self.assertTrue(10 < bio.data["series"][-1]["population"] < 100)
+
+        with self.assertRaises(StemError):
+            simulate_experiment("chemistry_kinetics", {"order": 2, "rate_constant": 0.1})
+        with self.assertRaises(StemError):
+            simulate_experiment("biology_population", {"model": "logistic", "n0": 10, "r": 0.2})
+
+    def test_conics_vectors_and_mechanics_solvers(self):
+        # Circle
+        c = solve_conic_circle(2, 3, 5)
+        self.assertEqual(c.data["area"], round(3.141592653589793 * 25, 4))
+        self.assertEqual(c.data["points"][0], {"label": "East (rightmost)", "x": 7.0, "y": 3.0})
+        with self.assertRaises(StemError):
+            solve_conic_circle(0, 0, -2)
+
+        # Parabola
+        p = solve_conic_parabola(2, "y2=4ax")
+        self.assertEqual(p.data["focus"], [2.0, 0.0])
+        self.assertEqual(p.data["directrix"], "x = -2")
+        self.assertEqual(p.data["latus_rectum"], 8.0)
+
+        # Vectors
+        v = solve_vector_ops([1, 0, 0], [0, 1, 0])
+        self.assertEqual(v.data["dot"], 0.0)
+        self.assertEqual(v.data["cross"], [0.0, 0.0, 1.0])
+        self.assertTrue(v.data["orthogonal"])
+        self.assertAlmostEqual(v.data["angle_deg"], 90.0, places=3)
+
+        # Projectile
+        pr = solve_projectile(20, 30, 10)
+        self.assertAlmostEqual(pr.data["time_of_flight"], 2.0, places=3)
+        self.assertAlmostEqual(pr.data["max_height"], 5.0, places=3)
+        with self.assertRaises(StemError):
+            solve_projectile(20, 95, 9.8)
+
+        # Inclined plane (free-body forces)
+        inc_slide = solve_inclined_plane(10, 30, 0.0, 10)
+        self.assertEqual(inc_slide.data["status"], "sliding down the plane")
+        self.assertAlmostEqual(inc_slide.data["acceleration"], 5.0, places=3)
+        self.assertEqual(len(inc_slide.data["forces"]), 4)
+        inc_hold = solve_inclined_plane(10, 30, 0.9, 10)
+        self.assertEqual(inc_hold.data["status"], "stationary (held by friction)")
+        self.assertEqual(inc_hold.data["acceleration"], 0.0)
+
+        # Pendulum
+        pend = solve_pendulum(1.0, 9.8)
+        self.assertAlmostEqual(pend.data["period_s"], 2.007, places=2)
+        with self.assertRaises(StemError):
+            solve_pendulum(0.0, 9.8)
+        # Non-finite and boolean rejection + zero/negative acceleration + zero-order kinetics
+        with self.assertRaises(StemError):
+            simulate_experiment("physics_motion", {"u": True, "a": 2, "t_max": 5})
+        with self.assertRaises(StemError):
+            simulate_experiment("physics_motion", {"u": float("nan"), "a": 2, "t_max": 5})
+        with self.assertRaises(StemError):
+            simulate_experiment("physics_motion", {"u": 0, "a": float("inf"), "t_max": 5})
+        zero_a = simulate_experiment("physics_motion", {"u": 4, "a": 0, "t_max": 3})
+        self.assertEqual(zero_a.data["trend"], "uniform velocity")
+        self.assertEqual(zero_a.data["final"]["x"], 12.0)
+        neg_a = simulate_experiment("physics_motion", {"u": 10, "a": -2, "t_max": 4})
+        self.assertEqual(neg_a.data["trend"], "decelerating")
+        self.assertEqual(neg_a.data["final"]["v"], 2.0)
+        zero_ord = simulate_experiment("chemistry_kinetics", {"order": 0, "rate_constant": 0.5, "initial_conc": 4.0, "t_max": 4.0})
+        self.assertEqual(zero_ord.data["half_life"], 4.0)
+        self.assertEqual(zero_ord.data["series"][-1]["concentration"], 2.0)
+
 
 class StemApiTests(unittest.TestCase):
     def setUp(self):
@@ -191,6 +278,235 @@ class StemApiTests(unittest.TestCase):
             json={"problem_type": "matrix_multiply", "matrix_a": [[1, 2]], "matrix_b": [[3, 4]]},
         )
         self.assertEqual(mat_bad.status_code, 422)
+
+        sim1 = self.client.post(
+            "/api/stem/simulate",
+            headers={"X-Requested-With": "saarthi", "Idempotency-Key": "sim-1"},
+            json={"experiment_type": "physics_motion", "params": {"u": 0, "a": 2, "t_max": 5}},
+        )
+        self.assertEqual(sim1.status_code, 200)
+        self.assertFalse(sim1.json()["duplicate"])
+        self.assertEqual(sim1.json()["data"]["final"]["x"], 25.0)
+        sim2 = self.client.post(
+            "/api/stem/simulate",
+            headers={"X-Requested-With": "saarthi", "Idempotency-Key": "sim-1"},
+            json={"experiment_type": "physics_motion", "params": {"u": 0, "a": 2, "t_max": 5}},
+        )
+        self.assertEqual(sim2.json()["interaction_id"], sim1.json()["interaction_id"])
+        self.assertTrue(sim2.json()["duplicate"])
+        # Same idempotency key with DIFFERENT parameters -> 409 Conflict
+        sim_conflict = self.client.post(
+            "/api/stem/simulate",
+            headers={"X-Requested-With": "saarthi", "Idempotency-Key": "sim-1"},
+            json={"experiment_type": "physics_motion", "params": {"u": 5, "a": 2, "t_max": 5}},
+        )
+        self.assertEqual(sim_conflict.status_code, 409)
+
+        # Real API dispatch for all 6 new conics, vectors & mechanics solvers + assumptions + invalid guards
+        hdr = {"X-Requested-With": "saarthi"}
+        self.assertEqual(self.client.post("/api/stem/solve", headers=hdr, json={"problem_type": "math_circle", "h": 2, "k": 3, "r": 5}).status_code, 200)
+        self.assertEqual(self.client.post("/api/stem/solve", headers=hdr, json={"problem_type": "math_parabola", "a": 2, "orientation": "y2=4ax"}).status_code, 200)
+        self.assertEqual(self.client.post("/api/stem/solve", headers=hdr, json={"problem_type": "math_vectors", "v1": [1, 0, 0], "v2": [0, 1, 0]}).status_code, 200)
+        proj = self.client.post("/api/stem/solve", headers=hdr, json={"problem_type": "physics_projectile", "u": 20, "angle_deg": 30, "g": 10})
+        self.assertEqual(proj.status_code, 200)
+        self.assertIn("assumptions", proj.json()["data"])
+        inc = self.client.post("/api/stem/solve", headers=hdr, json={"problem_type": "physics_inclined_plane", "mass_kg": 10, "angle_deg": 30, "mu": 0.2, "g": 10})
+        self.assertEqual(inc.status_code, 200)
+        self.assertTrue(any("static and kinetic" in a.lower() for a in inc.json()["data"]["assumptions"]))
+        pend = self.client.post("/api/stem/solve", headers=hdr, json={"problem_type": "physics_pendulum", "length_m": 1.0, "g": 9.8})
+        self.assertEqual(pend.status_code, 200)
+        self.assertIn("assumptions", pend.json()["data"])
+        # Invalid angle -> 422; unapproved topic_id on simulate -> 404
+        self.assertEqual(self.client.post("/api/stem/solve", headers=hdr, json={"problem_type": "physics_projectile", "u": 20, "angle_deg": 90}).status_code, 422)
+        self.assertEqual(self.client.post("/api/stem/simulate", headers=hdr, json={"experiment_type": "physics_motion", "topic_id": 9999, "params": {"u": 0, "a": 2, "t_max": 5}}).status_code, 404)
+
+        # Real API dispatch & reference checks for the 8 remaining STEM solvers
+        el = self.client.post("/api/stem/solve", headers=hdr, json={"problem_type": "math_ellipse", "h": 1, "k": -2, "a": 5, "b": 3, "orientation": "horizontal"})
+        self.assertEqual(el.status_code, 200)
+        self.assertAlmostEqual(el.json()["data"]["eccentricity"], 0.8, places=4)
+        self.assertEqual(el.json()["data"]["foci"], [[-3.0, -2.0], [5.0, -2.0]])
+
+        hyp = self.client.post("/api/stem/solve", headers=hdr, json={"problem_type": "math_hyperbola", "h": 0, "k": 0, "a": 3, "b": 4, "orientation": "horizontal"})
+        self.assertEqual(hyp.status_code, 200)
+        self.assertAlmostEqual(hyp.json()["data"]["c"], 5.0, places=4)
+        self.assertIn("asymptotes", hyp.json()["data"])
+
+        integ_indef = self.client.post("/api/stem/solve", headers=hdr, json={"problem_type": "math_integral", "coefficients": [2, 0, 3]})
+        self.assertEqual(integ_indef.status_code, 200)
+        self.assertIn("+ C", integ_indef.json()["answer"])
+
+        integ_def = self.client.post("/api/stem/solve", headers=hdr, json={"problem_type": "math_integral", "coefficients": [0, 0, 3], "lower": 0, "upper": 2})
+        self.assertEqual(integ_def.status_code, 200)
+        self.assertAlmostEqual(integ_def.json()["data"]["definite_value"], 8.0, places=6)
+
+        pl = self.client.post("/api/stem/solve", headers=hdr, json={"problem_type": "math_plane_distance", "point": [1, 2, 3], "normal": [2, -1, 2], "d": 3})
+        self.assertEqual(pl.status_code, 200)
+        self.assertAlmostEqual(pl.json()["data"]["distance"], 3.0, places=6)
+        # Zero normal -> 422
+        self.assertEqual(self.client.post("/api/stem/solve", headers=hdr, json={"problem_type": "math_plane_distance", "point": [0, 0, 0], "normal": [0, 0, 0], "d": 1}).status_code, 422)
+
+        we = self.client.post("/api/stem/solve", headers=hdr, json={"problem_type": "physics_work_energy", "mass_kg": 2, "force_n": 10, "distance_m": 5, "angle_deg": 60, "speed_ms": 4, "height_m": 3, "g": 10})
+        self.assertEqual(we.status_code, 200)
+        self.assertAlmostEqual(we.json()["data"]["work_j"], 25.0, places=4)
+        self.assertAlmostEqual(we.json()["data"]["ke_j"], 16.0, places=4)
+        self.assertAlmostEqual(we.json()["data"]["pe_j"], 60.0, places=4)
+        self.assertAlmostEqual(we.json()["data"]["mechanical_energy_j"], 76.0, places=4)
+
+        cm = self.client.post("/api/stem/solve", headers=hdr, json={"problem_type": "physics_circular_motion", "mass_kg": 2, "radius_m": 4, "speed_ms": 8})
+        self.assertEqual(cm.status_code, 200)
+        self.assertAlmostEqual(cm.json()["data"]["omega_rad_s"], 2.0, places=4)
+        self.assertAlmostEqual(cm.json()["data"]["a_c_ms2"], 16.0, places=4)
+        self.assertAlmostEqual(cm.json()["data"]["f_c_n"], 32.0, places=4)
+
+        gr = self.client.post("/api/stem/solve", headers=hdr, json={"problem_type": "physics_gravitation", "mass1_kg": 1e10, "mass2_kg": 10, "distance_m": 10})
+        self.assertEqual(gr.status_code, 200)
+        self.assertLess(gr.json()["data"]["potential_energy_j"], 0)
+        self.assertEqual(self.client.post("/api/stem/solve", headers=hdr, json={"problem_type": "physics_gravitation", "mass1_kg": 10, "mass2_kg": 10, "distance_m": 0}).status_code, 422)
+
+        at = self.client.post("/api/stem/solve", headers=hdr, json={"problem_type": "physics_atwood", "m1_kg": 6, "m2_kg": 4, "g": 10})
+        self.assertEqual(at.status_code, 200)
+        self.assertAlmostEqual(at.json()["data"]["acceleration_ms2"], 2.0, places=4)
+        self.assertAlmostEqual(at.json()["data"]["tension_n"], 48.0, places=4)
+        self.assertEqual(len(at.json()["data"]["forces"]), 4)
+
+        # Limits, Continuity, 3D Plane, 3D Line-Plane
+        lim_sym = self.client.post("/api/stem/solve", headers=hdr, json={"problem_type": "math_limit", "expression": "sin(x)/x", "x0": 0})
+        self.assertEqual(lim_sym.status_code, 200)
+        self.assertEqual(lim_sym.json()["data"]["method"], "symbolic")
+        self.assertAlmostEqual(lim_sym.json()["data"]["limit"], 1.0, places=6)
+
+        lim_jump = self.client.post("/api/stem/solve", headers=hdr, json={"problem_type": "math_limit", "expression": "abs(x)/x", "x0": 0})
+        self.assertEqual(lim_jump.status_code, 200)
+        self.assertFalse(lim_jump.json()["data"]["exists"])
+        self.assertAlmostEqual(lim_jump.json()["data"]["lhl"], -1.0, places=4)
+        self.assertAlmostEqual(lim_jump.json()["data"]["rhl"], 1.0, places=4)
+
+        # Unsupported expression -> 422 (never fabricated)
+        self.assertEqual(self.client.post("/api/stem/solve", headers=hdr, json={"problem_type": "math_limit", "expression": "__import__('os')", "x0": 0}).status_code, 422)
+
+        cont_rem = self.client.post("/api/stem/solve", headers=hdr, json={"problem_type": "math_continuity", "expression": "(x**2-1)/(x-1)", "x0": 1})
+        self.assertEqual(cont_rem.status_code, 200)
+        self.assertEqual(cont_rem.json()["data"]["classification"], "removable_discontinuity")
+
+        cont_ok = self.client.post("/api/stem/solve", headers=hdr, json={"problem_type": "math_continuity", "expression": "x**2 + 1", "x0": 2})
+        self.assertEqual(cont_ok.status_code, 200)
+        self.assertEqual(cont_ok.json()["data"]["classification"], "continuous")
+
+        pl3 = self.client.post("/api/stem/solve", headers=hdr, json={"problem_type": "math_3d_plane", "point": [1, 2, 3], "normal": [1, 0, 0], "second_normal": [0, 1, 0]})
+        self.assertEqual(pl3.status_code, 200)
+        self.assertEqual(pl3.json()["data"]["plane_relationship"], "perpendicular")
+        self.assertAlmostEqual(pl3.json()["data"]["angle_between_planes_deg"], 90.0, places=4)
+
+        lp_hit = self.client.post("/api/stem/solve", headers=hdr, json={"problem_type": "math_3d_line_plane", "line_point": [0, 0, 0], "line_dir": [0, 0, 1], "normal": [0, 0, 1], "d": -5})
+        self.assertEqual(lp_hit.status_code, 200)
+        self.assertEqual(lp_hit.json()["data"]["relationship"], "intersects_at_point")
+        self.assertEqual(lp_hit.json()["data"]["intersection"], [0.0, 0.0, 5.0])
+        self.assertAlmostEqual(lp_hit.json()["data"]["angle_deg"], 90.0, places=4)
+
+        lp_par = self.client.post("/api/stem/solve", headers=hdr, json={"problem_type": "math_3d_line_plane", "line_point": [0, 0, 3], "line_dir": [1, 0, 0], "normal": [0, 0, 1], "d": -1})
+        self.assertEqual(lp_par.status_code, 200)
+        self.assertEqual(lp_par.json()["data"]["relationship"], "parallel_to_plane")
+        self.assertAlmostEqual(lp_par.json()["data"]["distance"], 2.0, places=4)
+
+        # Rotational Mechanics: torque/alpha/L/K_rot, moment of inertia & pure rolling, angular momentum conservation
+        tq = self.client.post("/api/stem/solve", headers=hdr, json={"problem_type": "physics_torque_angular", "radius_m": 0.5, "force_n": 20, "angle_deg": 90, "inertia_kgm2": 2, "omega_rads": 3})
+        self.assertEqual(tq.status_code, 200)
+        self.assertAlmostEqual(tq.json()["data"]["torque_nm"], 10.0, places=4)
+        self.assertAlmostEqual(tq.json()["data"]["alpha_rads2"], 5.0, places=4)
+        self.assertAlmostEqual(tq.json()["data"]["angular_momentum_kgm2s"], 6.0, places=4)
+        self.assertAlmostEqual(tq.json()["data"]["rotational_ke_j"], 9.0, places=4)
+
+        moi = self.client.post("/api/stem/solve", headers=hdr, json={"problem_type": "physics_moment_of_inertia", "shape": "solid_sphere", "mass_kg": 5, "radius_m": 2})
+        self.assertEqual(moi.status_code, 200)
+        self.assertAlmostEqual(moi.json()["data"]["inertia_kgm2"], 8.0, places=4)
+        self.assertTrue(moi.json()["data"]["supports_pure_rolling"])
+        self.assertEqual(self.client.post("/api/stem/solve", headers=hdr, json={"problem_type": "physics_moment_of_inertia", "shape": "torus_unknown", "mass_kg": 5, "radius_m": 2}).status_code, 422)
+
+        cons = self.client.post("/api/stem/solve", headers=hdr, json={"problem_type": "physics_angular_conservation", "i1_kgm2": 4, "omega1_rads": 5, "i2_kgm2": 2})
+        self.assertEqual(cons.status_code, 200)
+        self.assertAlmostEqual(cons.json()["data"]["angular_momentum_kgm2s"], 20.0, places=4)
+        self.assertAlmostEqual(cons.json()["data"]["omega2_rads"], 10.0, places=4)
+        self.assertAlmostEqual(cons.json()["data"]["delta_k_j"], 50.0, places=4)
+
+        # Scientific hardening & independent reference checks
+        osc = self.client.post("/api/stem/solve", headers=hdr, json={"problem_type": "math_limit", "expression": "sin(1/x)", "x0": 0})
+        self.assertEqual(osc.status_code, 200)
+        self.assertFalse(osc.json()["data"]["exists"])
+        self.assertEqual(osc.json()["data"]["status"], "inconclusive")
+
+        inv_x = self.client.post("/api/stem/solve", headers=hdr, json={"problem_type": "math_limit", "expression": "1/x", "x0": 0})
+        self.assertEqual(inv_x.status_code, 200)
+        self.assertEqual(inv_x.json()["data"]["lhl_status"], "minus_infinity")
+        self.assertEqual(inv_x.json()["data"]["rhl_status"], "plus_infinity")
+        self.assertFalse(inv_x.json()["data"]["exists"])
+
+        cont_osc = self.client.post("/api/stem/solve", headers=hdr, json={"problem_type": "math_continuity", "expression": "sin(1/x)", "x0": 0})
+        self.assertEqual(cont_osc.json()["data"]["classification"], "discontinuous_indeterminate")
+        cont_inf = self.client.post("/api/stem/solve", headers=hdr, json={"problem_type": "math_continuity", "expression": "1/x", "x0": 0})
+        self.assertEqual(cont_inf.json()["data"]["classification"], "infinite_discontinuity")
+        cont_jmp = self.client.post("/api/stem/solve", headers=hdr, json={"problem_type": "math_continuity", "expression": "abs(x)/x", "x0": 0})
+        self.assertEqual(cont_jmp.json()["data"]["classification"], "jump_discontinuity")
+
+        num_est = self.client.post("/api/stem/solve", headers=hdr, json={"problem_type": "math_limit", "expression": "(x**2-1)/(x-1)", "x0": 1})
+        self.assertEqual(num_est.json()["data"]["method"], "numerical_one_sided")
+        self.assertIn("numerical estimate", num_est.json()["spoken_summary"].lower())
+
+        # Speed cannot be negative in Work/Energy
+        self.assertEqual(self.client.post("/api/stem/solve", headers=hdr, json={"problem_type": "physics_work_energy", "mass_kg": 2, "force_n": 10, "distance_m": 5, "speed_ms": -3}).status_code, 422)
+
+        # Atwood equal masses -> balanced equilibrium (a=0, T=mg=49 N)
+        at_eq = self.client.post("/api/stem/solve", headers=hdr, json={"problem_type": "physics_atwood", "m1_kg": 5, "m2_kg": 5, "g": 9.8})
+        self.assertEqual(at_eq.status_code, 200)
+        self.assertAlmostEqual(at_eq.json()["data"]["acceleration_ms2"], 0.0, places=4)
+        self.assertAlmostEqual(at_eq.json()["data"]["tension_n"], 49.0, places=4)
+
+        # Zero torque when force is parallel to lever arm
+        tq_zero = self.client.post("/api/stem/solve", headers=hdr, json={"problem_type": "physics_torque_angular", "radius_m": 2, "force_n": 15, "angle_deg": 0})
+        self.assertAlmostEqual(tq_zero.json()["data"]["torque_nm"], 0.0, places=4)
+        self.assertEqual(tq_zero.json()["data"]["direction"], "zero torque")
+
+        # Parallel axis theorem check: rod_end / rod_center = (1/3)/(1/12) = 4.0
+        rod_c = self.client.post("/api/stem/solve", headers=hdr, json={"problem_type": "physics_moment_of_inertia", "shape": "rod_center", "mass_kg": 12, "length_m": 2})
+        rod_e = self.client.post("/api/stem/solve", headers=hdr, json={"problem_type": "physics_moment_of_inertia", "shape": "rod_end", "mass_kg": 12, "length_m": 2})
+        self.assertAlmostEqual(rod_c.json()["data"]["inertia_kgm2"], 4.0, places=4)
+        self.assertAlmostEqual(rod_e.json()["data"]["inertia_kgm2"], 16.0, places=4)
+
+        # Line lies completely inside plane
+        lp_in = self.client.post("/api/stem/solve", headers=hdr, json={"problem_type": "math_3d_line_plane", "line_point": [1, 2, 0], "line_dir": [1, 0, 0], "normal": [0, 0, 1], "d": 0})
+        self.assertEqual(lp_in.json()["data"]["relationship"], "lies_in_plane")
+        self.assertAlmostEqual(lp_in.json()["data"]["distance"], 0.0, places=4)
+
+        # Definite integral orientation reversal: ∫[2,0] 3x^2 dx = -8
+        integ_rev = self.client.post("/api/stem/solve", headers=hdr, json={"problem_type": "math_integral", "coefficients": [0, 0, 3], "lower": 2, "upper": 0})
+        self.assertAlmostEqual(integ_rev.json()["data"]["definite_value"], -8.0, places=6)
+
+        # Phase 4: Exact symbolic polynomial derivative, second derivative, tangent line, critical points & monotonicity
+        # f(x) = x^3 - 3x -> coeffs [0, -3, 0, 1]
+        # f'(x) = 3x^2 - 3 -> critical points x=-1 (local max, y=2), x=1 (local min, y=-2)
+        # f''(x) = 6x
+        # Monotonicity: (-∞, -1) increasing, (-1, 1) decreasing, (1, +∞) increasing
+        # Tangent at x=2: f(2)=2, f'(2)=9 -> y = 9x - 16
+        cub = self.client.post("/api/stem/solve", headers=hdr, json={"problem_type": "math_derivative", "coefficients": [0, -3, 0, 1], "evaluate_at": 2})
+        self.assertEqual(cub.status_code, 200)
+        cd = cub.json()["data"]
+        self.assertEqual(cd["method"], "exact_symbolic_polynomial")
+        self.assertEqual(cd["second_derivative"], "6x")
+        self.assertEqual(cd["tangent_line"], "y = 9x - 16")
+        self.assertEqual(cd["critical_points_status"], "closed_form")
+        self.assertEqual(len(cd["critical_points"]), 2)
+        self.assertEqual(cd["critical_points"][0]["x"], -1.0)
+        self.assertEqual(cd["critical_points"][0]["classification"], "local_maximum")
+        self.assertEqual(cd["critical_points"][1]["x"], 1.0)
+        self.assertEqual(cd["critical_points"][1]["classification"], "local_minimum")
+        self.assertEqual([m["behaviour"] for m in cd["monotonic_intervals"]], ["increasing", "decreasing", "increasing"])
+
+        # Inflection point: f(x) = x^3 -> coeffs [0, 0, 0, 1] -> f''(0)=0, sign doesn't change -> stationary_inflection_or_saddle
+        inf_pt = self.client.post("/api/stem/solve", headers=hdr, json={"problem_type": "math_derivative", "coefficients": [0, 0, 0, 1]})
+        self.assertEqual(inf_pt.json()["data"]["critical_points"][0]["classification"], "stationary_inflection_or_saddle")
+
+        # Higher degree (x^4 - 4x^2 -> degree 4, f' degree 3) fails closed on closed-form critical points
+        deg4 = self.client.post("/api/stem/solve", headers=hdr, json={"problem_type": "math_derivative", "coefficients": [0, 0, -4, 0, 1]})
+        self.assertEqual(deg4.json()["data"]["critical_points_status"], "degree_exceeds_closed_form")
 
     def test_agent_stem_params_sanitizer(self):
         from app.routers.agent import _sanitize_stem_params

@@ -70,7 +70,7 @@ async function say(page: Page, text: string, expected: RegExp) {
 }
 
 test('audio graph intelligence voice exploration on a real approved lesson', async ({ page }) => {
-  test.setTimeout(120_000)
+  test.setTimeout(30_000)
   await fakeVoice(page)
   const email = `e2e.graph.${Date.now()}@example.com`
   expect((await page.request.post('/api/auth/register', { data: { email, password: 'e2e-password-1', display_name: 'Graph Explorer', class_level: 11 }, headers: HDR })).status()).toBe(201)
@@ -95,4 +95,32 @@ test('audio graph intelligence voice exploration on a real approved lesson', asy
   await say(page, 'find the maximum', /global maximum/i)
   await say(page, 'explain it more simply', /In simple words:/i)
   await say(page, 'go back to the starting point', /Point 1 of \d+/i)
+
+  // Verify accessible Web Audio sonification controls on the approved lesson graph
+  const sonifyRegion = page.getByRole('region', { name: /Audio sonification for/i }).first()
+  await expect(sonifyRegion).toBeVisible()
+  await sonifyRegion.getByLabel(/Sonification playback speed/i).selectOption('0.5')
+  await sonifyRegion.getByRole('button', { name: /Play sound graph|Replay sound graph/i }).click()
+  await expect(sonifyRegion.locator('p[role="status"]').first()).toContainText(/Point \d+ of \d+:.*Hz/i)
+  const pauseBtn = sonifyRegion.getByRole('button', { name: /Pause sound/i })
+  if (await pauseBtn.isVisible()) {
+    await pauseBtn.click()
+    await sonifyRegion.getByRole('button', { name: /Resume sound/i }).click()
+  }
+  const stopBtn1 = sonifyRegion.getByRole('button', { name: /Stop sound/i })
+  if (await stopBtn1.isVisible()) await stopBtn1.click()
+
+  // Phase 2: Point navigation & deterministic interval secant slope calculation
+  await sonifyRegion.getByLabel(/Select graph point/i).selectOption('0')
+  await expect(sonifyRegion.locator('p[role="status"]').first()).toContainText(/Point 1 of \d+/i)
+  await sonifyRegion.getByRole('button', { name: /Next point/i }).click()
+  await expect(sonifyRegion.locator('p[role="status"]').first()).toContainText(/Point 2 of \d+/i)
+  await sonifyRegion.getByRole('button', { name: /Previous point/i }).click()
+  await expect(sonifyRegion.locator('p[role="status"]').first()).toContainText(/Point 1 of \d+/i)
+  await sonifyRegion.getByRole('button', { name: /Calculate interval slope/i }).click()
+  await expect(sonifyRegion).toContainText(/average \(secant\) slope/i)
+  await sonifyRegion.getByRole('button', { name: /Play selected interval/i }).click()
+  await expect(sonifyRegion.locator('p[role="status"]').first()).toContainText(/Point \d+ of \d+:.*Hz/i)
+  const stopBtn2 = sonifyRegion.getByRole('button', { name: /Stop sound/i })
+  if (await stopBtn2.isVisible()) await stopBtn2.click()
 })
