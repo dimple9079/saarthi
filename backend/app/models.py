@@ -215,6 +215,8 @@ class Question(Base):
     unit: Mapped[str | None] = mapped_column(String(60), nullable=True)
     explanation: Mapped[str] = mapped_column(Text)
     source_note: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    # Auditable difficulty label ("easy" | "medium" | "hard"); NULL means unclassified until reviewed.
+    difficulty: Mapped[str | None] = mapped_column(String(16), nullable=True)
 
 
 class PracticeAnswer(Base):

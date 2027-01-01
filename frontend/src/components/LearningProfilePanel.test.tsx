@@ -6,7 +6,7 @@ import LearningProfilePanel from './LearningProfilePanel'
 const mockGet = vi.fn()
 vi.mock('../lib/api', () => ({
   api: {
-    get: (...args: unknown[]) => mockGet(...args),
+    get: (url: string) => mockGet(url),
   },
 }))
 
@@ -25,6 +25,28 @@ const base = {
   improvement_delta: null,
 }
 
+const emptyImprovement = {
+  topic_id: 1,
+  topic_title: 'Motion',
+  status: 'insufficient_evidence',
+  confidence: 'none',
+  min_questions_per_phase: 3,
+  baseline: { sample_size: 1, correct: 0, incorrect: 1, accuracy_percent: 0 },
+  followup: { sample_size: 0, correct: 0, incorrect: 0, accuracy_percent: null },
+  delta_percent: null,
+  independent_mastery_proven: false,
+  interventions: { hints_used: 0, hint_events: 0, ai_explanations: 0, diagnostic_events: 0, has_hint_assistance: false },
+  caveat: 'At least 3 distinct questions in baseline and 3 fresh non-overlapping questions in follow-up are required before comparing.',
+  spoken_summary: 'Insufficient evidence on Motion. Baseline has 1 of 3 distinct questions and follow-up has 0 of 3.',
+}
+
+function mockProfileAndImprovement(profile: unknown, improvement: unknown = emptyImprovement) {
+  mockGet.mockImplementation((url?: string) => {
+    if (String(url ?? '').includes('/improvement/')) return Promise.resolve(improvement)
+    return Promise.resolve(profile)
+  })
+}
+
 function renderPanel(userId: number | undefined, topicId: string | undefined, refreshKey = 0) {
   return render(
     <AnnouncerProvider>
@@ -38,7 +60,7 @@ describe('LearningProfilePanel', () => {
   afterEach(() => cleanup())
 
   it('renders insufficient evidence without fabricating percentages', async () => {
-    mockGet.mockResolvedValue({
+    mockProfileAndImprovement({
       ...base,
       evidence_state: 'insufficient_evidence',
       confidence: 'none',
@@ -46,14 +68,14 @@ describe('LearningProfilePanel', () => {
       strategy_reason: 'Not enough learning evidence yet.',
     })
     renderPanel(1, '1')
-    expect(await screen.findByText('Insufficient evidence')).toBeInTheDocument()
+    expect(await screen.findAllByText('Insufficient evidence')).toHaveLength(2)
     expect(screen.getByText('simple')).toBeInTheDocument()
     expect(screen.queryByText(/Baseline score/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/Measured change/i)).not.toBeInTheDocument()
   })
 
   it('renders developing and demonstrated mastery with real score delta', async () => {
-    mockGet.mockResolvedValue({
+    mockProfileAndImprovement({
       ...base,
       evidence_state: 'demonstrated_mastery',
       confidence: 'high',
@@ -74,14 +96,22 @@ describe('LearningProfilePanel', () => {
 
   it('rejects stale responses on topic/account switch and handles errors gracefully', async () => {
     let resolveOld!: (v: unknown) => void
-    mockGet.mockImplementationOnce(() => new Promise((res) => { resolveOld = res }))
-    mockGet.mockResolvedValueOnce({
-      ...base,
-      topic_id: 2,
-      evidence_state: 'developing',
-      confidence: 'medium',
-      recommended_strategy: 'detailed',
-      strategy_reason: 'Developing understanding.',
+    mockGet.mockImplementation((url?: string) => {
+      const u = String(url ?? '')
+      if (u.includes('/improvement/')) return Promise.resolve(emptyImprovement)
+      if (u.endsWith('/profile/1')) return new Promise((res) => { resolveOld = res })
+      if (u.endsWith('/profile/2')) {
+        return Promise.resolve({
+          ...base,
+          topic_id: 2,
+          evidence_state: 'developing',
+          confidence: 'medium',
+          recommended_strategy: 'detailed',
+          strategy_reason: 'Developing understanding.',
+        })
+      }
+      if (u.endsWith('/profile/3')) return Promise.reject(new Error('network'))
+      return Promise.resolve(emptyImprovement)
     })
 
     const { rerender } = renderPanel(1, '1')
@@ -108,7 +138,6 @@ describe('LearningProfilePanel', () => {
     expect(screen.queryByText('Demonstrated mastery')).not.toBeInTheDocument()
 
     // Error state
-    mockGet.mockRejectedValueOnce(new Error('network'))
     rerender(
       <AnnouncerProvider>
         <LearningProfilePanel userId={2} topicId="3" refreshKey={0} />
@@ -120,7 +149,7 @@ describe('LearningProfilePanel', () => {
   it('renders diagnostic misconception cards, empty state, and fires check/strategy callbacks', async () => {
     const onStartCheck = vi.fn()
     const onApplyStrategy = vi.fn()
-    mockGet.mockResolvedValueOnce({
+    mockProfileAndImprovement({
       ...base,
       evidence_state: 'probable_misconception',
       confidence: 'medium',
@@ -160,7 +189,7 @@ describe('LearningProfilePanel', () => {
     expect(onApplyStrategy).toHaveBeenCalledWith('alternative')
 
     // Empty diagnosis state
-    mockGet.mockResolvedValueOnce({
+    mockProfileAndImprovement({
       ...base,
       evidence_state: 'insufficient_evidence',
       confidence: 'none',
@@ -170,5 +199,33 @@ describe('LearningProfilePanel', () => {
     })
     renderPanel(2, '1')
     expect(await screen.findByText(/No suspected misconceptions yet/i)).toBeInTheDocument()
+  })
+
+  it('renders learning improvement comparison with honest caveat when sufficient evidence exists', async () => {
+    mockProfileAndImprovement(
+      {
+        ...base,
+        evidence_state: 'developing',
+        confidence: 'medium',
+        recommended_strategy: 'detailed',
+        strategy_reason: 'Developing.',
+      },
+      {
+        ...emptyImprovement,
+        status: 'improvement_observed',
+        confidence: 'low',
+        baseline: { sample_size: 3, correct: 1, incorrect: 2, accuracy_percent: 33.3 },
+        followup: { sample_size: 3, correct: 3, incorrect: 0, accuracy_percent: 100 },
+        delta_percent: 66.7,
+        interventions: { hints_used: 2, hint_events: 2, ai_explanations: 1, diagnostic_events: 1, has_hint_assistance: true },
+        caveat: 'Early learning signal based on persisted practice attempts — not proof of mastery. Hints were used on this topic, so performance is not labeled as independent mastery.',
+      },
+    )
+    renderPanel(1, '1')
+    expect(await screen.findByText('Improvement observed')).toBeInTheDocument()
+    expect(screen.getByText('33%')).toBeInTheDocument()
+    expect(screen.getByText('100%')).toBeInTheDocument()
+    expect(screen.getByText('+67%')).toBeInTheDocument()
+    expect(screen.getByText(/not labeled as independent mastery/i)).toBeInTheDocument()
   })
 })

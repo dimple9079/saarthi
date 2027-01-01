@@ -92,6 +92,42 @@ const STATE_META: Record<UnderstandingProfileData['evidence_state'], { label: st
   },
 }
 
+export interface LearningImprovementData {
+  topic_id: number
+  topic_title: string | null
+  status:
+    | 'insufficient_evidence'
+    | 'early_positive_signal'
+    | 'improvement_observed'
+    | 'no_measurable_improvement'
+    | 'performance_declined'
+  confidence: 'none' | 'low' | 'medium'
+  min_questions_per_phase: number
+  baseline: { sample_size: number; correct: number; incorrect: number; accuracy_percent: number | null; sources?: string[] }
+  followup: { sample_size: number; correct: number; incorrect: number; accuracy_percent: number | null; sources?: string[] }
+  reason_code?: string
+  difficulty_comparability?: string
+  delta_percent: number | null
+  independent_mastery_proven: boolean
+  interventions: {
+    hints_used: number
+    hint_events: number
+    ai_explanations: number
+    diagnostic_events: number
+    has_hint_assistance: boolean
+  }
+  caveat: string
+  spoken_summary: string
+}
+
+const IMPROVEMENT_LABEL: Record<LearningImprovementData['status'], string> = {
+  insufficient_evidence: 'Insufficient evidence',
+  early_positive_signal: 'Early positive signal',
+  improvement_observed: 'Improvement observed',
+  no_measurable_improvement: 'No measurable improvement',
+  performance_declined: 'Performance declined',
+}
+
 interface Props {
   userId: number | undefined
   topicId: string | undefined
@@ -103,6 +139,7 @@ interface Props {
 export default function LearningProfilePanel({ userId, topicId, refreshKey, onStartCheck, onApplyStrategy }: Props) {
   const announce = useAnnounce()
   const [profile, setProfile] = useState<UnderstandingProfileData | null>(null)
+  const [improvement, setImprovement] = useState<LearningImprovementData | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [challengeCat, setChallengeCat] = useState<string | null>(null)
@@ -114,12 +151,18 @@ export default function LearningProfilePanel({ userId, topicId, refreshKey, onSt
     const reqId = ++reqIdRef.current
     // Immediately clear stale profile so another student's or topic's data is never shown.
     setProfile(null)
+    setImprovement(null)
     setError(null)
     if (!userId || !topicId) {
       setLoading(false)
       return
     }
     setLoading(true)
+    void api.get<LearningImprovementData>(`/api/ai-teacher/improvement/${topicId}`)
+      .then((imp) => {
+        if (reqId === reqIdRef.current) setImprovement(imp)
+      })
+      .catch(() => { /* improvement summary is optional; profile still renders */ })
     void api.get<UnderstandingProfileData>(`/api/ai-teacher/profile/${topicId}`)
       .then((res) => {
         if (reqId !== reqIdRef.current) return
@@ -201,6 +244,50 @@ export default function LearningProfilePanel({ userId, topicId, refreshKey, onSt
                 </div>
               )}
             </dl>
+          )}
+
+          {improvement && (
+            <div className="pt-2 border-t border-[var(--line)] space-y-2" aria-labelledby="improvement-heading">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 id="improvement-heading" className="font-semibold">Learning improvement evidence</h3>
+                <span className="text-xs font-medium">
+                  Status: <strong>{IMPROVEMENT_LABEL[improvement.status]}</strong> · Confidence: <strong className="capitalize">{improvement.confidence}</strong>
+                </span>
+              </div>
+              {(improvement.baseline.sample_size > 0 || improvement.followup.sample_size > 0) && (
+                <dl className="grid gap-2 sm:grid-cols-3 text-xs">
+                  <div>
+                    <dt className="eyebrow !text-[0.65rem]">
+                      Baseline ({improvement.baseline.sample_size} Q{improvement.baseline.sources?.length ? ` · ${improvement.baseline.sources.join('/')}` : ''})
+                    </dt>
+                    <dd className="font-semibold">
+                      {improvement.baseline.accuracy_percent !== null ? `${Math.round(improvement.baseline.accuracy_percent)}%` : '—'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="eyebrow !text-[0.65rem]">
+                      Follow-up ({improvement.followup.sample_size} Q{improvement.followup.sources?.length ? ` · ${improvement.followup.sources.join('/')}` : ''})
+                    </dt>
+                    <dd className="font-semibold">
+                      {improvement.followup.accuracy_percent !== null ? `${Math.round(improvement.followup.accuracy_percent)}%` : '—'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="eyebrow !text-[0.65rem]">Change</dt>
+                    <dd className="font-semibold">
+                      {improvement.delta_percent !== null ? `${improvement.delta_percent > 0 ? '+' : ''}${Math.round(improvement.delta_percent)}%` : '— (not comparable)'}
+                    </dd>
+                  </div>
+                </dl>
+              )}
+              {improvement.status === 'insufficient_evidence' && (
+                <p className="text-muted text-xs">{improvement.spoken_summary}</p>
+              )}
+              <p className="text-xs text-muted">
+                Interventions recorded: {improvement.interventions.hints_used} hints · {improvement.interventions.ai_explanations} AI explanations · {improvement.interventions.diagnostic_events} diagnostic events.
+              </p>
+              <p className="text-xs text-muted">{improvement.caveat}</p>
+            </div>
           )}
 
           <div className="pt-2 border-t border-[var(--line)]">

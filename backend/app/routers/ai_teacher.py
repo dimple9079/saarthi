@@ -11,6 +11,11 @@ from sqlalchemy.orm.attributes import flag_modified
 
 from app import ratelimit
 from app.adaptive import compute_adaptive_summary
+from app.ai.improvement import (
+    LearningImprovementReport,
+    compute_improvement_summary,
+    compute_topic_improvement,
+)
 from app.ai.llm import get_provider
 from app.ai.personalize import (
     DiagnosticCategory,
@@ -96,6 +101,26 @@ class AskOut(BaseModel):
 
 class StatusOut(BaseModel):
     configured: bool
+
+
+@router.get("/improvement/summary", response_model=list[LearningImprovementReport])
+def teacher_improvement_summary(
+    db: Session = Depends(get_db),
+    user: User = Depends(require_student),
+) -> list[LearningImprovementReport]:
+    return compute_improvement_summary(db, user)
+
+
+@router.get("/improvement/{topic_id}", response_model=LearningImprovementReport)
+def teacher_topic_improvement(
+    topic_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_student),
+) -> LearningImprovementReport:
+    topic = db.get(Topic, topic_id)
+    if topic is None or not topic_has_approved_content(db, topic.id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Topic not found.")
+    return compute_topic_improvement(db, user, topic.id)
 
 
 @router.get("/profile/{topic_id}", response_model=UnderstandingProfile)

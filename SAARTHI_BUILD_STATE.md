@@ -590,8 +590,92 @@
   - Live Chromium E2E (live FastAPI + PostgreSQL 18): **`4/4` passed (`13.9s`)** — `e2e/socratic-continuity.spec.ts` (`3.1s`), `e2e/socratic-teaching.spec.ts` (`3.0s`), `e2e/diagnostic-lifecycle.spec.ts` (`4.3s`), `e2e/learning-profile.spec.ts` (`2.4s`).
   - **Direct PostgreSQL 18 audit proof:** `PG_SOC_SESSION: ('m832.a.1798770544274@saarthi.app', 'completed', 3)`, `PG_SOC_HINTS_USED: 3`, `PG_SOC_HINT_EVENTS: 3`, `PG_SOC_PRACTICE: 1`, `CLEANED_USERS: 7`.
 
+## Milestone 8.4 — Measurable Learning Improvement
+
+- **Zero new migrations / zero duplicate evidence tables:** Reuses existing `PracticeAnswer`, `HintEvent`, `TopicProgress`, `AIQueryLog`, and `DiagnosticEvent` tables (Alembic remains single linear head `e1f2a3b4c5d6`).
+- `backend/app/ai/improvement.py` (new): Evidence-based `compute_topic_improvement()` and `compute_improvement_summary()` analyzer:
+  - Enforces minimum **3 distinct questions** in baseline AND **3 fresh non-overlapping distinct questions** in follow-up before showing a directional comparison (`insufficient_evidence` with `delta_percent=None` otherwise — zero fabricated scores!).
+  - Distinguishes all 5 classifications: `insufficient_evidence`, `early_positive_signal`, `improvement_observed`, `no_measurable_improvement`, and `performance_declined`.
+  - Tracks real interventions (`hints_used`, `hint_events`, `ai_explanations`, `diagnostic_events`, `has_hint_assistance`) and misconception state counts.
+  - Explicitly refuses to label hint-assisted or small-sample gains as proof of independent mastery or causal teaching effectiveness (`independent_mastery_proven=False`).
+- `backend/app/routers/ai_teacher.py`: Added authenticated student-isolated `GET /api/ai-teacher/improvement/summary` and `GET /api/ai-teacher/improvement/{topic_id}` (`404` on unapproved topics).
+- `backend/app/ai/tools.py`: Added controlled read-only `learning_improvement` tool to `TOOL_REGISTRY` reusing `compute_topic_improvement()`.
+- `frontend/src/components/LearningProfilePanel.tsx`: Added accessible **`Learning improvement evidence`** subsection displaying status, confidence, baseline/follow-up/delta (only when sample criteria are met), intervention counts, and explicit non-causal/hint caveats.
+- `backend/tests/test_learning_improvement.py` (new): Verified all 5 classifications, non-overlapping follow-up enforcement, hint-assistance caveat, intervention counts, student isolation, unapproved topic `404`, and `learning_improvement` agent tool.
+- `frontend/src/components/LearningProfilePanel.test.tsx`: Updated mock routing and added test verifying `improvement_observed` comparison + hint caveat.
+- **Verification:**
+  - Alembic PostgreSQL 18 head: `e1f2a3b4c5d6 (head)` (single linear head, unchanged).
+  - Backend regression (13 suites, SQLite in-memory): **`57/57` passed (`2.140s`)**.
+  - Frontend production build (`tsc -b && vite build`): Exit **`0`** (`84` modules, `403 ms`).
+  - Frontend Vitest: **`39/39` files, `515/515` tests passed** (`LearningProfilePanel.test.tsx`: `5/5` in `1.49s`; other `38/38` files / `510/510` passed in the same run).
+
+## Milestone 8.4.1 — Assessment Evidence Integration
+
+- `backend/app/ai/improvement.py`: Extended `compute_topic_improvement()` & `compute_improvement_summary()` to consume persisted item-level results from `AssessmentAttempt.answers` alongside `PracticeAnswer` (zero new migrations, zero duplicate tables):
+  - Strictly filters to approved `Question` IDs belonging to `topic_id`.
+  - Rejects aggregate-only `AssessmentAttempt` rows (empty `answers` or missing boolean `is_correct` are never inferred from `score`/`total`).
+  - Deduplicates distinct `question_id`s across both sources and enforces strictly non-overlapping baseline vs follow-up.
+  - Added machine-readable `reason_code` (`insufficient_baseline` | `insufficient_followup` | `mixed_evidence_sources` | `comparable_items`), `difficulty_comparability="not_tracked"` (honest: `Question` has no difficulty column), and per-phase `sources` (`["practice"]` / `["assessment"]`).
+  - Keeps `confidence="low"` when sources differ (`mixed_evidence_sources`) or hints were used, and always keeps `independent_mastery_proven=False`.
+- `frontend/src/components/LearningProfilePanel.tsx`: Displays per-phase evidence sources (`practice` / `assessment`) alongside sample size and accuracy.
+- `backend/tests/test_learning_improvement.py`: Added `test_assessment_item_evidence_and_aggregate_only_rejection` verifying aggregate-only rejection, unapproved/overlap exclusion, `mixed_evidence_sources`, `confidence="low"`, and `difficulty_comparability="not_tracked"`.
+- **Verification:**
+  - Backend regression (13 suites, SQLite in-memory): **`58/58` passed (`2.169s`)**.
+  - Frontend production build (`tsc -b && vite build`): Exit **`0`** (`84` modules, `407 ms`).
+  - Frontend Vitest (`LearningProfilePanel.test.tsx`): **`5/5` passed (`1.54s`)**.
+  - **Live PostgreSQL 18 + FastAPI proof (Topic 1):**
+    - Baseline: `3` approved `practice` questions (`0/3 = 0.0%`, `sources: ["practice"]`).
+    - Intervention: `1` idempotent Socratic hint (`hints_used: 1`, `hint_events: 1`).
+    - Follow-up: `5` approved `assessment` questions via `POST /api/topics/1/assessment` (`2/5 = 40.0%`, `sources: ["assessment"]`).
+    - API payload: `status="improvement_observed"`, `delta_percent=40.0`, `reason_code="mixed_evidence_sources"`, `confidence="low"`, `difficulty_comparability="not_tracked"`, `independent_mastery_proven=False`; `CLEANED_M841: 1`.
+
+## Milestone 8.4.2 — Strict Learning Comparison Integrity
+
+- **Correction applied:** In `backend/app/ai/improvement.py`, whenever `baseline.sources != followup.sources` (`mixed_evidence_sources`), the API **no longer computes a directional `delta_percent`**. It returns `status="insufficient_evidence"`, `confidence="none"`, `reason_code="mixed_evidence_sources"`, `delta_percent=None`, `difficulty_comparability="not_tracked"`, and `independent_mastery_proven=False`, while **preserving both phases' raw sample sizes, counts, accuracy, and sources** for transparency. Same-source comparisons remain capped at `confidence="low"` while question difficulty metadata is not tracked.
+- `frontend/src/components/LearningProfilePanel.tsx`: Shows raw baseline/follow-up sample sizes, accuracy, and sources whenever `sample_size > 0`, displaying **`— (not comparable)`** when `delta_percent === null`.
+- `backend/tests/test_learning_improvement.py`: Updated `test_assessment_item_evidence_and_aggregate_only_rejection` to assert `status="insufficient_evidence"`, `confidence="none"`, `delta_percent=None`, and preserved raw accuracies (`0.0%` vs `100.0%`).
+- **Verification:**
+  - Backend regression (13 suites, SQLite in-memory): **`58/58` passed (`5.714s`)**.
+  - Frontend production build (`tsc -b && vite build`): Exit **`0`** (`84` modules, `468 ms`).
+  - Full frontend Vitest: **`39/39` files, `515/515` tests passed (`18.33s`)**.
+  - **Live PostgreSQL 18 + FastAPI proof (Topic 1):** `status="insufficient_evidence"`, `confidence="none"`, `reason_code="mixed_evidence_sources"`, `difficulty_comparability="not_tracked"`, `baseline=0.0% (0/3 practice)`, `followup=40.0% (2/5 assessment)`, **`delta_percent=null`**, `independent_mastery_proven=False`; `CLEANED_M842: 1`.
+
+## Milestone 8.4.3 — Difficulty-aware Learning Comparison
+
+- `backend/app/models.py` + `backend/alembic/versions/f2a3b4c5d6e7_question_difficulty.py`: Added nullable `Question.difficulty` (`"easy" | "medium" | "hard" | NULL`, revising `e1f2a3b4c5d6 → f2a3b4c5d6e7 (head)`). **Zero existing questions were auto-classified** — PostgreSQL 18 confirms `PG_APPROVED_Q_TOTAL: 88 CLASSIFIED: 0`.
+- `backend/app/ai/improvement.py`: Enforced strict 4-gate comparison eligibility for **both** mixed-source and same-source comparisons:
+  1. `>= 3` distinct approved questions in baseline and `>= 3` fresh non-overlapping approved questions in follow-up (`insufficient_baseline` / `insufficient_followup`).
+  2. Matching evidence sources (`mixed_evidence_sources`).
+  3. Reviewed `difficulty` present on every item in both phases (`difficulty_unclassified`, `difficulty_comparability="not_tracked"`).
+  4. Comparable mean difficulty distribution (`abs(mean_b - mean_f) <= 0.5`; otherwise `difficulty_mismatch`, `difficulty_comparability="not_comparable"`).
+  - Returns `status="insufficient_evidence"`, `confidence="none"`, `delta_percent=None` when any gate fails, while preserving raw `baseline`/`followup` sample sizes, accuracy, sources, and `difficulty_counts`. Always keeps `independent_mastery_proven=False`.
+- `backend/tests/test_learning_improvement.py`: Added `test_unclassified_and_mismatched_difficulty_block_delta` verifying unclassified same-source (`difficulty_unclassified`), easy-vs-hard (`difficulty_mismatch`), and comparable medium-vs-medium (`comparable_items`, `difficulty_comparability="comparable"`).
+- **Verification:**
+  - Alembic PostgreSQL 18 migration: upgraded `e1f2a3b4c5d6 → f2a3b4c5d6e7 (head)` (single linear head).
+  - Backend regression (13 suites, SQLite in-memory): **`59/59` passed (`2.841s`)**.
+  - Frontend production build (`tsc -b && vite build`): Exit **`0`** (`84` modules, `537 ms`).
+  - Live PostgreSQL 18 audit: `PG_APPROVED_Q_TOTAL: 88 CLASSIFIED: 0`.
+- **Content-review requirements (all 11 approved topics):**
+  - Each approved topic currently has `3` approved `practice` + `5` approved `assessment` questions (`88` total, all `difficulty=NULL`).
+  - For valid same-source directional comparisons, reviewers must: (a) classify `difficulty` (`easy`/`medium`/`hard`) on existing questions, and (b) author/approve **`+3` practice questions per topic** (for `practice` vs `practice`) and/or **`+1` assessment question per topic** (for `assessment` vs `assessment`).
+
+## Milestone 8.4.4 — Difficulty Distribution Integrity
+
+- `backend/app/ai/improvement.py`: Replaced mean-only difficulty gap check with normalized **Total Variation Distance (TVD)**: `0.5 * sum(|p_b(d) - p_f(d)|) <= 0.20` across `("easy", "medium", "hard")`.
+  - Rejects same-mean, different-shape distributions (e.g., `3M` vs `1E+1M+1H`, mean `2.0` vs `2.0`, **`TVD = 0.667`** → `insufficient_evidence`, `reason_code="difficulty_mismatch"`, `difficulty_comparability="not_comparable"`, `delta_percent=None`).
+  - Rejects easy-heavy vs medium-heavy (`2E+1M` vs `1E+2M`, `TVD = 0.333`) and medium-heavy vs hard-heavy (`2M+1H` vs `1M+2H`, `TVD = 0.333`).
+  - Accepts identical normalized proportions across different sample sizes (`1E+1M+1H` vs `2E+2M+2H`, **`TVD = 0.0`** → `comparable`).
+  - Always preserves raw `baseline`/`followup` counts, accuracy, sources, and `difficulty_counts`, and always keeps `independent_mastery_proven=False`.
+- `backend/tests/test_learning_improvement.py`: Extended `test_unclassified_and_mismatched_difficulty_block_delta` with same-mean (`TVD=0.667`), easy-vs-medium (`TVD=0.333`), medium-vs-hard (`TVD=0.333`), and proportional different-sample-size (`3` vs `6`, `TVD=0.0`) assertions.
+- **Verification:**
+  - Alembic PostgreSQL 18 head: `f2a3b4c5d6e7 (head)` (single linear head).
+  - Existing approved questions audit: `PG_APPROVED_Q_TOTAL: 88 CLASSIFIED: 0` (preserved unchanged).
+  - Backend regression (13 suites, SQLite in-memory): **`59/59` passed (`6.384s`)**.
+  - Frontend production build (`tsc -b && vite build`): Exit **`0`** (`84` modules, `448 ms`).
+  - Full frontend Vitest: **`39/39` files, `515/515` tests passed (`19.04s`)**.
+
 ## Next Concrete Task
 
-1. Review and commit Milestone 8.3.2 changes (`7` files: 4 modified + 3 new) on `integration/dec30-recovery` when ready.
+1. Review and commit Milestone 8.4–8.4.4 changes (`9` files: 6 modified + 3 new) on `integration/dec30-recovery` when ready.
 2. Execute the **manual NVDA / JAWS / Windows speech / Braille display / embosser / blind-student usability checklist** above.
 3. Complete independent subject-teacher review for the 4 review-gated showcase chapters (`Current Electricity`, `Straight Lines`, `Chemical Bonding and Molecular Structure`, `Cell: The Unit of Life`) and `Electrochemistry` (Daniell cell).
