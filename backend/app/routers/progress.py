@@ -7,6 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
 from app.adaptive import AdaptiveSummary, compute_adaptive_summary
+from app.ai.remediation import RemediationPlan, build_remediation_plan
 from app.content_access import approved_content, count_approved_topics, topic_has_approved_content, topic_ids_with_approved_content
 from app.db import get_db
 from app.deps import require_student
@@ -89,6 +90,14 @@ def summary(db: Session = Depends(get_db), user: User = Depends(require_student)
 def adaptive_summary(db: Session = Depends(get_db), user: User = Depends(require_student)):
     """Compute live adaptive learning diagnosis and explainable revision recommendations from persisted evidence."""
     return compute_adaptive_summary(db, user)
+
+
+@router.get("/topics/{topic_id}/remediation", response_model=RemediationPlan)
+def topic_remediation_plan(topic_id: int, db: Session = Depends(get_db), user: User = Depends(require_student)):
+    """Return a student-isolated, evidence-driven remediation plan and next non-overlapping approved question."""
+    if not topic_has_approved_content(db, topic_id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Topic not found.")
+    return build_remediation_plan(db, user, topic_id)
 
 
 @router.post("/topics/{topic_id}/complete", status_code=200)

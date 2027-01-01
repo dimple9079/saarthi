@@ -19,6 +19,7 @@ from datetime import UTC, datetime
 from app.adaptive import compute_adaptive_summary
 from app.ai import teacher as ai_teacher
 from app.ai.improvement import compute_topic_improvement
+from app.ai.remediation import build_remediation_plan
 from app.curriculum_readiness import build_curriculum_readiness
 from app.ai.personalize import build_understanding_profile, diagnose_misconceptions, format_profile_for_prompt
 from app.ai.socratic import build_socratic_hint
@@ -395,6 +396,12 @@ def _run_learning_improvement(db: Session, user: User, args: BaseModel) -> dict:
     return compute_topic_improvement(db, user, t.id).model_dump()
 
 
+def _run_remediation_plan(db: Session, user: User, args: BaseModel) -> dict:
+    a = args  # type: TopicToolArgs
+    t = _require_approved_topic(db, a.topic_id)
+    return build_remediation_plan(db, user, t.id).model_dump()
+
+
 def _run_curriculum_readiness(db: Session, _user: User, _args: BaseModel) -> dict:
     rep = build_curriculum_readiness(db)
     return {
@@ -431,6 +438,7 @@ TOOL_REGISTRY: dict[str, ToolSpec] = {
     "teacher_explain": ToolSpec("teacher_explain", "reversible", TeacherExplainToolArgs, _run_teacher_explain),
     "diagnose_misconception": ToolSpec("diagnose_misconception", "read_only", TopicToolArgs, _run_diagnose_misconception),
     "learning_improvement": ToolSpec("learning_improvement", "read_only", TopicToolArgs, _run_learning_improvement),
+    "remediation_plan": ToolSpec("remediation_plan", "read_only", TopicToolArgs, _run_remediation_plan),
     "socratic_hint": ToolSpec("socratic_hint", "reversible", SocraticHintToolArgs, _run_socratic_hint),
     "stem_solve": ToolSpec("stem_solve", "reversible", StemToolArgs, _run_stem_solve),
     "practice_question": ToolSpec("practice_question", "reversible", TopicToolArgs, _run_practice_question),
