@@ -735,10 +735,22 @@
   - `ch=81` Cell: The Unit of Life (`topic=16`, `cell-theory-and-cell-types`): inserted **`v=2` (`draft`)** with an accessible `worked_example` block (*Classifying an unknown cell from observed features*), preserving `v=1` (`review`).
   - Live PostgreSQL 18 proof: `TOPIC_12_VERSIONS: [(1, 'review'), (2, 'draft')]`, `TOPIC_16_VERSIONS: [(1, 'review'), (2, 'draft')]`; second run returned `already_present` for both; both chapters remain `review_required` (`approved_topics=0`).
 
+## Milestone 9.1.1 — Assessment Question Bank Expansion
+
+- `backend/app/content/draft_assessment_expansion.py` (new, idempotent): Authored **`+1` draft `assessment` question per approved topic** (`11` total across all `11` approved topics; `order=6`, unique `slug`, accessible plain-language wording, deterministic MCQ/numeric grading config, thorough explanation, honest `source_note`).
+  - Every new question starts as **`ContentStatus.draft`** (never auto-approved) with **`difficulty=None`** (never auto-classified).
+  - Existing `88` approved questions (`3` practice + `5` assessment per topic) remain completely untouched.
+- `backend/tests/test_assessment_expansion.py` (new): Verified idempotent insertion (`11` inserted / `11` skipped on rerun), `status=draft`, `difficulty=None`, strict exclusion from student-facing `approved_questions()`, and deterministic `grade()` accuracy for all `11` questions.
+- **Live PostgreSQL 18 verification:**
+  - Run 1: `{'inserted': 11, 'skipped': 0, 'missing': 0}` · Run 2: `{'inserted': 0, 'skipped': 11, 'missing': 0}`.
+  - `APPROVED_ASSESSMENT_PER_TOPIC: [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5]`
+  - `DRAFT_ASSESSMENT_PER_TOPIC: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]`
+  - `TOTAL_DIFFICULTY_CLASSIFIED: 0`
+
 ## Next Concrete Task
 
-1. Review and commit Milestone 9.1 changes (`3` files: 2 modified + 1 new) on `integration/dec30-recovery` when ready.
-2. Independent subject-teacher review of the 4 `review_required` chapters (incl. newly authored `v=2` drafts for `Straight Lines` and `Cell: The Unit of Life`).
-3. Reviewer `difficulty` classification (`easy`/`medium`/`hard`) for the `88` existing approved questions, plus `+3` practice / `+1` assessment questions per approved topic (in `review` status until approved).
+1. Review and commit Milestone 9.1.1 changes (`3` files: 1 modified + 2 new) on `integration/dec30-recovery` when ready.
+2. Independent subject-teacher review of the 4 `review_required` chapters (incl. `v=2` drafts for `Straight Lines` and `Cell: The Unit of Life`) and the `11` new `draft` assessment questions.
+3. Reviewer `difficulty` classification (`easy`/`medium`/`hard`) for existing approved and newly approved questions via `PATCH /api/review/questions/{id}/difficulty`.
 2. Execute the **manual NVDA / JAWS / Windows speech / Braille display / embosser / blind-student usability checklist** above.
 3. Complete independent subject-teacher review for the 4 review-gated showcase chapters (`Current Electricity`, `Straight Lines`, `Chemical Bonding and Molecular Structure`, `Cell: The Unit of Life`) and `Electrochemistry` (Daniell cell).
