@@ -33,6 +33,7 @@ const LABELS: Record<string, { subject: string; label: string }> = {
   math_expression: { subject: 'Mathematics', label: 'Spoken / typed expression' },
   math_quadratic: { subject: 'Mathematics', label: 'Linear / quadratic equation' },
   math_derivative: { subject: 'Mathematics', label: 'Polynomial derivative & slope' },
+  matrix_multiply: { subject: 'Mathematics', label: 'Matrix multiplication (A × B)' },
   physics_kinematics: { subject: 'Physics', label: 'Kinematics (SI units)' },
   physics_ohms_law: { subject: 'Physics', label: "Ohm's Law & power" },
   physics_force: { subject: 'Physics', label: "Newton's Second Law (F = ma)" },
@@ -60,6 +61,8 @@ export default function StemLabPage() {
   const [c, setC] = useState('6')
   const [coefficients, setCoefficients] = useState('5, -3, 2')
   const [evalAt, setEvalAt] = useState('4')
+  const [matrixAText, setMatrixAText] = useState('1, 2; 3, 4')
+  const [matrixBText, setMatrixBText] = useState('5, 6; 7, 8')
   const [u, setU] = useState('0')
   const [v, setV] = useState('')
   const [acc, setAcc] = useState('2')
@@ -118,6 +121,18 @@ export default function StemLabPage() {
           coefficients: coefficients.split(',').map((x) => Number(x.trim())).filter((n) => Number.isFinite(n)),
           evaluate_at: numOrNull(evalAt),
         }
+      case 'matrix_multiply': {
+        const parseMatrix = (text: string) => text
+          .split(';')
+          .map((row) => row.trim())
+          .filter(Boolean)
+          .map((row) => row.split(',').map((val) => Number(val.trim())))
+        return {
+          problem_type: problemType,
+          matrix_a: parseMatrix(matrixAText),
+          matrix_b: parseMatrix(matrixBText),
+        }
+      }
       case 'physics_kinematics':
         return { problem_type: problemType, u: numOrNull(u), v: numOrNull(v), a: numOrNull(acc), t: numOrNull(t) }
       case 'physics_ohms_law':
@@ -252,6 +267,19 @@ export default function StemLabPage() {
             <div className="grid gap-3 sm:grid-cols-2">
               <div><label htmlFor="d-coeffs" className="label">Coefficients (ascending: c0, c1, c2...)</label><input id="d-coeffs" className="field" value={coefficients} onChange={(e) => setCoefficients(e.target.value)} /></div>
               <div><label htmlFor="d-at" className="label">Evaluate slope at x (optional)</label><input id="d-at" className="field" value={evalAt} onChange={(e) => setEvalAt(e.target.value)} /></div>
+            </div>
+          )}
+
+          {problemType === 'matrix_multiply' && (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label htmlFor="m-a" className="label">Matrix A (rows separated by ; and entries by ,)</label>
+                <input id="m-a" className="field" value={matrixAText} onChange={(e) => setMatrixAText(e.target.value)} />
+              </div>
+              <div>
+                <label htmlFor="m-b" className="label">Matrix B (rows separated by ; and entries by ,)</label>
+                <input id="m-b" className="field" value={matrixBText} onChange={(e) => setMatrixBText(e.target.value)} />
+              </div>
             </div>
           )}
 

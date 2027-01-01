@@ -25,6 +25,12 @@ CHECKS = (
     "ncert_alignment", "terminology", "calculations", "units", "equations",
     "answer_key", "difficulty", "spoken_maths", "braille_maths",
 )
+REQUIRED_LESSON_APPROVAL_CHECKS = (
+    "ncert_alignment", "terminology", "equations", "spoken_maths", "braille_maths",
+)
+REQUIRED_QUESTION_APPROVAL_CHECKS = (
+    "ncert_alignment", "terminology", "calculations", "units", "equations", "answer_key", "difficulty",
+)
 
 
 def require_reviewer(user: User = Depends(get_current_user)) -> User:
@@ -57,18 +63,74 @@ def _refresh_under_development_chapter(db: Session, topic_id: int) -> None:
 
 def assigned_reviewer_type(user: User) -> ReviewerType:
     """Resolve reviewer provenance from server configuration, never from a client claim."""
+    settings = get_settings()
     allowed = {
         email.strip().casefold()
-        for email in get_settings().independent_reviewer_emails.split(",")
+        for email in settings.independent_reviewer_emails.split(",")
         if email.strip()
     }
     return ReviewerType.independent_teacher if user.email.casefold() in allowed else ReviewerType.build_team
+
+
+def assigned_reviewer_subjects(user: User) -> set[str]:
+    """Return the explicitly operator-assigned subject slugs for this reviewer account."""
+    raw = get_settings().independent_reviewer_subjects
+    target = user.email.casefold()
+    subjects: set[str] = set()
+    for entry in raw.split(","):
+        entry = entry.strip()
+        if not entry or ":" not in entry:
+            continue
+        email_part, subj_part = entry.split(":", 1)
+        if email_part.strip().casefold() != target:
+            continue
+        for slug in subj_part.split("|"):
+            cleaned = slug.strip().casefold()
+            if cleaned:
+                subjects.add(cleaned)
+    return subjects
+
+
+def _topic_subject_slug(db: Session, topic_id: int) -> str | None:
+    topic = db.get(Topic, topic_id)
+    if topic is None:
+        return None
+    chapter = db.get(Chapter, topic.chapter_id)
+    if chapter is None or chapter.subject is None:
+        return None
+    return chapter.subject.slug.casefold()
+
+
+def _require_subject_authority(db: Session, user: User, topic_id: int, action: str) -> ReviewerType:
+    """Enforce operator-controlled independent-teacher and subject-scope authorization."""
+    actual_type = assigned_reviewer_type(user)
+    if actual_type != ReviewerType.independent_teacher:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            f"Only an operator-authorized independent subject teacher can {action}.",
+        )
+    subject_slug = _topic_subject_slug(db, topic_id)
+    if not subject_slug:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Topic subject not found.")
+    allowed_subjects = assigned_reviewer_subjects(user)
+    if not allowed_subjects:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            f"Reviewer account has no operator-assigned subject scope to {action}.",
+        )
+    if subject_slug not in allowed_subjects:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            f"Reviewer is not authorized for subject '{subject_slug}' to {action}.",
+        )
+    return actual_type
 
 
 class ReviewIn(BaseModel):
     topic_id: int
     question_id: int | None = None
     content_language: Literal["en", "hi", "mr"] = "en"
+    expected_version: int | None = Field(default=None, ge=1)
     verdict: Literal["approved", "changes_requested", "rejected"]
     checks: list[Literal[CHECKS]] = Field(default_factory=list, max_length=len(CHECKS))  # type: ignore[valid-type]
     notes: str = Field(default="", max_length=4000)
@@ -93,6 +155,8 @@ class ReviewOut(BaseModel):
 class TopicReviewSummary(BaseModel):
     topic_id: int
     title: str
+    subject_slug: str
+    authorized_for_user: bool
     content_language: str
     content_version: int
     lesson_status: str
@@ -103,7 +167,9 @@ class TopicReviewSummary(BaseModel):
 
 
 @router.get("/topics", response_model=list[TopicReviewSummary])
-def review_topics(db: Session = Depends(get_db), _: User = Depends(require_reviewer)):
+def review_topics(db: Session = Depends(get_db), user: User = Depends(require_reviewer)):
+    is_independent = assigned_reviewer_type(user) == ReviewerType.independent_teacher
+    user_subjects = assigned_reviewer_subjects(user) if is_independent else set()
     rows = db.scalars(
         select(TopicContent).order_by(
             TopicContent.topic_id, TopicContent.language, TopicContent.version.desc(), TopicContent.id.desc()
@@ -118,6 +184,7 @@ def review_topics(db: Session = Depends(get_db), _: User = Depends(require_revie
         topic = db.get(Topic, lesson.topic_id)
         if topic is None:
             continue
+        subj_slug = _topic_subject_slug(db, lesson.topic_id) or ""
         nq = sum(
             len(latest_questions(db, lesson.topic_id, kind, lesson.language))
             for kind in (QuestionKind.practice, QuestionKind.assessment)
@@ -135,6 +202,8 @@ def review_topics(db: Session = Depends(get_db), _: User = Depends(require_revie
         out.append(TopicReviewSummary(
             topic_id=lesson.topic_id,
             title=topic.title,
+            subject_slug=subj_slug,
+            authorized_for_user=bool(is_independent and subj_slug in user_subjects),
             content_language=lesson.language,
             content_version=lesson.version,
             lesson_status=lesson.status.value,
@@ -172,13 +241,24 @@ def create_record(data: ReviewIn, db: Session = Depends(get_db), user: User = De
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Question does not belong to this topic and language.")
         if not any(current.id == q.id for current in latest_questions(db, data.topic_id, q.kind, data.content_language)):
             raise HTTPException(status.HTTP_409_CONFLICT, "This question version is no longer current for review.")
+        if data.expected_version is not None and data.expected_version != q.version:
+            raise HTTPException(status.HTTP_409_CONFLICT, f"Stale question version: expected v{data.expected_version}, current is v{q.version}.")
         question_version = q.version
+        if data.verdict == "approved" and actual_type == ReviewerType.independent_teacher:
+            _require_subject_authority(db, user, data.topic_id, "approve this question")
+            missing = [c for c in REQUIRED_QUESTION_APPROVAL_CHECKS if c not in data.checks]
+            if missing:
+                raise HTTPException(
+                    status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    f"Required question checks missing for approval: {', '.join(missing)}.",
+                )
         if actual_type == ReviewerType.independent_teacher:
             if data.verdict == "approved":
                 q.status = ContentStatus.approved
             else:
                 # An independent teacher can withdraw a previously published version.
                 # Build-team review records remain advisory and cannot change publication state.
+                _require_subject_authority(db, user, data.topic_id, "change approval state of this question")
                 q.status = ContentStatus.review if data.verdict == "changes_requested" else ContentStatus.draft
         elif data.verdict == "approved" and q.status == ContentStatus.draft:
             q.status = ContentStatus.review
@@ -186,15 +266,26 @@ def create_record(data: ReviewIn, db: Session = Depends(get_db), user: User = De
         lesson = latest_content(db, data.topic_id, data.content_language)
         if lesson is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "No lesson version exists in the selected language.")
+        if data.expected_version is not None and data.expected_version != lesson.version:
+            raise HTTPException(status.HTTP_409_CONFLICT, f"Stale lesson version: expected v{data.expected_version}, current is v{lesson.version}.")
         content_id = lesson.id
         content_version = lesson.version
         content_language = lesson.language
+        if data.verdict == "approved" and actual_type == ReviewerType.independent_teacher:
+            _require_subject_authority(db, user, data.topic_id, "approve this lesson")
+            missing = [c for c in REQUIRED_LESSON_APPROVAL_CHECKS if c not in data.checks]
+            if missing:
+                raise HTTPException(
+                    status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    f"Required lesson checks missing for approval: {', '.join(missing)}.",
+                )
         if actual_type == ReviewerType.independent_teacher:
             if data.verdict == "approved":
                 lesson.status = ContentStatus.approved
             else:
                 # Withdraw this exact version from student delivery on an independent objection.
                 # Older approved versions may remain available through the version gate.
+                _require_subject_authority(db, user, data.topic_id, "change approval state of this lesson")
                 lesson.status = ContentStatus.review if data.verdict == "changes_requested" else ContentStatus.draft
         elif data.verdict == "approved" and lesson.status == ContentStatus.draft:
             lesson.status = ContentStatus.review
@@ -254,6 +345,7 @@ def topic_questions(
 
 class DifficultyIn(BaseModel):
     difficulty: Literal["easy", "medium", "hard"]
+    expected_version: int | None = Field(default=None, ge=1)
     notes: str = Field(default="", max_length=400)
 
 
@@ -264,15 +356,19 @@ def classify_question_difficulty(
     db: Session = Depends(get_db),
     user: User = Depends(require_reviewer),
 ) -> dict:
-    """Reviewer-only endpoint to classify an existing question's difficulty with audit provenance.
+    """Authorized subject-teacher endpoint to classify a current question's difficulty with audit provenance.
 
-    Students always receive HTTP 403. Preserves question content, provenance, and approval status.
+    Students and build-team/out-of-scope reviewers receive HTTP 403. Stale versions receive HTTP 409.
     """
     q = db.get(Question, question_id)
     if q is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Question not found.")
+    rev_type = _require_subject_authority(db, user, q.topic_id, "classify question difficulty")
+    if not any(current.id == q.id for current in latest_questions(db, q.topic_id, q.kind, q.language)):
+        raise HTTPException(status.HTTP_409_CONFLICT, "This question version is no longer current for difficulty classification.")
+    if data.expected_version is not None and data.expected_version != q.version:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"Stale question version: expected v{data.expected_version}, current is v{q.version}.")
     q.difficulty = data.difficulty
-    rev_type = assigned_reviewer_type(user)
     review = ContentReview(
         topic_id=q.topic_id,
         question_id=q.id,
@@ -291,9 +387,11 @@ def classify_question_difficulty(
     return {
         "question_id": q.id,
         "topic_id": q.topic_id,
+        "version": q.version,
         "difficulty": q.difficulty,
         "status": q.status.value,
         "review_id": review.id,
         "reviewer_type": rev_type.value,
         "reviewer_name": user.display_name,
+        "independent_review": True,
     }

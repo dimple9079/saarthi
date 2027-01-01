@@ -1,8 +1,9 @@
 # SAARTHI — Build State & Verification Evidence
 
 **Branch:** `integration/dec30-recovery`  
-**Database:** PostgreSQL 18 (`127.0.0.1:5432`, schema at Alembic head `f7a8b9c0d1e2`, seeded idempotently: 105 chapters, 19 showcase topics, 11 approved, 9 in review, 120 questions)  
-**LLM Provider:** `openai_compatible:gemini-3.5-flash-lite` (configured via untracked, gitignored `backend/.env`)  
+**Database:** PostgreSQL 18 (`127.0.0.1:5432`, schema at Alembic head `f2a3b4c5d6e7`, seeded idempotently: `105` chapters [`4` approved, `4` review_required, `97` not_started], `19` showcase topics, `22` `TopicContent` rows [`11` approved, `9` review, `2` draft], `164` questions [`88` approved, `32` review, `44` draft], `0` classified difficulty, `0` review audit rows)
+**Runtime:** Python 3.13, FastAPI, React 19, TypeScript, Vite 8, PostgreSQL 18
+**LLM Provider (local `.env`, not committed):** `openai_compatible:gemini-3.5-flash-lite` (repository default in `backend/app/config.py` is `SAARTHI_LLM_PROVIDER=none`)
 **Braille Runtime:** `lou_translate (Liblouis) 3.40.0` at `C:\Users\sirvi\AppData\Local\Programs\liblouis` (User `PATH` + `LOUIS_TABLEPATH`)
 
 > **Status tags used below:**
@@ -785,9 +786,24 @@
   - Live Chromium E2E (`e2e/review-workbench.spec.ts`, live FastAPI + PostgreSQL 18): **`1/1` passed (`2.4s`, total `3.4s`)**.
   - PostgreSQL audit & clean restore: `PG_BEFORE_RESTORE_Q1_DIFF: medium PG_REVIEWS_COUNT: 1` → `RESTORED_Q1_DIFF: None REVIEWS_LEFT: 0 CLEANED_USERS: 1`.
 
+## Pre-Review Release Hardening (Current Uncommitted)
+
+- **Reviewer authorization hardening** (`backend/app/config.py`, `backend/app/routers/review.py`, `frontend/src/pages/ReviewPage.tsx`):
+  - Added operator-controlled `SAARTHI_INDEPENDENT_REVIEWER_SUBJECTS` (`email:subject1|subject2`). Independent teacher approvals, status withdrawals, and difficulty classifications now require explicit subject-scope authorization (HTTP `403` for build-team, missing-scope, or cross-subject reviewers).
+  - Enforced backend required academic checklists (`REQUIRED_LESSON_APPROVAL_CHECKS` / `REQUIRED_QUESTION_APPROVAL_CHECKS`) on independent approvals (HTTP `422` if incomplete).
+  - Added `expected_version` optimistic-locking checks rejecting stale lesson/question versions with HTTP `409` for both `/api/review/records` and `/api/review/questions/{id}/difficulty`.
+  - `ReviewPage.tsx` no longer defaults verdict to `Approved`; explicit verdict selection is required, and subject authorization scope is displayed.
+- **GitHub Actions CI** (`.github/workflows/verification.yml`):
+  - Added push verification on `integration/**` (keeping PR checks against `main`).
+  - Aligned CI runtime to `postgres:18` and Python `3.13` to match the verified target environment.
+  - Remote CI run verification pending commit/push approval.
+- **Deterministic matrix multiplication solver** (`backend/app/stem/solvers.py`, `backend/app/routers/stem.py`, `backend/app/routers/agent.py`, `frontend/src/pages/StemLabPage.tsx`):
+  - Added `solve_matrix_multiply()` with rectangular/finite/dimension validation (max `10×10`), zero-`eval` arithmetic, dot-product step-by-step derivation, and screen-reader `spoken_summary`.
+  - Integrated into `/api/stem/solve` (`problem_type="matrix_multiply"`), `/api/stem/capabilities`, agent `_sanitize_stem_params()`, and STEM Lab UI.
+
 ## Next Concrete Task
 
-1. Review and commit Milestone 9.3 (Part 2) changes (`3` files: 2 modified + 1 new) on `integration/dec30-recovery` when ready.
-2. Independent human subject-teacher review using `/review` for the 4 `review_required` chapters, 44 draft questions, and approved-question difficulty classification.
-2. Execute the **manual NVDA / JAWS / Windows speech / Braille display / embosser / blind-student usability checklist** above.
-3. Complete independent subject-teacher review for the 4 review-gated showcase chapters (`Current Electricity`, `Straight Lines`, `Chemical Bonding and Molecular Structure`, `Cell: The Unit of Life`) and `Electrochemistry` (Daniell cell).
+1. Review, commit, and push the Pre-Review Release Hardening changes on `integration/dec30-recovery` so GitHub Actions CI runs against PostgreSQL 18 + Python 3.13.
+2. Complete independent human subject-teacher review using `/review` (with operator-assigned `SAARTHI_INDEPENDENT_REVIEWER_EMAILS` and `SAARTHI_INDEPENDENT_REVIEWER_SUBJECTS`) for the `4` `review_required` chapters (`ch=17, 32, 56 incl. v2 draft, 81 incl. v2 draft`), `44` draft questions (`33` practice + `11` assessment), and `difficulty` classification (`easy`/`medium`/`hard`) for approved questions.
+3. Execute the manual NVDA / JAWS / Windows speech / Braille display / embosser / blind-student usability checklist above.
+4. Complete independent subject-teacher review for `Electrochemistry` (Daniell cell).

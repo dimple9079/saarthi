@@ -19,6 +19,7 @@ from app.stem.solvers import (
     solve_half_life,
     solve_kinematics,
     solve_math_expression,
+    solve_matrix_multiply,
     solve_ohms_law,
     solve_polynomial_derivative,
     solve_punnett_monohybrid,
@@ -96,6 +97,25 @@ class StemSolverUnitTests(unittest.TestCase):
         self.assertEqual(g.data["trend"], "strictly increasing")
         self.assertEqual(g.data["average_slope"], 2.0)
 
+    def test_matrix_multiply_correctness_and_validation(self):
+        sol = solve_matrix_multiply([[1, 2, 3], [4, 5, 6]], [[7, 8], [9, 10], [11, 12]])
+        self.assertEqual(sol.data["matrix_c"], [[58.0, 64.0], [139.0, 154.0]])
+        self.assertEqual(sol.data["rows"], 2)
+        self.assertEqual(sol.data["cols"], 2)
+        self.assertEqual(sol.answer, "[[58, 64]; [139, 154]]")
+        self.assertIn("2 by 2", sol.spoken_summary)
+        self.assertIn("Row 1: 58, 64", sol.spoken_summary)
+        self.assertEqual(len(sol.steps), 5)  # 1 dimension check + 4 entries
+
+        with self.assertRaises(StemError):
+            solve_matrix_multiply([[1, 2, 3]], [[1, 2], [3, 4]])  # 1x3 vs 2x2
+        with self.assertRaises(StemError):
+            solve_matrix_multiply([[1, 2], [3]], [[1], [2]])  # jagged
+        with self.assertRaises(StemError):
+            solve_matrix_multiply([], [[1]])  # empty
+        with self.assertRaises(StemError):
+            solve_matrix_multiply([[True]], [[1]])  # bool rejected
+
 
 class StemApiTests(unittest.TestCase):
     def setUp(self):
@@ -157,6 +177,21 @@ class StemApiTests(unittest.TestCase):
         )
         self.assertEqual(bad.status_code, 422)
 
+        mat_ok = self.client.post(
+            "/api/stem/solve",
+            headers={"X-Requested-With": "saarthi"},
+            json={"problem_type": "matrix_multiply", "matrix_a": [[1, 2], [3, 4]], "matrix_b": [[5, 6], [7, 8]]},
+        )
+        self.assertEqual(mat_ok.status_code, 200)
+        self.assertEqual(mat_ok.json()["answer"], "[[19, 22]; [43, 50]]")
+
+        mat_bad = self.client.post(
+            "/api/stem/solve",
+            headers={"X-Requested-With": "saarthi"},
+            json={"problem_type": "matrix_multiply", "matrix_a": [[1, 2]], "matrix_b": [[3, 4]]},
+        )
+        self.assertEqual(mat_bad.status_code, 422)
+
     def test_agent_stem_params_sanitizer(self):
         from app.routers.agent import _sanitize_stem_params
 
@@ -169,6 +204,14 @@ class StemApiTests(unittest.TestCase):
         self.assertEqual(clean, {"problem_type": "chemistry_balance", "equation": "H2 + O2 -> H2O"})
         self.assertIsNone(_sanitize_stem_params({"problem_type": "exec_python", "code": "1+1"}))
         self.assertIsNone(_sanitize_stem_params("not a dict"))
+        mat_clean = _sanitize_stem_params({
+            "problem_type": "matrix_multiply",
+            "matrix_a": [[1, 2], [3, 4]],
+            "matrix_b": [[5, 6], [7, 8]],
+        })
+        self.assertEqual(mat_clean["matrix_a"], [[1.0, 2.0], [3.0, 4.0]])
+        mat_jagged = _sanitize_stem_params({"problem_type": "matrix_multiply", "matrix_a": [[1, 2], [3]], "matrix_b": [[1], [2]]})
+        self.assertNotIn("matrix_a", mat_jagged)
 
     def test_persistence_idempotency_step_attempt_isolation_and_consistency(self):
         hdr = {"X-Requested-With": "saarthi"}

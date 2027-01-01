@@ -175,6 +175,84 @@ def solve_polynomial_derivative(coefficients: list[float], evaluate_at: float | 
     )
 
 
+def _validate_matrix(name: str, raw: list[list[float]]) -> list[list[float]]:
+    if not raw or not all(isinstance(row, list) and len(row) > 0 for row in raw):
+        raise StemError(f"Matrix {name} must be a non-empty 2D list of numbers.")
+    rows = len(raw)
+    cols = len(raw[0])
+    if rows > 10 or cols > 10:
+        raise StemError(f"Matrix {name} dimensions must be at most 10 by 10.")
+    out: list[list[float]] = []
+    for r_idx, row in enumerate(raw):
+        if len(row) != cols:
+            raise StemError(f"Matrix {name} row {r_idx + 1} has {len(row)} entries, expected {cols}.")
+        clean_row: list[float] = []
+        for val in row:
+            if isinstance(val, bool) or not isinstance(val, (int, float)) or not math.isfinite(val):
+                raise StemError(f"Matrix {name} contains an invalid non-numeric value.")
+            clean_row.append(float(val))
+        out.append(clean_row)
+    return out
+
+
+def solve_matrix_multiply(matrix_a: list[list[float]], matrix_b: list[list[float]]) -> StemSolution:
+    """Deterministically multiply two rectangular numeric matrices A (m×n) and B (n×p)."""
+    a = _validate_matrix("A", matrix_a)
+    b = _validate_matrix("B", matrix_b)
+    m, n = len(a), len(a[0])
+    b_rows, p = len(b), len(b[0])
+    if n != b_rows:
+        raise StemError(
+            f"Cannot multiply a {m}×{n} matrix by a {b_rows}×{p} matrix: "
+            f"columns of A ({n}) must equal rows of B ({b_rows})."
+        )
+
+    c: list[list[float]] = []
+    steps: list[StemStep] = [
+        StemStep(
+            1,
+            "Check dimensions",
+            f"A is {m}×{n}, B is {b_rows}×{p} → C = A × B is {m}×{p}",
+            f"Columns of A ({n}) match rows of B ({b_rows}), so multiplication is valid.",
+        ),
+    ]
+    step_num = 2
+    for i in range(m):
+        out_row: list[float] = []
+        for j in range(p):
+            terms = [a[i][k] * b[k][j] for k in range(n)]
+            total = sum(terms)
+            out_row.append(total)
+            expr = " + ".join(f"({fmt_num(a[i][k])} × {fmt_num(b[k][j])})" for k in range(n))
+            steps.append(StemStep(
+                step_num,
+                f"Entry C[{i + 1},{j + 1}]",
+                f"{expr} = {fmt_num(total)}",
+                f"Dot product of row {i + 1} of A and column {j + 1} of B.",
+            ))
+            step_num += 1
+        c.append(out_row)
+
+    fmt_row = lambda row: "[" + ", ".join(fmt_num(x) for x in row) + "]"
+    ans = "[" + "; ".join(fmt_row(r) for r in c) + "]"
+    spoken_rows = ". ".join(
+        f"Row {i + 1}: {', '.join(fmt_num(x) for x in r)}"
+        for i, r in enumerate(c)
+    )
+    spoken_summary = (
+        f"Product of a {m} by {n} matrix and a {b_rows} by {p} matrix is a {m} by {p} matrix. {spoken_rows}."
+    )
+    return StemSolution(
+        subject="mathematics",
+        problem_type="matrix_multiply",
+        answer=ans,
+        unit=None,
+        spoken_summary=spoken_summary,
+        steps=steps,
+        data={"matrix_c": c, "rows": m, "cols": p},
+    )
+
+
 # ---------------------------------------------------------------------------
 # Physics Intelligence
 # ---------------------------------------------------------------------------

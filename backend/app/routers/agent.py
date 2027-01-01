@@ -132,6 +132,7 @@ Rules:
   - math_expression: {{"problem_type":"math_expression","expression":"..."}}
   - math_quadratic: {{"problem_type":"math_quadratic","a":num,"b":num,"c":num}}
   - math_derivative: {{"problem_type":"math_derivative","coefficients":[c0,c1,...],"evaluate_at":num_or_null}}
+  - matrix_multiply: {{"problem_type":"matrix_multiply","matrix_a":[[...],[...]],"matrix_b":[[...],[...]]}}
   - physics_kinematics: {{"problem_type":"physics_kinematics","u":num,"a":num,"t":num}} (or u,v,a)
   - physics_ohms_law: {{"problem_type":"physics_ohms_law","voltage":num,"resistance":num}} (any 2 of voltage,current,resistance)
   - physics_force: {{"problem_type":"physics_force","mass_kg":num,"acceleration_ms2":num}}
@@ -167,6 +168,7 @@ ALLOWED_STEM_TYPES = {
     "math_expression",
     "math_quadratic",
     "math_derivative",
+    "matrix_multiply",
     "physics_kinematics",
     "physics_ohms_law",
     "physics_force",
@@ -177,6 +179,7 @@ ALLOWED_STEM_TYPES = {
 }
 ALLOWED_STEM_KEYS = {
     "problem_type", "expression", "a", "b", "c", "coefficients", "evaluate_at",
+    "matrix_a", "matrix_b",
     "u", "v", "t", "voltage", "current", "resistance", "mass_kg", "acceleration_ms2",
     "equation", "order", "rate_constant", "initial_conc", "parent1", "parent2",
     "points", "x_label", "y_label",
@@ -202,6 +205,25 @@ def _sanitize_stem_params(raw: object) -> dict | None:
         elif k == "coefficients" and isinstance(val, list) and len(val) <= 12:
             if all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in val):
                 out[k] = val
+        elif k in ("matrix_a", "matrix_b") and isinstance(val, list) and 1 <= len(val) <= 10:
+            rows = []
+            valid = True
+            expected_cols = None
+            for r in val:
+                if not isinstance(r, list) or not (1 <= len(r) <= 10):
+                    valid = False
+                    break
+                if expected_cols is None:
+                    expected_cols = len(r)
+                elif len(r) != expected_cols:
+                    valid = False
+                    break
+                if not all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in r):
+                    valid = False
+                    break
+                rows.append([float(x) for x in r])
+            if valid and rows:
+                out[k] = rows
         elif k == "points" and isinstance(val, list) and len(val) <= 200:
             pts = []
             for p in val:

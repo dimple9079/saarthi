@@ -6,6 +6,9 @@ from app.db import SessionLocal
 from app.models import ContentReview, ContentStatus, Question, TopicContent
 from conftest import HDR, REVIEWER
 
+LESSON_CHECKS = ["ncert_alignment", "terminology", "equations", "spoken_maths", "braille_maths"]
+QUESTION_CHECKS = ["ncert_alignment", "terminology", "calculations", "units", "equations", "answer_key", "difficulty"]
+
 
 def test_reviewer_cannot_self_claim_independent_teacher(client):
     assert client.post("/api/auth/login", json=REVIEWER, headers=HDR).status_code == 200
@@ -32,6 +35,7 @@ def test_reviewer_cannot_self_claim_independent_teacher(client):
 def test_allowlisted_reviewer_identity_is_assigned_server_side(client, monkeypatch):
     assert client.post("/api/auth/login", json=REVIEWER, headers=HDR).status_code == 200
     monkeypatch.setenv("SAARTHI_INDEPENDENT_REVIEWER_EMAILS", " demo.reviewer@saarthi.app ")
+    monkeypatch.setenv("SAARTHI_INDEPENDENT_REVIEWER_SUBJECTS", "demo.reviewer@saarthi.app:physics|mathematics|chemistry|biology")
     get_settings.cache_clear()
     try:
         english_topics = [t for t in client.get("/api/review/topics").json() if t["content_language"] == "en"]
@@ -42,7 +46,7 @@ def test_allowlisted_reviewer_identity_is_assigned_server_side(client, monkeypat
                 "topic_id": topic["topic_id"],
                 "reviewer_type": "independent_teacher",
                 "verdict": "approved",
-                "checks": ["ncert_alignment"],
+                "checks": LESSON_CHECKS,
             },
             headers=HDR,
         )
@@ -151,17 +155,18 @@ def test_new_content_version_requires_independent_release(client, monkeypatch):
 
         # Only the operator-allowlisted independent teacher account can release v2.
         monkeypatch.setenv("SAARTHI_INDEPENDENT_REVIEWER_EMAILS", "demo.reviewer@saarthi.app")
+        monkeypatch.setenv("SAARTHI_INDEPENDENT_REVIEWER_SUBJECTS", "demo.reviewer@saarthi.app:physics|mathematics|chemistry|biology")
         get_settings.cache_clear()
         released_lesson = client.post(
             "/api/review/records",
-            json={"topic_id": topic_id, "content_language": "en", "verdict": "approved"},
+            json={"topic_id": topic_id, "content_language": "en", "verdict": "approved", "checks": LESSON_CHECKS},
             headers=HDR,
         )
         assert released_lesson.status_code == 201, released_lesson.text
         assert released_lesson.json()["reviewer_type"] == "independent_teacher"
         released_question = client.post(
             "/api/review/records",
-            json={"topic_id": topic_id, "question_id": question_id, "content_language": "en", "verdict": "approved"},
+            json={"topic_id": topic_id, "question_id": question_id, "content_language": "en", "verdict": "approved", "checks": QUESTION_CHECKS},
             headers=HDR,
         )
         assert released_question.status_code == 201, released_question.text

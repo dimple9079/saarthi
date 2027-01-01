@@ -9,6 +9,8 @@ import { ErrorMessage, Loading } from '../components/Status'
 interface TopicSummary {
   topic_id: number
   title: string
+  subject_slug: string
+  authorized_for_user: boolean
   content_language: 'en' | 'hi' | 'mr'
   content_version: number
   lesson_status: 'draft' | 'review' | 'approved'
@@ -61,6 +63,8 @@ const CHECKS: [string, string][] = [
   ['spoken_maths', 'Spoken maths'],
   ['braille_maths', 'Braille maths'],
 ]
+const REQUIRED_LESSON_CHECKS = ['ncert_alignment', 'terminology', 'equations', 'spoken_maths', 'braille_maths']
+const REQUIRED_QUESTION_CHECKS = ['ncert_alignment', 'terminology', 'calculations', 'units', 'equations', 'answer_key', 'difficulty']
 const VERDICT = { approved: 'Approved', changes_requested: 'Changes requested', rejected: 'Rejected' }
 const TYPE = { build_team: 'Build team check', independent_teacher: 'Independent teacher' }
 
@@ -106,6 +110,7 @@ export function ReviewListPage() {
           <thead>
             <tr>
               <th scope="col" className="text-left p-3 bg-[var(--bg-2)]">Topic</th>
+              <th scope="col" className="text-left p-3 bg-[var(--bg-2)]">Subject</th>
               <th scope="col" className="text-left p-3 bg-[var(--bg-2)]">Language</th>
               <th scope="col" className="text-left p-3 bg-[var(--bg-2)]">Lesson version</th>
               <th scope="col" className="text-left p-3 bg-[var(--bg-2)]">Lesson status</th>
@@ -119,6 +124,7 @@ export function ReviewListPage() {
             {visible.map((t) => (
               <tr key={`${t.topic_id}:${t.content_language}`}>
                 <th scope="row" className="text-left p-3 border-t border-[var(--line-soft)]"><Link to={`/review/${t.topic_id}?language=${t.content_language}`}>{t.title}</Link></th>
+                <td className="p-3 border-t border-[var(--line-soft)] capitalize">{t.subject_slug}{t.authorized_for_user ? ' (authorized)' : ''}</td>
                 <td className="p-3 border-t border-[var(--line-soft)]">{t.content_language.toUpperCase()}</td>
                 <td className="p-3 border-t border-[var(--line-soft)]">v{t.content_version}</td>
                 <td className="p-3 border-t border-[var(--line-soft)]">{t.lesson_status}</td>
@@ -149,7 +155,7 @@ export function ReviewTopicPage() {
   const topics = useApi<TopicSummary[]>(isReviewer ? `/api/review/topics?refresh=${reloadKey}` : null)
   const questions = useApi<RQ[]>(isReviewer ? `/api/review/topics/${topicId}/questions?language=${language}&refresh=${reloadKey}` : null)
   const [target, setTarget] = useState('lesson')
-  const [verdict, setVerdict] = useState<keyof typeof VERDICT>('approved')
+  const [verdict, setVerdict] = useState<keyof typeof VERDICT | ''>('')
   const [checks, setChecks] = useState<string[]>([])
   const [notes, setNotes] = useState('')
   const [busy, setBusy] = useState(false)
@@ -169,6 +175,7 @@ export function ReviewTopicPage() {
     try {
       const res = await api.patch<{ difficulty: string; reviewer_name: string }>(`/api/review/questions/${q.id}/difficulty`, {
         difficulty: chosen,
+        expected_version: q.version,
       })
       setReloadKey((k) => k + 1)
       api.get<Rec[]>(`/api/review/topics/${topicId}/records`).then(setRecords).catch(() => {})
@@ -198,6 +205,24 @@ export function ReviewTopicPage() {
   async function submit(e: React.FormEvent) {
     e.preventDefault()
     if (busy) return
+    if (!verdict) {
+      setFormError('Please select a review verdict before saving.')
+      setTimeout(() => errRef.current?.focus(), 0)
+      return
+    }
+    const isLesson = target === 'lesson'
+    const currentTopic = topics.data?.find((t) => String(t.topic_id) === topicId && t.content_language === language)
+    const currentQuestion = isLesson ? null : questions.data?.find((q) => String(q.id) === target)
+    const expectedVersion = isLesson ? currentTopic?.content_version : currentQuestion?.version
+    if (verdict === 'approved') {
+      const required = isLesson ? REQUIRED_LESSON_CHECKS : REQUIRED_QUESTION_CHECKS
+      const missing = required.filter((c) => !checks.includes(c))
+      if (missing.length > 0 && currentTopic?.authorized_for_user) {
+        setFormError(`Complete required checks before approving: ${missing.map((k) => CHECKS.find(([c]) => c === k)?.[1] ?? k).join(', ')}.`)
+        setTimeout(() => errRef.current?.focus(), 0)
+        return
+      }
+    }
     if (verdict !== 'approved' && !notes.trim()) {
       // Focus moves to the error, so screen readers read it once (no extra live announcement).
       setFormError('Please write notes explaining what needs to change.')
@@ -209,8 +234,9 @@ export function ReviewTopicPage() {
     try {
       const rec = await api.post<Rec>('/api/review/records', {
         topic_id: Number(topicId),
-        question_id: target === 'lesson' ? null : Number(target),
+        question_id: isLesson ? null : Number(target),
         content_language: language,
+        expected_version: expectedVersion ?? undefined,
         verdict,
         checks,
         notes,
@@ -219,6 +245,7 @@ export function ReviewTopicPage() {
       setReloadKey((key) => key + 1)
       setNotes('')
       setChecks([])
+      setVerdict('')
       announce(`Review saved: ${qLabel(rec.question_id)}, ${VERDICT[rec.verdict]}, ${TYPE[rec.reviewer_type]}.`)
     } catch (err) {
       const msg = err instanceof ApiError ? err.message : 'Could not save the review.'
@@ -342,13 +369,19 @@ export function ReviewTopicPage() {
           </div>
           <p className="hint">Reviewer provenance is assigned by the server from the signed-in account. Independent-teacher status cannot be selected here.</p>
           <fieldset>
-            <legend className="font-bold mb-2">Verdict</legend>
+            <legend className="font-bold mb-2">Verdict (required)</legend>
             {(Object.keys(VERDICT) as (keyof typeof VERDICT)[]).map((k) => (
               <label key={k} className="option mb-2"><input type="radio" name="verdict" value={k} checked={verdict === k} onChange={() => setVerdict(k)} /> {VERDICT[k]}</label>
             ))}
           </fieldset>
           <fieldset>
             <legend className="font-bold mb-2">Checks you completed</legend>
+            <p className="hint mb-2">
+              Required for independent approval:{' '}
+              {(target === 'lesson' ? REQUIRED_LESSON_CHECKS : REQUIRED_QUESTION_CHECKS)
+                .map((k) => CHECKS.find(([c]) => c === k)?.[1] ?? k)
+                .join(', ')}.
+            </p>
             {CHECKS.map(([k, label]) => (
               <label key={k} className="option mb-2">
                 <input type="checkbox" checked={checks.includes(k)} onChange={(e) => setChecks((c) => (e.target.checked ? [...c, k] : c.filter((x) => x !== k)))} /> {label}

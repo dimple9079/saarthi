@@ -21,6 +21,7 @@ from app.stem.solvers import (
     solve_half_life,
     solve_kinematics,
     solve_math_expression,
+    solve_matrix_multiply,
     solve_ohms_law,
     solve_polynomial_derivative,
     solve_punnett_monohybrid,
@@ -33,6 +34,7 @@ ProblemType = Literal[
     "math_expression",
     "math_quadratic",
     "math_derivative",
+    "matrix_multiply",
     "physics_kinematics",
     "physics_ohms_law",
     "physics_force",
@@ -53,6 +55,8 @@ class StemSolveIn(BaseModel):
     c: float | None = None
     coefficients: list[float] | None = Field(default=None, max_length=12)
     evaluate_at: float | None = None
+    matrix_a: list[list[float]] | None = Field(default=None, max_length=10)
+    matrix_b: list[list[float]] | None = Field(default=None, max_length=10)
     u: float | None = None
     v: float | None = None
     t: float | None = None
@@ -118,7 +122,7 @@ def stem_capabilities(_: User = Depends(require_student)) -> dict:
     return {
         "source": "deterministic_solver",
         "subjects": {
-            "mathematics": ["math_expression", "math_quadratic", "math_derivative"],
+            "mathematics": ["math_expression", "math_quadratic", "math_derivative", "matrix_multiply"],
             "physics": ["physics_kinematics", "physics_ohms_law", "physics_force"],
             "chemistry": ["chemistry_balance", "chemistry_half_life"],
             "biology": ["biology_punnett"],
@@ -186,6 +190,10 @@ def stem_solve(
             if not data.coefficients:
                 raise StemError("coefficients list is required.")
             sol = solve_polynomial_derivative(data.coefficients, data.evaluate_at)
+        elif pt == "matrix_multiply":
+            if data.matrix_a is None or data.matrix_b is None:
+                raise StemError("matrix_a and matrix_b are required.")
+            sol = solve_matrix_multiply(data.matrix_a, data.matrix_b)
         elif pt == "physics_kinematics":
             sol = solve_kinematics(u=data.u, v=data.v, a=data.a, t=data.t)
         elif pt == "physics_ohms_law":

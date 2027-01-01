@@ -2,13 +2,13 @@
 
 Accessible STEM learning prototype for fully blind CBSE Class XI–XII Science students (GHCI Hackathon).
 
-Status: **Phases 1–3 complete locally; Phase 4 (deployment and demo readiness) is in progress.** See [PROGRESS.md](PROGRESS.md) for verified functionality and remaining limits.
+Status: **Milestones 1–9.3 complete on `integration/dec30-recovery` (Pre-Review Release Hardening in progress).** Only `4` of the `8` showcase chapters are published to students; `4` remain review-only until independent subject-teacher approval. See [SAARTHI_BUILD_STATE.md](SAARTHI_BUILD_STATE.md) and [PROGRESS.md](PROGRESS.md) for verified evidence and remaining limits.
 
 ## Stack
 
-- Frontend: React 19, TypeScript, Vite, Tailwind CSS 4, React Router
-- Backend: Python 3.12, FastAPI, SQLAlchemy 2, Alembic
-- Database: PostgreSQL
+- Frontend: React 19, TypeScript, Vite 8, Tailwind CSS 4, React Router 7
+- Backend: Python 3.13, FastAPI, SQLAlchemy 2, Alembic (single linear head: `f2a3b4c5d6e7`)
+- Database: PostgreSQL 18 (local & CI target)
 - Tests: Pytest (API and database), Vitest (components), Playwright and axe-core (browser, keyboard, accessibility)
 
 One service: FastAPI serves the API under `/api` and the built frontend. In development, Vite proxies `/api` to FastAPI.
@@ -57,6 +57,12 @@ Before running backend tests, inspect the test fixture and confirm its effective
 
 ## Showcase chapters and publication status
 
+**Current live database state (Alembic head `f2a3b4c5d6e7`):**
+- `105` chapters across Classes XI and XII (`4` approved, `4` review_required, `97` not_started)
+- `19` showcase topics, `22` `TopicContent` rows (`11` approved, `9` review, `2` draft)
+- `164` questions (`88` approved, `32` review, `44` draft [`33` practice + `11` assessment])
+- `0` questions with classified difficulty (`NULL` until authorized independent subject-teacher review)
+
 **Currently published to students (4 chapters, 11 English lesson topics):**
 - Class XI Physics — Motion in a Straight Line
 - Class XII Mathematics — Applications of Derivatives
@@ -65,9 +71,11 @@ Before running backend tests, inspect the test fixture and confirm its effective
 
 **Added as review-only content (4 chapters, 8 lesson topics; not student-visible):**
 - Class XII Physics — Current Electricity
-- Class XI Mathematics — Straight Lines
+- Class XI Mathematics — Straight Lines (includes `v2` draft definition blocks)
 - Class XI Chemistry — Chemical Bonding and Molecular Structure
-- Class XI Biology — Cell: The Unit of Life
+- Class XI Biology — Cell: The Unit of Life (includes `v2` draft worked example)
+
+Not all eight chapters are approved. Approval requires an operator-allowlisted independent subject teacher (`SAARTHI_INDEPENDENT_REVIEWER_EMAILS` + subject scope in `SAARTHI_INDEPENDENT_REVIEWER_SUBJECTS`) completing the required academic checklist. Build-team accounts cannot approve content or classify difficulty as independent subject-expert review.
 
 The four additional chapters contain selected showcase topics, not complete coverage of every NCERT chapter section. Current Electricity and Straight Lines include tactile graph templates. Chemical Bonding and Cell currently provide structured Braille tables and spoken spatial descriptions, but do not yet generate dedicated tactile SVG diagrams. They remain under development until an operator-verified independent subject teacher approves every topic's lesson and at least one practice and one assessment question. The approval gate keeps them out of student curriculum and AI retrieval until then. The intended coverage is one chapter per Science subject in both Class XI and Class XII; only the four listed as published are currently available to students.
 
@@ -101,12 +109,13 @@ questions), results ("next question", "previous question", "repeat" read each re
 - SAARTHI does not listen while it is speaking, so it never hears its own voice as a command.
   With **headphone mode** on (Settings, or say "headphone mode on") it does listen while speaking,
   for short interrupt commands only ("stop", "pause", "next section", "repeat").
-- Commands are predefined intents (English, Hindi, Hinglish); this is not free natural-language understanding.
+- Commands combine a fast rule-based intent parser (`frontend/src/lib/voice/intents.ts`, EN/HI/Hinglish/MR) with the persistent central AI agent (`backend/app/routers/agent.py`, `AgentContext`, `AgentExecution`, allowlisted tools), adaptive Socratic teaching, deterministic STEM solvers (including matrix multiplication), and offline-first PWA continuity (`sw.js`, `localTts.ts`).
+- Repository default in `backend/app/config.py` is `SAARTHI_LLM_PROVIDER=none`. Local development may enable an OpenAI-compatible provider (e.g. Gemini) via untracked `backend/.env`.
 - Limits: after about 10 silent listening rounds (1–2 minutes) voice control turns itself off and
   says so; press Alt+Shift+V again. Sign-in email and password are typed (screen reader or keyboard);
   passwords are never spoken or dictated, by design. Spoken replies follow the voice response language (English, Hindi, Hinglish, Marathi); lesson and question content stays in the lesson language. The Marathi and Hindi wording has not been reviewed by native-speaker teachers yet.
   Without headphone mode, "pause" during narration works only between sections; Escape always stops speech.
 - If speech recognition is unavailable or the microphone is denied, SAARTHI says so and the Command box
   accepts the same commands typed.
-- Tested with a simulated recogniser and speech synthesiser in Chromium. Real microphones, recognition
-  accuracy, NVDA/JAWS and testing with blind students have not been done yet.
+- Tested with a simulated recogniser and speech synthesiser in Chromium (and offline narration verified in Chromium + Firefox). Real microphones,
+  recognition accuracy, NVDA/JAWS, Braille hardware/embosser checks, and testing with blind students have not been done yet.

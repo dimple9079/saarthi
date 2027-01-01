@@ -2,7 +2,7 @@ name: SAARTHI verification
 
 on:
   push:
-    branches: ["main", "repair/**"]
+    branches: ["main", "repair/**", "integration/**"]
   pull_request:
     branches: ["main"]
 
@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16
+        image: postgres:18
         env:
           POSTGRES_USER: saarthi
           POSTGRES_PASSWORD: saarthi_ci
@@ -37,7 +37,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.13"
           cache: pip
           cache-dependency-path: backend/requirements.txt
       - uses: actions/setup-node@v4

@@ -40,6 +40,9 @@ class Settings(BaseSettings):
     # Comma-separated, operator-vetted reviewer account emails. Only these accounts
     # may create records attributed to an independent subject teacher.
     independent_reviewer_emails: str = ""
+    # Comma-separated operator subject-scope assignments: "email:physics|mathematics,other@org:chemistry".
+    # Independent approvals and difficulty classifications require explicit scope for the topic's subject.
+    independent_reviewer_subjects: str = ""
 
     llm_provider: str = "none"
     llm_base_url: str = ""
