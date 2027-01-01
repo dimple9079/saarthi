@@ -249,3 +249,50 @@ def topic_questions(
     ]
     qs.sort(key=lambda q: (q.kind.value, q.order, q.id))
     return [ReviewQuestionOut.model_validate(q, from_attributes=True) for q in qs]
+
+
+class DifficultyIn(BaseModel):
+    difficulty: Literal["easy", "medium", "hard"]
+    notes: str = Field(default="", max_length=400)
+
+
+@router.patch("/questions/{question_id}/difficulty")
+def classify_question_difficulty(
+    question_id: int,
+    data: DifficultyIn,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_reviewer),
+) -> dict:
+    """Reviewer-only endpoint to classify an existing question's difficulty with audit provenance.
+
+    Students always receive HTTP 403. Preserves question content, provenance, and approval status.
+    """
+    q = db.get(Question, question_id)
+    if q is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Question not found.")
+    q.difficulty = data.difficulty
+    rev_type = assigned_reviewer_type(user)
+    review = ContentReview(
+        topic_id=q.topic_id,
+        question_id=q.id,
+        question_version=q.version,
+        reviewer_id=user.id,
+        reviewer_name=user.display_name,
+        reviewer_type=rev_type,
+        verdict=ReviewVerdict.approved,
+        checks=["difficulty"],
+        notes=(data.notes.strip() or f"Classified difficulty as {data.difficulty}.")[:400],
+    )
+    db.add(review)
+    db.commit()
+    db.refresh(q)
+    db.refresh(review)
+    return {
+        "question_id": q.id,
+        "topic_id": q.topic_id,
+        "difficulty": q.difficulty,
+        "status": q.status.value,
+        "review_id": review.id,
+        "reviewer_type": rev_type.value,
+        "reviewer_name": user.display_name,
+    }

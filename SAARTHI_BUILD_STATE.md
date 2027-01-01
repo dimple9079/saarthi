@@ -674,8 +674,53 @@
   - Frontend production build (`tsc -b && vite build`): Exit **`0`** (`84` modules, `448 ms`).
   - Full frontend Vitest: **`39/39` files, `515/515` tests passed (`19.04s`)**.
 
+## Milestone 9.0 — Curriculum Readiness & Content Quality Foundation
+
+- **Zero new migrations / zero fabricated approvals:** Reuses `Subject`, `Chapter`, `Topic`, `TopicContent`, `Question`, and `ContentReview` (Alembic head remains `f2a3b4c5d6e7`).
+- `backend/app/curriculum_readiness.py` (new): Evidence-based `build_curriculum_readiness()` and `evaluate_chapter()` evaluator deriving all 6 chapter statuses strictly from persisted DB records: `not_started`, `draft`, `review_required`, `content_partially_complete`, `approved`, and `showcase_ready`.
+  - Evaluates learning objectives, summary, definitions/key terms, worked examples, sources, approved/review question counts, reviewed `difficulty` counts, independent teacher approvals, and `comparable_improvement_ready` (`>=6` same-source approved questions with reviewed difficulty per topic).
+  - Never promotes `review_required` chapters to `approved` or `showcase_ready`.
+- `backend/app/routers/curriculum.py`: Added authenticated read-only `GET /api/curriculum/readiness` and `GET /api/curriculum/readiness/{chapter_id}` (`404` on missing chapter).
+- `backend/tests/test_curriculum_readiness.py` (new): Verified all 6 derived statuses, review-only non-promotion, difficulty gating for `showcase_ready`, duplicate detection, and `404` handling.
+- **Live PostgreSQL 18 curriculum audit:**
+  - `TOTAL_CHAPTERS: 105` · `TOTAL_TOPICS: 19` · `DUPLICATES: []` · `STATUS_COUNTS: {'not_started': 97, 'approved': 4, 'review_required': 4}`.
+  - 8-cell Subject × Class showcase matrix (actual persisted chapters):
+    - Physics XI: `2: Motion in a Straight Line` (`approved`)
+    - Physics XII: `17: Current Electricity` (`review_required`)
+    - Chemistry XI: `32: Chemical Bonding and Molecular Structure` (`review_required`)
+    - Chemistry XII: `40: Chemical Kinetics` (`approved`)
+    - Mathematics XI: `56: Straight Lines` (`review_required`)
+    - Mathematics XII: `66: Applications of Derivatives` (`approved`)
+    - Biology XI: `81: Cell: The Unit of Life` (`review_required`)
+    - Biology XII: `103: Organisms and Populations` (`approved`)
+- **Verification:**
+  - Backend regression (14 suites, SQLite in-memory): **`60/60` passed (`2.293s`)**.
+
+## Milestone 9.0.1 — Curriculum Readiness Dashboard & Reviewer Workflow
+
+- `backend/app/routers/review.py`: Added reviewer-only `PATCH /api/review/questions/{question_id}/difficulty` (`require_reviewer` — students receive HTTP `403`). Updates `Question.difficulty` (`easy`/`medium`/`hard`), preserves original content & approval status, and writes an auditable `ContentReview` row (`checks=["difficulty"]`, server-assigned `reviewer_type`, `reviewer_id`, `reviewer_name`). None of the existing 88 approved questions were auto-classified.
+- `backend/app/ai/tools.py`: Added controlled read-only `curriculum_readiness` tool to `TOOL_REGISTRY` reusing `build_curriculum_readiness()` (never exposes review-only lesson text as approved).
+- `frontend/src/pages/ReadinessPage.tsx` (new) + `frontend/src/App.tsx` (`/readiness`): Accessible Curriculum Readiness Dashboard displaying summary counts (`105` total, `4` approved, `4` review required, `97` not started), the **8-cell Class × Subject showcase tracker** with explicit blockers, filterable 105-chapter table (Class, Subject, Status), keyboard-accessible links only for approved chapters, and zero fabricated readiness percentages.
+- `backend/tests/test_reviewer_difficulty.py` (new): Verified student `403`, reviewer classification + `ContentReview` audit row + preserved `Question.status`, `404`/`422` guards, and `curriculum_readiness` agent tool.
+- **Verification:**
+  - Backend regression (15 suites, SQLite in-memory): **`62/62` passed (`9.031s`)**.
+  - Full frontend Vitest: **`39/39` files, `515/515` tests passed (`14.65s`)**.
+  - Frontend production build (`tsc -b && vite build`): Exit **`0`** (`85` modules).
+
+## Milestone 9.0.2 — Live Curriculum & Reviewer Verification
+
+- `frontend/e2e/readiness.spec.ts` (new): Live Chromium E2E verifying `/readiness` renders all `105` chapters, 8-cell showcase tracker, approved link gating (`Motion in a Straight Line` → `/chapters/2`; `Current Electricity` is plain text, zero link), Class XII + Physics filter (`14` chapters), and reload recovery.
+- **Live FastAPI + PostgreSQL 18 evidence:**
+  - `GET /api/curriculum/readiness`: `200`, `total=105`, `topics=19`, `dups=[]`, `counts={'not_started': 97, 'approved': 4, 'review_required': 4}`, `cells=8`.
+  - `ch=17` (`Current Electricity`): `status='review_required'`, `approved_topics=0` (never exposed as approved).
+  - Central agent tool `curriculum_readiness`: `201/200`, `status='completed'`, `total=105`, `route='/readiness'`.
+  - Reviewer difficulty auth matrix (`PATCH /api/review/questions/1/difficulty`): unauth **`401`**, student **`403`**, invalid **`422`**, missing **`404`**, reviewer **`200`**.
+  - PostgreSQL audit proof: `q.difficulty='medium'`, `PROMPT_SAME: True`, `ANS_SAME: True`, `STATUS_SAME: True`, `ContentReview(reviewer='M902 Reviewer', checks=['difficulty'], notes='M902 live verification')`.
+  - Restored cleanly: `RESTORED_Q1_DIFF: None`, `TOTAL_CLASSIFIED_NOW: 0`, all `m902.*` temp users removed.
+- **Live Chromium E2E:** `e2e/readiness.spec.ts`: **`1/1` passed (`1.7s`, total `2.5s`)**.
+
 ## Next Concrete Task
 
-1. Review and commit Milestone 8.4–8.4.4 changes (`9` files: 6 modified + 3 new) on `integration/dec30-recovery` when ready.
+1. Review and commit Milestone 9.0–9.0.2 changes (`10` files: 5 modified + 5 new) on `integration/dec30-recovery` when ready.
 2. Execute the **manual NVDA / JAWS / Windows speech / Braille display / embosser / blind-student usability checklist** above.
 3. Complete independent subject-teacher review for the 4 review-gated showcase chapters (`Current Electricity`, `Straight Lines`, `Chemical Bonding and Molecular Structure`, `Cell: The Unit of Life`) and `Electrochemistry` (Daniell cell).

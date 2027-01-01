@@ -19,6 +19,7 @@ from datetime import UTC, datetime
 from app.adaptive import compute_adaptive_summary
 from app.ai import teacher as ai_teacher
 from app.ai.improvement import compute_topic_improvement
+from app.curriculum_readiness import build_curriculum_readiness
 from app.ai.personalize import build_understanding_profile, diagnose_misconceptions, format_profile_for_prompt
 from app.ai.socratic import build_socratic_hint
 from app.content_access import topic_ids_with_approved_content
@@ -432,8 +433,38 @@ def _run_learning_improvement(db: Session, user: User, args: BaseModel) -> dict:
     return compute_topic_improvement(db, user, t.id).model_dump()
 
 
+def _run_curriculum_readiness(db: Session, _user: User, _args: BaseModel) -> dict:
+    rep = build_curriculum_readiness(db)
+    return {
+        "total_chapters": rep.total_chapters,
+        "total_topics": rep.total_topics,
+        "duplicate_chapter_keys": rep.duplicate_chapter_keys,
+        "status_counts": rep.status_counts,
+        "cells": [
+            {
+                "subject_slug": c.subject_slug,
+                "class_level": c.class_level,
+                "total_chapters": c.total_chapters,
+                "status_counts": c.status_counts,
+                "showcase_candidates": [
+                    {
+                        "chapter_id": ch.chapter_id,
+                        "title": ch.title,
+                        "status": ch.status,
+                        "blockers": ch.blockers,
+                    }
+                    for ch in c.showcase_candidates
+                ],
+            }
+            for c in rep.cells
+        ],
+        "route": "/readiness",
+    }
+
+
 TOOL_REGISTRY: dict[str, ToolSpec] = {
     "open_topic": ToolSpec("open_topic", "read_only", TopicToolArgs, _run_open_topic),
+    "curriculum_readiness": ToolSpec("curriculum_readiness", "read_only", EmptyToolArgs, _run_curriculum_readiness),
     "ask_teacher": ToolSpec("ask_teacher", "reversible", TeacherToolArgs, _run_ask_teacher),
     "teacher_explain": ToolSpec("teacher_explain", "reversible", TeacherExplainToolArgs, _run_teacher_explain),
     "diagnose_misconception": ToolSpec("diagnose_misconception", "read_only", TopicToolArgs, _run_diagnose_misconception),

@@ -12,6 +12,11 @@ from app.content_access import (
     approved_languages,
     topic_ids_with_approved_content,
 )
+from app.curriculum_readiness import (
+    ChapterReadiness,
+    CurriculumIntegrityReport,
+    build_curriculum_readiness,
+)
 from app.db import get_db
 from app.deps import require_student
 from app.models import Availability, Chapter, QuestionKind, Subject, Topic, TopicProgress, User
@@ -84,6 +89,21 @@ def _subject_summary(subject: Subject, chapters: list[Chapter], approved_ids: se
             1 for c in chapters if _chapter_availability(c, approved_ids) == Availability.available.value
         ),
     )
+
+
+@router.get("/curriculum/readiness", response_model=CurriculumIntegrityReport)
+def curriculum_readiness(db: Session = Depends(get_db), _: User = Depends(require_student)):
+    """Evidence-based readiness and content-quality report across all CBSE Class XI-XII chapters."""
+    return build_curriculum_readiness(db)
+
+
+@router.get("/curriculum/readiness/{chapter_id}", response_model=ChapterReadiness)
+def chapter_readiness(chapter_id: int, db: Session = Depends(get_db), _: User = Depends(require_student)):
+    report = build_curriculum_readiness(db)
+    found = next((c for c in report.chapters if c.chapter_id == chapter_id), None)
+    if found is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Chapter not found.")
+    return found
 
 
 @router.get("/curriculum", response_model=list[ClassSummary])

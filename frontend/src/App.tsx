@@ -18,6 +18,7 @@ import AccessibleFormatsPage from './pages/AccessibleFormatsPage'
 import MockExamsPage from './pages/MockExamsPage'
 import StemLabPage from './pages/StemLabPage'
 import { ReviewListPage, ReviewTopicPage } from './pages/ReviewPage'
+import ReadinessPage from './pages/ReadinessPage'
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const { user, loading, signedOut } = useAuth()
@@ -51,6 +52,7 @@ export default function App() {
         <Route path="/settings" element={<RequireAuth><SettingsPage /></RequireAuth>} />
         <Route path="/review" element={<RequireAuth><ReviewListPage /></RequireAuth>} />
         <Route path="/review/:topicId" element={<RequireAuth><ReviewTopicPage /></RequireAuth>} />
+        <Route path="/readiness" element={<RequireAuth><ReadinessPage /></RequireAuth>} />
         <Route path="/ask" element={<RequireAuth><AskTeacherPage /></RequireAuth>} />
         <Route path="/stem" element={<RequireAuth><StemLabPage /></RequireAuth>} />
         <Route path="*" element={<NotFound />} />
