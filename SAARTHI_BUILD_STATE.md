@@ -747,10 +747,25 @@
   - `DRAFT_ASSESSMENT_PER_TOPIC: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]`
   - `TOTAL_DIFFICULTY_CLASSIFIED: 0`
 
+## Milestone 9.2 — Eight-Chapter Real Learning Product Development
+
+- `backend/app/content/draft_practice_expansion.py` (new, idempotent): Authored **`+3` draft `practice` questions per approved topic** (`33` total across all `11` approved topics; `order=4,5,6`, `status=ContentStatus.draft`, `difficulty=None`, accessible plain-language wording, deterministic MCQ/numeric grading config, honest `source_note`).
+  - Brings all `11` approved topics to **`3 approved + 3 draft = 6 practice`** AND **`5 approved + 1 draft = 6 assessment`** items ready for independent teacher approval and difficulty classification (zero auto-approval, zero auto-classification).
+- `backend/tests/test_practice_expansion.py` (new): Verified idempotent insertion (`33` inserted / `33` skipped on rerun), `status=draft`, `difficulty=None`, strict exclusion from student-facing `approved_questions()`, and deterministic `grade()` accuracy for all `33` questions.
+- `frontend/e2e/eight-chapters.spec.ts` (new): Live Chromium E2E verifying all `4` approved showcase chapters (`ch=2, 40, 66, 103`) open end-to-end with zero draft leakage (`3` approved practice, `5` approved assessment), all `4` `review_required` chapters (`t=6, 8, 12, 16`) return `404` for student practice/assessment APIs, and `/readiness` accurately reports `105` chapters & 8-cell showcase tracker.
+- **Verification:**
+  - Live PostgreSQL 18 proof: Run 1 `{'inserted': 33, 'skipped': 0, 'missing': 0}` · Run 2 `{'inserted': 0, 'skipped': 33, 'missing': 0}` · `P_APPROVED: [3]*11, P_DRAFT: [3]*11` · `A_APPROVED: [5]*11, A_DRAFT: [1]*11` · `TOTAL_CLASSIFIED_DIFFICULTY: 0`.
+  - Backend regression (17 suites, SQLite in-memory): **`64/64` passed (`2.851s`)**.
+  - Frontend production build (`tsc -b && vite build`): Exit **`0`** (`85` modules, `441 ms`).
+  - Full frontend Vitest: **`39/39` files, `515/515` tests passed (`15.58s`)**.
+  - Live Chromium E2E (live FastAPI + PostgreSQL 18): **`2/2` passed (`9.1s`)** — `e2e/eight-chapters.spec.ts` (`4.3s`), `e2e/readiness.spec.ts` (`2.2s`); `CLEANED_M92: 2`.
+
 ## Next Concrete Task
 
-1. Review and commit Milestone 9.1.1 changes (`3` files: 1 modified + 2 new) on `integration/dec30-recovery` when ready.
-2. Independent subject-teacher review of the 4 `review_required` chapters (incl. `v=2` drafts for `Straight Lines` and `Cell: The Unit of Life`) and the `11` new `draft` assessment questions.
-3. Reviewer `difficulty` classification (`easy`/`medium`/`hard`) for existing approved and newly approved questions via `PATCH /api/review/questions/{id}/difficulty`.
+1. Review and commit Milestone 9.2 changes (`4` files: 1 modified + 3 new) on `integration/dec30-recovery` when ready.
+2. Independent subject-teacher review/approval of:
+   - The `4` `review_required` chapters (`ch=17, 32, 56 incl. v=2 draft, 81 incl. v=2 draft`).
+   - The `33` new `draft` practice questions and `11` new `draft` assessment questions (`44` total drafts).
+   - Reviewer `difficulty` classification (`easy`/`medium`/`hard`) for all approved questions via `PATCH /api/review/questions/{id}/difficulty`.
 2. Execute the **manual NVDA / JAWS / Windows speech / Braille display / embosser / blind-student usability checklist** above.
 3. Complete independent subject-teacher review for the 4 review-gated showcase chapters (`Current Electricity`, `Straight Lines`, `Chemical Bonding and Molecular Structure`, `Cell: The Unit of Life`) and `Electrochemistry` (Daniell cell).
