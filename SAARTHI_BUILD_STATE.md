@@ -773,12 +773,21 @@
   - Full frontend Vitest: **`39/39` files, `515/515` tests passed (`12.96s`)**.
   - **`git diff --check`:** Clean.
 
+## Milestone 9.3 (Part 2) — Integrated Review Queue Filters & Live Workbench E2E
+
+- `frontend/src/pages/ReviewPage.tsx`: Added live filter controls:
+  - `ReviewListPage`: `Lesson status` filter (`All` / `Draft` / `Review` / `Approved`) with live counts.
+  - `ReviewTopicPage`: `Question status` (`All` / `Draft` / `Review` / `Approved`), `Question type` (`All` / `Practice` / `Assessment`), and `Difficulty filter` (`All` / `Unclassified` / `Easy` / `Medium` / `Hard`).
+- `frontend/e2e/review-workbench.spec.ts` (new): Live Chromium E2E covering reviewer login → `/review` status filter → `/review/1` filters → inline `Medium` difficulty classification → reload verifies persisted difficulty & `ContentReview` audit record → `Draft` filter visibility → zero draft leakage on student `/api/topics/1/practice` (`3` approved).
+- **Verification:**
+  - Frontend production build (`tsc -b && vite build`): Exit **`0`** (`85` modules, `449 ms`).
+  - Full frontend Vitest: **`39/39` files, `515/515` tests passed (`13.01s`)**.
+  - Live Chromium E2E (`e2e/review-workbench.spec.ts`, live FastAPI + PostgreSQL 18): **`1/1` passed (`2.4s`, total `3.4s`)**.
+  - PostgreSQL audit & clean restore: `PG_BEFORE_RESTORE_Q1_DIFF: medium PG_REVIEWS_COUNT: 1` → `RESTORED_Q1_DIFF: None REVIEWS_LEFT: 0 CLEANED_USERS: 1`.
+
 ## Next Concrete Task
 
-1. Review and commit Milestone 9.3 changes (`3` modified files) on `integration/dec30-recovery` when ready.
-2. Independent human subject-teacher review using `/review` to:
-   - Approve/return the `4` `review_required` chapters (`ch=17, 32, 56 incl. v=2 draft, 81 incl. v=2 draft`).
-   - Review/approve the `44` draft questions (`33` practice + `11` assessment).
-   - Classify `difficulty` (`easy`/`medium`/`hard`) for approved questions via `/review` so chapters can genuinely reach `showcase_ready`.
+1. Review and commit Milestone 9.3 (Part 2) changes (`3` files: 2 modified + 1 new) on `integration/dec30-recovery` when ready.
+2. Independent human subject-teacher review using `/review` for the 4 `review_required` chapters, 44 draft questions, and approved-question difficulty classification.
 2. Execute the **manual NVDA / JAWS / Windows speech / Braille display / embosser / blind-student usability checklist** above.
 3. Complete independent subject-teacher review for the 4 review-gated showcase chapters (`Current Electricity`, `Straight Lines`, `Chemical Bonding and Molecular Structure`, `Cell: The Unit of Life`) and `Electrochemistry` (Daniell cell).

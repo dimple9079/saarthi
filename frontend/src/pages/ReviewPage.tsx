@@ -76,7 +76,9 @@ function NotReviewer() {
 export function ReviewListPage() {
   const { user } = useAuth()
   const { data, error, loading } = useApi<TopicSummary[]>(user?.role === 'reviewer' ? '/api/review/topics' : null)
+  const [statusFilter, setStatusFilter] = useState<'all' | 'draft' | 'review' | 'approved'>('all')
   if (user?.role !== 'reviewer') return <NotReviewer />
+  const visible = (data ?? []).filter((t) => statusFilter === 'all' || t.lesson_status === statusFilter)
   return (
     <>
       <PageHeading title="Content review" eyebrow="Reviewer workspace">Content review</PageHeading>
@@ -87,8 +89,20 @@ export function ReviewListPage() {
       {loading && <Loading what="topics" />}
       {error && <ErrorMessage error={error} />}
       {data && (
-        <div className="table-wrap atlas-review-table" tabIndex={0} role="region" aria-label="Lesson versions available for review"><table className="w-full border-collapse">
-          <caption className="text-left font-semibold p-3">{data.length} lesson versions, {data.reduce((a, t) => a + t.questions, 0)} latest questions</caption>
+        <>
+          <div className="mb-4 flex flex-wrap items-end gap-3 text-sm">
+            <label>
+              <span className="block text-xs font-medium mb-1">Lesson status</span>
+              <select className="field !min-h-[2.2rem]" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}>
+                <option value="all">All ({data.length})</option>
+                <option value="draft">Draft ({data.filter((t) => t.lesson_status === 'draft').length})</option>
+                <option value="review">Review ({data.filter((t) => t.lesson_status === 'review').length})</option>
+                <option value="approved">Approved ({data.filter((t) => t.lesson_status === 'approved').length})</option>
+              </select>
+            </label>
+          </div>
+          <div className="table-wrap atlas-review-table" tabIndex={0} role="region" aria-label="Lesson versions available for review"><table className="w-full border-collapse">
+          <caption className="text-left font-semibold p-3">{visible.length} lesson versions, {visible.reduce((a, t) => a + t.questions, 0)} latest questions</caption>
           <thead>
             <tr>
               <th scope="col" className="text-left p-3 bg-[var(--bg-2)]">Topic</th>
@@ -102,7 +116,7 @@ export function ReviewListPage() {
             </tr>
           </thead>
           <tbody>
-            {data.map((t) => (
+            {visible.map((t) => (
               <tr key={`${t.topic_id}:${t.content_language}`}>
                 <th scope="row" className="text-left p-3 border-t border-[var(--line-soft)]"><Link to={`/review/${t.topic_id}?language=${t.content_language}`}>{t.title}</Link></th>
                 <td className="p-3 border-t border-[var(--line-soft)]">{t.content_language.toUpperCase()}</td>
@@ -116,6 +130,7 @@ export function ReviewListPage() {
             ))}
           </tbody>
         </table></div>
+        </>
       )}
     </>
   )
@@ -140,6 +155,9 @@ export function ReviewTopicPage() {
   const [busy, setBusy] = useState(false)
   const [diffBusyId, setDiffBusyId] = useState<number | null>(null)
   const [diffDrafts, setDiffDrafts] = useState<Record<number, string>>({})
+  const [qStatusFilter, setQStatusFilter] = useState<'all' | 'draft' | 'review' | 'approved'>('all')
+  const [qKindFilter, setQKindFilter] = useState<'all' | 'practice' | 'assessment'>('all')
+  const [qDiffFilter, setQDiffFilter] = useState<'all' | 'unclassified' | 'easy' | 'medium' | 'hard'>('all')
   const [formError, setFormError] = useState('')
   const errRef = useRef<HTMLParagraphElement>(null)
 
@@ -217,11 +235,46 @@ export function ReviewTopicPage() {
       <p className="mb-6"><Link className="btn btn-outline btn-sm" to="/review"><span aria-hidden="true">←</span> Back to all topics</Link></p>
 
       <section aria-labelledby="qs-h" className="mb-8">
-        <h2 id="qs-h" className="h2">Questions and answer keys</h2>
+        <div className="flex flex-wrap items-end gap-3 mb-4">
+          <h2 id="qs-h" className="h2 !mb-0 mr-auto">Questions and answer keys</h2>
+          <label className="text-xs">
+            <span className="block mb-1 font-medium">Question status</span>
+            <select className="field !min-h-[2.2rem]" value={qStatusFilter} onChange={(e) => setQStatusFilter(e.target.value as typeof qStatusFilter)}>
+              <option value="all">All</option>
+              <option value="draft">Draft</option>
+              <option value="review">Review</option>
+              <option value="approved">Approved</option>
+            </select>
+          </label>
+          <label className="text-xs">
+            <span className="block mb-1 font-medium">Question type</span>
+            <select className="field !min-h-[2.2rem]" value={qKindFilter} onChange={(e) => setQKindFilter(e.target.value as typeof qKindFilter)}>
+              <option value="all">All</option>
+              <option value="practice">Practice</option>
+              <option value="assessment">Assessment</option>
+            </select>
+          </label>
+          <label className="text-xs">
+            <span className="block mb-1 font-medium">Difficulty filter</span>
+            <select className="field !min-h-[2.2rem]" value={qDiffFilter} onChange={(e) => setQDiffFilter(e.target.value as typeof qDiffFilter)}>
+              <option value="all">All</option>
+              <option value="unclassified">Unclassified</option>
+              <option value="easy">Easy</option>
+              <option value="medium">Medium</option>
+              <option value="hard">Hard</option>
+            </select>
+          </label>
+        </div>
         {questions.loading && <Loading what="questions" />}
         {questions.error && <ErrorMessage error={questions.error} />}
         <ol className="space-y-4">
-          {questions.data?.map((q) => (
+          {(questions.data ?? []).filter((q) => {
+            if (qStatusFilter !== 'all' && q.status !== qStatusFilter) return false
+            if (qKindFilter !== 'all' && q.kind !== qKindFilter) return false
+            if (qDiffFilter === 'unclassified' && q.difficulty !== null) return false
+            if (qDiffFilter !== 'all' && qDiffFilter !== 'unclassified' && q.difficulty !== qDiffFilter) return false
+            return true
+          }).map((q) => (
             <li key={q.id} className="card-soft atlas-review-question p-4">
               <h3 className="font-semibold">{qLabel(q.id)} · v{q.version} · {q.status}</h3>
               <p>{q.prompt}</p>
