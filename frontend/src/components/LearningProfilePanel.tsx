@@ -2,6 +2,25 @@ import { useEffect, useRef, useState } from 'react'
 import { api } from '../lib/api'
 import { useAnnounce } from '../lib/a11y'
 
+export interface MisconceptionDiagnosisItem {
+  topic_id: number
+  concept: string
+  category:
+    | 'conceptual_misunderstanding'
+    | 'formula_selection_error'
+    | 'calculation_error'
+    | 'prerequisite_gap'
+    | 'procedural_error'
+    | 'isolated_error'
+    | 'unknown'
+  status: 'suspected' | 'diagnostic_pending' | 'confirmed' | 'rejected' | 'inconclusive'
+  confidence: 'none' | 'low' | 'medium' | 'high'
+  evidence_refs: string[]
+  reasoning_summary: string
+  diagnostic_question: string | null
+  corrective_strategy: string
+}
+
 export interface UnderstandingProfileData {
   topic_id: number
   evidence_state:
@@ -25,6 +44,25 @@ export interface UnderstandingProfileData {
   baseline_percent: number | null
   latest_percent: number | null
   improvement_delta: number | null
+  diagnoses?: MisconceptionDiagnosisItem[]
+}
+
+const CATEGORY_LABEL: Record<MisconceptionDiagnosisItem['category'], string> = {
+  conceptual_misunderstanding: 'Conceptual misunderstanding',
+  formula_selection_error: 'Formula selection mistake',
+  calculation_error: 'Calculation error',
+  prerequisite_gap: 'Missing prerequisite',
+  procedural_error: 'Procedural mistake',
+  isolated_error: 'Isolated error',
+  unknown: 'Not enough evidence',
+}
+
+const STATUS_LABEL: Record<MisconceptionDiagnosisItem['status'], string> = {
+  suspected: 'Suspected',
+  diagnostic_pending: 'Diagnostic pending',
+  confirmed: 'Confirmed',
+  rejected: 'Rejected',
+  inconclusive: 'Inconclusive',
 }
 
 const STATE_META: Record<UnderstandingProfileData['evidence_state'], { label: string; note: string }> = {
@@ -58,13 +96,18 @@ interface Props {
   userId: number | undefined
   topicId: string | undefined
   refreshKey: number
+  onStartCheck?: (category: MisconceptionDiagnosisItem['category']) => void
+  onApplyStrategy?: (strategy: string) => void
 }
 
-export default function LearningProfilePanel({ userId, topicId, refreshKey }: Props) {
+export default function LearningProfilePanel({ userId, topicId, refreshKey, onStartCheck, onApplyStrategy }: Props) {
   const announce = useAnnounce()
   const [profile, setProfile] = useState<UnderstandingProfileData | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [challengeCat, setChallengeCat] = useState<string | null>(null)
+  const [challengeReason, setChallengeReason] = useState('')
+  const [localRefresh, setLocalRefresh] = useState(0)
   const reqIdRef = useRef(0)
 
   useEffect(() => {
@@ -81,7 +124,7 @@ export default function LearningProfilePanel({ userId, topicId, refreshKey }: Pr
       .then((res) => {
         if (reqId !== reqIdRef.current) return
         setProfile(res)
-        if (refreshKey > 0) {
+        if (refreshKey > 0 || localRefresh > 0) {
           announce(`Learning profile updated: ${STATE_META[res.evidence_state].label}. Recommended strategy: ${res.recommended_strategy}.`)
         }
       })
@@ -92,7 +135,7 @@ export default function LearningProfilePanel({ userId, topicId, refreshKey }: Pr
       .finally(() => {
         if (reqId === reqIdRef.current) setLoading(false)
       })
-  }, [announce, refreshKey, topicId, userId])
+  }, [announce, localRefresh, refreshKey, topicId, userId])
 
   if (!userId || !topicId) return null
 
@@ -159,6 +202,95 @@ export default function LearningProfilePanel({ userId, topicId, refreshKey }: Pr
               )}
             </dl>
           )}
+
+          <div className="pt-2 border-t border-[var(--line)]">
+            <h3 className="font-semibold mb-2">Diagnostic checks</h3>
+            {!profile.diagnoses || profile.diagnoses.length === 0 ? (
+              <p className="text-muted">
+                No suspected misconceptions yet. Answer more practice questions so SAARTHI can identify specific gaps.
+              </p>
+            ) : (
+              <ul className="space-y-3">
+                {profile.diagnoses.map((d, idx) => (
+                  <li key={`${d.category}-${idx}`} className="rounded-xl border border-[var(--line)] p-3 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h4 className="font-semibold">{CATEGORY_LABEL[d.category]}</h4>
+                      <span className="text-xs font-medium">
+                        Status: <strong>{STATUS_LABEL[d.status]}</strong> · Confidence: <strong className="capitalize">{d.confidence}</strong>
+                      </span>
+                    </div>
+                    <p>{d.reasoning_summary}</p>
+                    {d.evidence_refs.length > 0 && (
+                      <p className="text-xs text-muted">
+                        Supporting evidence: {d.evidence_refs.join(' · ')}
+                      </p>
+                    )}
+                    <p className="text-xs">
+                      Recommended approach: <strong className="capitalize">{d.corrective_strategy}</strong>
+                    </p>
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      {onStartCheck && d.status !== 'rejected' && (
+                        <button type="button" className="btn btn-primary btn-sm" onClick={() => onStartCheck(d.category)}>
+                          Check my understanding
+                        </button>
+                      )}
+                      {onApplyStrategy && (
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          onClick={() => onApplyStrategy(d.corrective_strategy)}
+                        >
+                          Use {d.corrective_strategy} explanation
+                        </button>
+                      )}
+                      {(d.status === 'suspected' || d.status === 'diagnostic_pending' || d.status === 'confirmed') && (
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          onClick={() => { setChallengeCat(d.category); setChallengeReason('') }}
+                        >
+                          Disagree / challenge
+                        </button>
+                      )}
+                    </div>
+                    {challengeCat === d.category && (
+                      <form
+                        className="mt-2 flex flex-wrap gap-2 items-center"
+                        onSubmit={(e) => {
+                          e.preventDefault()
+                          const key = `chal-${userId}-${topicId}-${d.category}-${Date.now()}`
+                          void api.post('/api/ai-teacher/diagnose/challenge', {
+                            topic_id: Number(topicId),
+                            category: d.category,
+                            reason: challengeReason,
+                            request_key: key,
+                          }).then(() => {
+                            setChallengeCat(null)
+                            setChallengeReason('')
+                            setLocalRefresh((n) => n + 1)
+                            announce('Recorded your challenge. Original evidence was preserved and status is now inconclusive.')
+                          }).catch(() => {
+                            announce('Could not record your challenge right now.', 'assertive')
+                          })
+                        }}
+                      >
+                        <input
+                          type="text"
+                          value={challengeReason}
+                          onChange={(e) => setChallengeReason(e.target.value)}
+                          placeholder="Why do you disagree? (optional)"
+                          aria-label="Reason for challenging diagnosis"
+                          className="field !min-h-[2.2rem] flex-1 min-w-[12rem]"
+                        />
+                        <button type="submit" className="btn btn-dark btn-sm">Submit challenge</button>
+                        <button type="button" className="btn btn-outline btn-sm" onClick={() => setChallengeCat(null)}>Cancel</button>
+                      </form>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         </div>
       )}
     </section>

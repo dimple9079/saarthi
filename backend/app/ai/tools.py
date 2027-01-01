@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.adaptive import compute_adaptive_summary
 from app.ai import teacher as ai_teacher
-from app.ai.personalize import build_understanding_profile, format_profile_for_prompt
+from app.ai.personalize import build_understanding_profile, diagnose_misconceptions, format_profile_for_prompt
 from app.content_access import topic_ids_with_approved_content
 from app.models import (
     Chapter,
@@ -365,10 +365,24 @@ def _run_exam_status(db: Session, user: User, _args: BaseModel) -> dict:
     }
 
 
+def _run_diagnose_misconception(db: Session, user: User, args: BaseModel) -> dict:
+    a = args  # type: TopicToolArgs
+    t = _require_approved_topic(db, a.topic_id)
+    diagnoses = diagnose_misconceptions(db, user, t.id)
+    return {
+        "topic_id": t.id,
+        "title": t.title,
+        "count": len(diagnoses),
+        "diagnoses": [d.model_dump() for d in diagnoses],
+        "route": f"/topics/{t.id}/ask",
+    }
+
+
 TOOL_REGISTRY: dict[str, ToolSpec] = {
     "open_topic": ToolSpec("open_topic", "read_only", TopicToolArgs, _run_open_topic),
     "ask_teacher": ToolSpec("ask_teacher", "reversible", TeacherToolArgs, _run_ask_teacher),
     "teacher_explain": ToolSpec("teacher_explain", "reversible", TeacherExplainToolArgs, _run_teacher_explain),
+    "diagnose_misconception": ToolSpec("diagnose_misconception", "read_only", TopicToolArgs, _run_diagnose_misconception),
     "stem_solve": ToolSpec("stem_solve", "reversible", StemToolArgs, _run_stem_solve),
     "practice_question": ToolSpec("practice_question", "reversible", TopicToolArgs, _run_practice_question),
     "open_practice": ToolSpec("open_practice", "reversible", TopicToolArgs, _run_open_practice),

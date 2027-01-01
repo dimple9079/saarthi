@@ -478,8 +478,68 @@
   - Frontend Vitest: `LearningProfilePanel.test.tsx` **`3/3` passed (`193 ms`)** (earlier full suite `38/38` other files / `510/510` passed in the same run).
   - Live Chromium E2E (`e2e/learning-profile.spec.ts`, live FastAPI + PostgreSQL 18): **`1/1` passed (`4.9s`, total `5.9s`)**; `CLEANUP_USERS: 2`.
 
+## Milestone 8.2 — Evidence-Based Misconception Detection & Diagnostic Teaching
+
+- `backend/app/ai/personalize.py`: Added structured diagnostic taxonomy (`conceptual_misunderstanding`, `formula_selection_error`, `calculation_error`, `prerequisite_gap`, `procedural_error`, `isolated_error`, `unknown`), `DiagnosticStatus` lifecycle (`suspected`, `diagnostic_pending`, `confirmed`, `rejected`, `inconclusive`), `MisconceptionDiagnosis` schema, `diagnose_misconceptions()`, and `evaluate_diagnostic_outcome()` (zero duplicate storage, zero new migrations).
+  - Viewing a STEM solution alone produces `[]` (no invented diagnosis).
+  - One ambiguous error produces `isolated_error` / `inconclusive` / `low` confidence.
+  - Repeated STEM errors without practice failure produce `calculation_error` (or `formula_selection_error` when `hints_used >= 2`).
+  - Repeated practice + STEM errors produce `conceptual_misunderstanding` / `suspected` (never auto-confirmed!) / `alternative` strategy with traceable `evidence_refs`.
+  - `evaluate_diagnostic_outcome()` conservatively moves `suspected → rejected` (on correct), `inconclusive` (on ambiguous), or `suspected → diagnostic_pending → confirmed` (only after repeated verified wrong diagnostic answers).
+  - Attached `diagnoses` to `UnderstandingProfile` returned by `build_understanding_profile()`.
+- `backend/app/routers/ai_teacher.py`: Added student-isolated `GET /api/ai-teacher/diagnose/{topic_id}` (`404` on unapproved topics).
+- `backend/app/ai/tools.py`: Added controlled read-only `diagnose_misconception` tool to `TOOL_REGISTRY` reusing `diagnose_misconceptions()` directly.
+- `backend/tests/test_misconception_diagnosis.py`: Verified lifecycle rules, viewed-only empty result, isolated vs calculation vs conceptual categories, traceable `evidence_refs`, unapproved-topic `404`, central agent tool execution, and student isolation.
+- **Verification:**
+  - **Deterministic / mocked backend regression** (`test_misconception_diagnosis`, `test_milestone8_personalization`, `test_unified_tools`, `test_agent_orchestrator`, `test_agent`, `test_stem`, `test_mock_exams`, `test_adaptive`, `test_personal_teacher`): **`45/45` passed (`1.481s`)**.
+
+## Milestone 8.2.1 — Misconception Diagnosis UI & Student Interaction
+
+- `frontend/src/components/LearningProfilePanel.tsx`: Extended **"Your Learning Profile"** with an accessible **`Diagnostic checks`** section showing student-friendly category titles (`Conceptual misunderstanding`, `Formula selection mistake`, `Calculation error`, `Missing prerequisite`, `Procedural mistake`, `Isolated error`, `Not enough evidence`), explicit status (`Suspected`, `Diagnostic pending`, `Confirmed`, `Rejected`, `Inconclusive`), confidence (`low`/`medium`/`high` — never color-only), supporting evidence refs, recommended corrective strategy, empty state (*"No suspected misconceptions yet…"*), and accessible **`Check my understanding`** / **`Use <strategy> explanation`** actions.
+- `frontend/src/pages/AskTeacherPage.tsx`: Connected `onStartCheck={() => void startQuiz([])}` (launches approved interactive diagnostic quiz) and `onApplyStrategy` (switches explanation style with live announcement).
+- `frontend/src/components/LearningProfilePanel.test.tsx`: Added test covering `conceptual_misunderstanding`/`suspected` card rendering, `Check my understanding` & `Use alternative explanation` callbacks, and empty no-diagnosis state.
+- `frontend/e2e/learning-profile.spec.ts`: Extended live Chromium two-student E2E to assert Student B sees the empty no-diagnosis state alongside `Insufficient evidence` + `simple`.
+- **Verification:**
+  - Frontend production build (`tsc -b && vite build`): Exit `0` (`84` modules, `349 ms`).
+  - Full frontend Vitest (unsandboxed): **`39/39` files, `514/514` tests passed** (`15.26s`).
+  - Live Chromium E2E (`e2e/learning-profile.spec.ts`, live FastAPI + PostgreSQL 18): **`1/1` passed (`4.0s`, total `6.6s`)**; `CLEANUP_USERS: 2`.
+- **Honest scope note:** Updated in **Milestone 8.2.2** below with additive `diagnostic_events` persistence.
+
+## Milestone 8.2.2 — Persistent Diagnostic Learning Lifecycle
+
+- `backend/app/models.py` + `backend/alembic/versions/d0e1f2a3b4c5_diagnostic_events.py`: Added additive `DiagnosticEvent` (`diagnostic_events`) table revising `c9d0e1f2a3b4` → **`d0e1f2a3b4c5` (head)** with `UniqueConstraint("user_id", "request_key", name="uq_diagnostic_event_user_key")`, preserving full student-isolated audit history (`event_kind`, `response`, `is_correct`, `previous_status`, `new_status`, `created_at`).
+- `backend/app/ai/personalize.py`: Added `_overlay_persisted_events()` so `diagnose_misconceptions()` and `build_understanding_profile()` overlay the latest persisted `DiagnosticEvent` status (`suspected → diagnostic_pending → confirmed / rejected / inconclusive`) and append `diagnostic_events=<N>` to `evidence_refs`.
+- `backend/app/routers/ai_teacher.py`: Added:
+  - `GET /api/ai-teacher/diagnose/{topic_id}/history` (student-isolated, `404` on unapproved topics).
+  - `POST /api/ai-teacher/diagnose/evaluate` (deterministic `grade()`, idempotent `Idempotency-Key` / `request_key` with `IntegrityError` recovery, `404` on unapproved/wrong-topic questions, `422` when key missing).
+  - `POST /api/ai-teacher/diagnose/challenge` (`event_kind="challenge"`, `is_correct=None`, `new_status="inconclusive"`, preserves original evidence without erasing attempts).
+- `frontend/src/components/LearningProfilePanel.tsx`: Added inline **`Disagree / challenge`** button and accessible form calling `POST /api/ai-teacher/diagnose/challenge` and refreshing via `localRefresh`.
+- `backend/tests/test_diagnostic_lifecycle.py` (new): Verified `suspected → diagnostic_pending → confirmed`, duplicate `request_key` (`duplicate=True`), `correct → rejected`, student challenge (`inconclusive` + original evidence preserved), reload overlay on `/diagnose` and `/profile`, cross-student isolation, unapproved/wrong-topic `404`, and missing-key `422`.
+- **Verification:**
+  - Alembic PostgreSQL 18 migration: upgraded `c9d0e1f2a3b4 → d0e1f2a3b4c5 (head)` (single linear head).
+  - Backend regression (`test_diagnostic_lifecycle`, `test_misconception_diagnosis`, `test_milestone8_personalization`, `test_unified_tools`, `test_agent_orchestrator`, `test_agent`, `test_stem`, `test_mock_exams`, `test_adaptive`, `test_personal_teacher`): **`49/49` passed (`1.783s`)**.
+  - Frontend production build (`tsc -b && vite build`): Exit **`0`** (`84` modules, `456 ms`).
+  - Full frontend Vitest: **`39/39` files, `514/514` tests passed (`13.23s`)**.
+  - Live Chromium E2E (`e2e/learning-profile.spec.ts`, live FastAPI + PostgreSQL 18): **`1/1` passed (`2.9s`, total `3.7s`)**.
+
+## Milestone 8.2.3 — Diagnostic Quiz-to-Persistence Integration
+
+- `frontend/src/components/LearningProfilePanel.tsx`: Updated `onStartCheck` to pass the selected misconception `category` when clicking **Check my understanding**.
+- `frontend/src/pages/AskTeacherPage.tsx`:
+  - Added `quizDiagnosticCategory` tracking so **Check my understanding** launches a category-bound diagnostic check while ordinary **Quiz me interactively** / `start_quiz` voice commands continue calling `/api/ai-teacher/teach/evaluate` (never conflating ordinary practice with diagnostic evaluations).
+  - Connected diagnostic submissions to `POST /api/ai-teacher/diagnose/evaluate` with stable `request_key` (preserved across retries of the same answer; reset on answer change or new question), deterministic evaluation feedback (`previous_status → new_status`), accessible live announcements, and `LearningProfilePanel` refresh.
+  - Added student- and topic-scoped `sessionStorage` draft persistence (`saarthi:diag-draft:${user.id}:${topicId}`) so reloading during an unfinished diagnostic session restores the exact diagnostic question, category, and answer draft (cleared on submit, exit, `stop_quiz`, or student/topic mismatch).
+- `frontend/src/components/LearningProfilePanel.test.tsx`: Updated callback assertion to verify `onStartCheck('conceptual_misunderstanding')`.
+- `frontend/e2e/diagnostic-lifecycle.spec.ts` (new): Live Chromium E2E covering evidence-backed suspected misconception → **Check my understanding** → mid-session reload draft recovery → UI submission (`suspected → diagnostic_pending`) → reload verifies persisted status & `diagnostic_events=1` → `Use alternative explanation` → follow-up UI submission (`diagnostic_pending → confirmed`) → Student B isolation (`[]` history, `Insufficient evidence`, empty diagnosis state).
+- **Verification:**
+  - **Deterministic / mocked backend regression** (SQLite in-memory, `test_diagnostic_lifecycle` + 9 suites): **`49/49` passed (`1.815s`)**.
+  - **Frontend production build (`tsc -b && vite build`):** Exit **`0`** (`84` modules, `409 ms`).
+  - **Full frontend Vitest (mocked unit/component tests):** **`39/39` files, `514/514` tests passed (`15.64s`)**.
+  - **Live Chromium E2E (live FastAPI + PostgreSQL 18):** **`2/2` passed (`7.7s`)** — `e2e/diagnostic-lifecycle.spec.ts` (`4.5s`) and `e2e/learning-profile.spec.ts` (`2.2s`).
+  - **Direct PostgreSQL 18 audit proof:** `('m823.a.1798769561778@saarthi.app', 'conceptual_misunderstanding', 'suspected', 'diagnostic_pending', False)` followed by `('m823.a.1798769561778@saarthi.app', 'conceptual_misunderstanding', 'diagnostic_pending', 'confirmed', False)`.
+
 ## Next Concrete Task
 
-1. Review and commit Milestone 8 + 8.1 changes (`9` files: 4 modified + 5 new) on `integration/dec30-recovery` when ready.
+1. Review and commit Milestone 8.2 + 8.2.1 + 8.2.2 + 8.2.3 changes (`13` files: 9 modified + 4 new) on `integration/dec30-recovery` when ready.
 2. Execute the **manual NVDA / JAWS / Windows speech / Braille display / embosser / blind-student usability checklist** above.
 3. Complete independent subject-teacher review for the 4 review-gated showcase chapters (`Current Electricity`, `Straight Lines`, `Chemical Bonding and Molecular Structure`, `Cell: The Unit of Life`) and `Electrochemistry` (Daniell cell).

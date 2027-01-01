@@ -116,4 +116,59 @@ describe('LearningProfilePanel', () => {
     )
     await waitFor(() => expect(screen.getByText(/Could not load your learning profile right now\./i)).toHaveAttribute('role', 'alert'))
   })
+
+  it('renders diagnostic misconception cards, empty state, and fires check/strategy callbacks', async () => {
+    const onStartCheck = vi.fn()
+    const onApplyStrategy = vi.fn()
+    mockGet.mockResolvedValueOnce({
+      ...base,
+      evidence_state: 'probable_misconception',
+      confidence: 'medium',
+      recommended_strategy: 'alternative',
+      strategy_reason: 'Repeated mistakes detected.',
+      diagnoses: [
+        {
+          topic_id: 1,
+          concept: 'Displacement',
+          category: 'conceptual_misunderstanding',
+          status: 'suspected',
+          confidence: 'medium',
+          evidence_refs: ['repeated_mistakes=2'],
+          reasoning_summary: 'Repeated mistakes suggest a possible conceptual gap.',
+          diagnostic_question: 'What does displacement represent?',
+          corrective_strategy: 'alternative',
+        },
+      ],
+    })
+    render(
+      <AnnouncerProvider>
+        <LearningProfilePanel
+          userId={1}
+          topicId="1"
+          refreshKey={0}
+          onStartCheck={onStartCheck}
+          onApplyStrategy={onApplyStrategy}
+        />
+      </AnnouncerProvider>,
+    )
+    expect(await screen.findByText('Conceptual misunderstanding')).toBeInTheDocument()
+    expect(screen.getByText('Suspected')).toBeInTheDocument()
+    screen.getByRole('button', { name: /Check my understanding/i }).click()
+    screen.getByRole('button', { name: /Use alternative explanation/i }).click()
+    expect(onStartCheck).toHaveBeenCalledTimes(1)
+    expect(onStartCheck).toHaveBeenCalledWith('conceptual_misunderstanding')
+    expect(onApplyStrategy).toHaveBeenCalledWith('alternative')
+
+    // Empty diagnosis state
+    mockGet.mockResolvedValueOnce({
+      ...base,
+      evidence_state: 'insufficient_evidence',
+      confidence: 'none',
+      recommended_strategy: 'simple',
+      strategy_reason: 'Not enough evidence.',
+      diagnoses: [],
+    })
+    renderPanel(2, '1')
+    expect(await screen.findByText(/No suspected misconceptions yet/i)).toBeInTheDocument()
+  })
 })

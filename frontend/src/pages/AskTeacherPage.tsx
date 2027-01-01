@@ -6,7 +6,7 @@ import { useAuth } from '../lib/auth'
 import { useApi } from '../lib/useApi'
 import type { AskResult, PracticeSet, User } from '../lib/types'
 import { Breadcrumbs } from '../components/Status'
-import LearningProfilePanel from '../components/LearningProfilePanel'
+import LearningProfilePanel, { type MisconceptionDiagnosisItem } from '../components/LearningProfilePanel'
 import { speak, usePageCommands, useVoice, useVoiceContext } from '../lib/voice/VoiceProvider'
 import { clearConversationHistory, getConversationHistory, recordConversationTurn } from '../lib/voice/context'
 import { say, type VoiceLang } from '../lib/voice/messages'
@@ -75,16 +75,92 @@ export default function AskTeacherPage() {
   } | null>(null)
   const [quizBusy, setQuizBusy] = useState(false)
   const [quizErr, setQuizErr] = useState<string | null>(null)
+  const [quizDiagnosticCategory, setQuizDiagnosticCategory] = useState<MisconceptionDiagnosisItem['category'] | null>(null)
   const [profileRefresh, setProfileRefresh] = useState(0)
   const quizInFlightRef = useRef(false)
   const quizAttemptKeyRef = useRef<string | null>(null)
+  const quizDraftKey = user?.id && topicId ? `saarthi:diag-draft:${user.id}:${topicId}` : null
 
-  async function startQuiz(excludeIds: number[] = quizSeen) {
+  function clearQuizDraft() {
+    if (!quizDraftKey) return
+    try { sessionStorage.removeItem(quizDraftKey) } catch { /* ignore storage errors */ }
+  }
+
+  function saveQuizDraft(
+    q: NonNullable<typeof quizQ>,
+    answer: string,
+    category: MisconceptionDiagnosisItem['category'] | null,
+    seen: number[],
+    requestKey: string | null,
+  ) {
+    if (!quizDraftKey || !user?.id || !topicId || !category) return
+    try {
+      sessionStorage.setItem(quizDraftKey, JSON.stringify({
+        user_id: user.id,
+        topic_id: Number(topicId),
+        question: q,
+        answer,
+        category,
+        seen,
+        request_key: requestKey,
+      }))
+    } catch { /* ignore storage errors */ }
+  }
+
+  // Restore unfinished diagnostic session after reload strictly for the same student and topic.
+  useEffect(() => {
+    setQuizQ(null)
+    setQuizEval(null)
+    setQuizAnswer('')
+    setQuizErr(null)
+    setQuizDiagnosticCategory(null)
+    quizAttemptKeyRef.current = null
+    if (!quizDraftKey || !user?.id || !topicId) return
+    try {
+      const raw = sessionStorage.getItem(quizDraftKey)
+      if (!raw) return
+      const parsed = JSON.parse(raw) as {
+        user_id?: number
+        topic_id?: number
+        question?: typeof quizQ
+        answer?: string
+        category?: MisconceptionDiagnosisItem['category']
+        seen?: number[]
+        request_key?: string | null
+      }
+      if (parsed.user_id !== user.id || parsed.topic_id !== Number(topicId) || !parsed.question || !parsed.category) {
+        sessionStorage.removeItem(quizDraftKey)
+        return
+      }
+      setQuizQ(parsed.question)
+      setQuizAnswer(typeof parsed.answer === 'string' ? parsed.answer : '')
+      setQuizDiagnosticCategory(parsed.category)
+      setQuizSeen(Array.isArray(parsed.seen) ? parsed.seen : [parsed.question.question_id])
+      quizAttemptKeyRef.current = parsed.request_key ?? null
+    } catch {
+      try { sessionStorage.removeItem(quizDraftKey) } catch { /* ignore */ }
+    }
+  }, [quizDraftKey, topicId, user?.id])
+
+  // Persist unfinished diagnostic draft on answer change.
+  useEffect(() => {
+    if (quizQ && quizDiagnosticCategory && !quizEval) {
+      saveQuizDraft(quizQ, quizAnswer, quizDiagnosticCategory, quizSeen, quizAttemptKeyRef.current)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [quizQ, quizAnswer, quizDiagnosticCategory, quizEval, quizSeen, quizDraftKey])
+
+  async function startQuiz(
+    excludeIds: number[] = quizSeen,
+    diagnosticCategory: MisconceptionDiagnosisItem['category'] | null = quizDiagnosticCategory,
+  ) {
     if (!topicId) return
     setQuizBusy(true)
     setQuizErr(null)
     setQuizEval(null)
     setQuizAnswer('')
+    setQuizDiagnosticCategory(diagnosticCategory)
+    if (!diagnosticCategory) clearQuizDraft()
     try {
       const q = await api.post<{
         question_id: number
@@ -97,11 +173,17 @@ export default function AskTeacherPage() {
         topic_id: Number(topicId),
         exclude_question_ids: excludeIds,
       })
+      const nextSeen = quizSeen.includes(q.question_id) ? quizSeen : [...quizSeen, q.question_id]
       setQuizQ(q)
-      setQuizSeen((prev) => prev.includes(q.question_id) ? prev : [...prev, q.question_id])
+      setQuizSeen(nextSeen)
       quizInFlightRef.current = false
       quizAttemptKeyRef.current = null
-      announce(`Diagnostic question loaded: ${q.prompt}`)
+      if (diagnosticCategory) {
+        saveQuizDraft(q, '', diagnosticCategory, nextSeen, null)
+        announce(`Diagnostic check loaded for ${diagnosticCategory.replace(/_/g, ' ')}: ${q.prompt}`)
+      } else {
+        announce(`Diagnostic question loaded: ${q.prompt}`)
+      }
     } catch (error) {
       const msg = error instanceof ApiError ? error.message : 'Could not load a diagnostic question.'
       setQuizErr(msg)
@@ -117,9 +199,61 @@ export default function AskTeacherPage() {
     setQuizBusy(true)
     setQuizErr(null)
     if (!quizAttemptKeyRef.current) {
-      quizAttemptKeyRef.current = `teach-${quizQ.question_id}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+      quizAttemptKeyRef.current = quizDiagnosticCategory
+        ? `diag-${quizQ.question_id}-${quizDiagnosticCategory}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+        : `teach-${quizQ.question_id}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
     }
+    const currentKey = quizAttemptKeyRef.current
     try {
+      if (quizDiagnosticCategory && topicId) {
+        saveQuizDraft(quizQ, answerText, quizDiagnosticCategory, quizSeen, currentKey)
+        const dRes = await api.post<{
+          id: number
+          topic_id: number
+          category: string
+          is_correct: boolean | null
+          previous_status: string
+          new_status: string
+          duplicate: boolean
+        }>('/api/ai-teacher/diagnose/evaluate', {
+          topic_id: Number(topicId),
+          category: quizDiagnosticCategory,
+          question_id: quizQ.question_id,
+          response: answerText.trim(),
+          request_key: currentKey,
+        })
+        quizAttemptKeyRef.current = null
+        clearQuizDraft()
+        const isCorrect = dRes.is_correct === true
+        const nextAction = isCorrect
+          ? 'increase_challenge'
+          : dRes.new_status === 'confirmed'
+            ? 'alternative_explanation'
+            : 'diagnose_and_hint'
+        const recommendedMode: 'exam' | 'guided' | 'alternative' = isCorrect
+          ? 'exam'
+          : dRes.new_status === 'confirmed'
+            ? 'alternative'
+            : 'guided'
+        const baseMsg = isCorrect
+          ? `Diagnosis updated from ${dRes.previous_status.replace(/_/g, ' ')} to ${dRes.new_status.replace(/_/g, ' ')}. This suspected misconception is now rejected.`
+          : dRes.new_status === 'confirmed'
+            ? `Diagnosis updated from ${dRes.previous_status.replace(/_/g, ' ')} to confirmed. Let us try an alternative explanation.`
+            : `Diagnosis updated from ${dRes.previous_status.replace(/_/g, ' ')} to ${dRes.new_status.replace(/_/g, ' ')}. Try a guided hint or another check before confirming.`
+        const feedback = dRes.duplicate ? `${baseMsg} (Duplicate submission ignored.)` : baseMsg
+        setQuizEval({
+          is_correct: isCorrect,
+          feedback,
+          next_action: nextAction,
+          recommended_mode: recommendedMode,
+          reveal_answer: false,
+          correct_answer: null,
+        })
+        announce(`${isCorrect ? 'Correct.' : 'Not quite yet.'} ${feedback}`)
+        setProfileRefresh((n) => n + 1)
+        return true
+      }
+
       const res = await api.post<{
         is_correct: boolean
         feedback: string
@@ -130,7 +264,7 @@ export default function AskTeacherPage() {
       }>('/api/ai-teacher/teach/evaluate', {
         question_id: quizQ.question_id,
         response: answerText.trim(),
-        request_key: quizAttemptKeyRef.current,
+        request_key: currentKey,
       })
       quizAttemptKeyRef.current = null
       setQuizEval(res)
@@ -144,7 +278,6 @@ export default function AskTeacherPage() {
       return false
     } finally {
       quizInFlightRef.current = false
-      quizAttemptKeyRef.current = null
       setQuizBusy(false)
     }
   }
@@ -199,7 +332,7 @@ export default function AskTeacherPage() {
     },
     start_quiz: () => {
       if (!topicId) return 'Open an approved topic first to start an interactive quiz.'
-      void startQuiz([])
+      void startQuiz([], null)
       return 'Starting an interactive diagnostic quiz on this topic.'
     },
     quiz_hint: () => {
@@ -212,6 +345,9 @@ export default function AskTeacherPage() {
       setQuizQ(null)
       setQuizEval(null)
       setQuizAnswer('')
+      setQuizDiagnosticCategory(null)
+      quizAttemptKeyRef.current = null
+      clearQuizDraft()
       return 'Exited interactive quiz.'
     },
     select_option: (opt) => {
@@ -453,19 +589,37 @@ export default function AskTeacherPage() {
       </div>
 
       {topicId && (
-        <LearningProfilePanel userId={user?.id} topicId={topicId} refreshKey={profileRefresh} />
+        <LearningProfilePanel
+          userId={user?.id}
+          topicId={topicId}
+          refreshKey={profileRefresh}
+          onStartCheck={(category) => void startQuiz([], category)}
+          onApplyStrategy={(nextMode) => {
+            if (MODES.some((m) => m.v === nextMode)) {
+              setMode(nextMode as typeof mode)
+              announce(`Explanation style set to ${nextMode}.`)
+            }
+          }}
+        />
       )}
 
       {topicId && (
         <section aria-labelledby="quiz-heading" className="atlas-panel p-5 sm:p-6 mt-8 max-w-3xl">
           <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
-            <h2 id="quiz-heading" className="h2 !mb-0">Interactive teaching check</h2>
+            <div>
+              <h2 id="quiz-heading" className="h2 !mb-0">Interactive teaching check</h2>
+              {quizDiagnosticCategory && (
+                <p className="text-xs font-medium mt-1">
+                  Diagnostic check: <strong className="capitalize">{quizDiagnosticCategory.replace(/_/g, ' ')}</strong>
+                </p>
+              )}
+            </div>
             {!quizQ ? (
-              <button type="button" disabled={quizBusy} className="btn btn-primary btn-sm" onClick={() => void startQuiz([])}>
+              <button type="button" disabled={quizBusy} className="btn btn-primary btn-sm" onClick={() => void startQuiz([], null)}>
                 {quizBusy ? 'Loading…' : 'Quiz me interactively'}
               </button>
             ) : (
-              <button type="button" className="btn btn-outline btn-sm" onClick={() => { setQuizQ(null); setQuizEval(null); setQuizAnswer(''); announce('Exited interactive quiz.') }}>
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => { setQuizQ(null); setQuizEval(null); setQuizAnswer(''); setQuizDiagnosticCategory(null); quizAttemptKeyRef.current = null; clearQuizDraft(); announce('Exited interactive quiz.') }}>
                 Exit interactive quiz
               </button>
             )}
@@ -489,7 +643,7 @@ export default function AskTeacherPage() {
                           name={`teach-q-${quizQ.question_id}`}
                           value={o.id}
                           checked={quizAnswer === o.id}
-                          onChange={(e) => setQuizAnswer(e.target.value)}
+                          onChange={(e) => { quizAttemptKeyRef.current = null; setQuizAnswer(e.target.value) }}
                         />
                         <span>{o.id.toUpperCase()}: {o.text}</span>
                       </label>
@@ -503,7 +657,7 @@ export default function AskTeacherPage() {
                       type="text"
                       className="field"
                       value={quizAnswer}
-                      onChange={(e) => setQuizAnswer(e.target.value)}
+                      onChange={(e) => { quizAttemptKeyRef.current = null; setQuizAnswer(e.target.value) }}
                     />
                   </div>
                 )}

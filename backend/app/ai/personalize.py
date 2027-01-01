@@ -11,10 +11,11 @@ Invariants:
 from typing import Literal
 
 from pydantic import BaseModel
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.adaptive import TopicDiagnosis, compute_adaptive_summary
-from app.models import User
+from app.models import DiagnosticEvent, User
 
 EvidenceState = Literal[
     "insufficient_evidence",
@@ -33,6 +34,28 @@ MisconceptionCategory = Literal[
     "hint_dependency",
 ]
 StrategyName = Literal["simple", "detailed", "example", "exam", "analogy", "guided", "alternative"]
+DiagnosticCategory = Literal[
+    "conceptual_misunderstanding",
+    "formula_selection_error",
+    "calculation_error",
+    "prerequisite_gap",
+    "procedural_error",
+    "isolated_error",
+    "unknown",
+]
+DiagnosticStatus = Literal["suspected", "diagnostic_pending", "confirmed", "rejected", "inconclusive"]
+
+
+class MisconceptionDiagnosis(BaseModel):
+    topic_id: int
+    concept: str
+    category: DiagnosticCategory
+    status: DiagnosticStatus
+    confidence: ConfidenceLevel
+    evidence_refs: list[str]
+    reasoning_summary: str
+    diagnostic_question: str | None = None
+    corrective_strategy: StrategyName
 
 
 class UnderstandingProfile(BaseModel):
@@ -52,6 +75,7 @@ class UnderstandingProfile(BaseModel):
     baseline_percent: float | None = None
     latest_percent: float | None = None
     improvement_delta: float | None = None
+    diagnoses: list[MisconceptionDiagnosis] = []
 
 
 def _profile_from_diagnosis(topic_id: int, td: TopicDiagnosis | None) -> UnderstandingProfile:
@@ -162,10 +186,143 @@ def _profile_from_diagnosis(topic_id: int, td: TopicDiagnosis | None) -> Underst
     )
 
 
+def _diagnoses_from_diagnosis(topic_id: int, td: TopicDiagnosis | None) -> list[MisconceptionDiagnosis]:
+    if td is None or (
+        td.practice_attempts == 0
+        and td.assessment_attempts == 0
+        and td.stem_attempts == 0
+        and td.hints_used == 0
+    ):
+        return []
+
+    concept = td.weak_concepts[0].prompt_preview[:80] if td.weak_concepts else td.topic_title
+    out: list[MisconceptionDiagnosis] = []
+
+    total_practice_wrong = max(0, td.practice_attempts - td.practice_correct)
+    evidence: list[str] = []
+    if td.practice_attempts > 0:
+        evidence.append(f"practice_attempts={td.practice_attempts},correct={td.practice_correct}")
+    if td.repeated_mistake_count > 0:
+        evidence.append(f"repeated_mistakes={td.repeated_mistake_count}")
+    if td.stem_attempts > 0:
+        evidence.append(f"stem_attempts={td.stem_attempts},incorrect={td.stem_incorrect}")
+    if td.hints_used > 0:
+        evidence.append(f"hints_used={td.hints_used}")
+    if td.assessment_attempts > 0:
+        evidence.append(f"assessment_attempts={td.assessment_attempts},passed={td.assessment_passed}")
+
+    if td.stem_incorrect >= 2 and total_practice_wrong == 0:
+        cat: DiagnosticCategory = "formula_selection_error" if td.hints_used >= 2 else "calculation_error"
+        strat: StrategyName = "guided" if cat == "formula_selection_error" else "example"
+        out.append(MisconceptionDiagnosis(
+            topic_id=topic_id,
+            concept=concept,
+            category=cat,
+            status="suspected",
+            confidence="medium",
+            evidence_refs=evidence,
+            reasoning_summary=(
+                f"{td.stem_incorrect} incorrect independent STEM attempts suggest a {cat.replace('_', ' ')}."
+            ),
+            diagnostic_question="Which formula applies first here, and what values are given with SI units?",
+            corrective_strategy=strat,
+        ))
+    elif td.repeated_mistake_count >= 2 or (td.repeated_mistake_count >= 1 and td.stem_incorrect >= 2):
+        out.append(MisconceptionDiagnosis(
+            topic_id=topic_id,
+            concept=concept,
+            category="conceptual_misunderstanding",
+            status="suspected",
+            confidence="medium",
+            evidence_refs=evidence,
+            reasoning_summary=(
+                "Repeated incorrect attempts suggest a possible conceptual misunderstanding. "
+                "Confirm with one targeted diagnostic question before treating it as established."
+            ),
+            diagnostic_question=f"In your own words, what physical or mathematical meaning does '{td.topic_title}' represent?",
+            corrective_strategy="alternative",
+        ))
+    elif td.hints_used >= 2 and not td.assessment_passed:
+        out.append(MisconceptionDiagnosis(
+            topic_id=topic_id,
+            concept=concept,
+            category="prerequisite_gap",
+            status="suspected",
+            confidence="low",
+            evidence_refs=evidence,
+            reasoning_summary="Elevated hint dependency without a passing assessment suggests a possible prerequisite gap.",
+            diagnostic_question=f"Which basic concept do we need before solving problems in '{td.topic_title}'?",
+            corrective_strategy="simple",
+        ))
+    elif (total_practice_wrong + td.stem_incorrect) == 1 and td.assessment_attempts == 0:
+        out.append(MisconceptionDiagnosis(
+            topic_id=topic_id,
+            concept=concept,
+            category="isolated_error",
+            status="inconclusive",
+            confidence="low",
+            evidence_refs=evidence,
+            reasoning_summary="One incorrect attempt is insufficient to diagnose a misconception.",
+            diagnostic_question=f"Let's check once more: how would you approach the previous question on '{td.topic_title}'?",
+            corrective_strategy="guided",
+        ))
+    return out
+
+
+def evaluate_diagnostic_outcome(previous_status: DiagnosticStatus, is_correct: bool | None) -> DiagnosticStatus:
+    """Update a diagnostic hypothesis conservatively using a student's verified response."""
+    if is_correct is True:
+        return "rejected"
+    if is_correct is None:
+        return "inconclusive"
+    if previous_status == "diagnostic_pending":
+        return "confirmed"
+    return "diagnostic_pending"
+
+
+def _overlay_persisted_events(
+    db: Session,
+    user: User,
+    topic_id: int,
+    diagnoses: list[MisconceptionDiagnosis],
+) -> list[MisconceptionDiagnosis]:
+    events = list(
+        db.scalars(
+            select(DiagnosticEvent)
+            .where(DiagnosticEvent.user_id == user.id, DiagnosticEvent.topic_id == topic_id)
+            .order_by(DiagnosticEvent.id.asc())
+        ).all()
+    )
+    if not events:
+        return diagnoses
+    latest_by_cat: dict[str, DiagnosticEvent] = {}
+    count_by_cat: dict[str, int] = {}
+    for ev in events:
+        latest_by_cat[ev.category] = ev
+        count_by_cat[ev.category] = count_by_cat.get(ev.category, 0) + 1
+    out: list[MisconceptionDiagnosis] = []
+    for d in diagnoses:
+        ev = latest_by_cat.get(d.category)
+        if ev is not None:
+            refs = [*d.evidence_refs, f"diagnostic_events={count_by_cat[d.category]}"]
+            out.append(d.model_copy(update={"status": ev.new_status, "evidence_refs": refs}))
+        else:
+            out.append(d)
+    return out
+
+
+def diagnose_misconceptions(db: Session, user: User, topic_id: int) -> list[MisconceptionDiagnosis]:
+    summary = compute_adaptive_summary(db, user)
+    td = next((d for d in summary.diagnoses if d.topic_id == topic_id), None)
+    return _overlay_persisted_events(db, user, topic_id, _diagnoses_from_diagnosis(topic_id, td))
+
+
 def build_understanding_profile(db: Session, user: User, topic_id: int) -> UnderstandingProfile:
     summary = compute_adaptive_summary(db, user)
     td = next((d for d in summary.diagnoses if d.topic_id == topic_id), None)
-    return _profile_from_diagnosis(topic_id, td)
+    profile = _profile_from_diagnosis(topic_id, td)
+    profile.diagnoses = _overlay_persisted_events(db, user, topic_id, _diagnoses_from_diagnosis(topic_id, td))
+    return profile
 
 
 def format_profile_for_prompt(profile: UnderstandingProfile) -> str | None:

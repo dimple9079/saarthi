@@ -444,3 +444,25 @@ class AgentExecution(Base):
     lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class DiagnosticEvent(Base):
+    """Persistent, student-isolated diagnostic misconception evaluation & challenge ledger."""
+
+    __tablename__ = "diagnostic_events"
+    __table_args__ = (
+        UniqueConstraint("user_id", "request_key", name="uq_diagnostic_event_user_key"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    topic_id: Mapped[int] = mapped_column(ForeignKey("topics.id", ondelete="CASCADE"), index=True)
+    category: Mapped[str] = mapped_column(String(40))
+    question_id: Mapped[int | None] = mapped_column(ForeignKey("questions.id", ondelete="SET NULL"), nullable=True)
+    request_key: Mapped[str] = mapped_column(String(64))
+    event_kind: Mapped[str] = mapped_column(String(24), default="attempt")  # attempt|challenge
+    response: Mapped[str] = mapped_column(String(400), default="")
+    is_correct: Mapped[bool | None] = mapped_column(nullable=True)
+    previous_status: Mapped[str] = mapped_column(String(24))
+    new_status: Mapped[str] = mapped_column(String(24))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

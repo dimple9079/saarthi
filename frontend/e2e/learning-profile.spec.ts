@@ -66,5 +66,6 @@ test('LearningProfilePanel shows distinct student profiles on /topics/1/ask with
   await expect(panelB).toBeVisible()
   await expect(panelB).toContainText(/Insufficient evidence/i)
   await expect(panelB).toContainText(/simple/i)
+  await expect(panelB).toContainText(/No suspected misconceptions yet/i)
   await expect(panelB).not.toContainText(/Developing/i)
 })

@@ -10,13 +10,21 @@ from sqlalchemy.orm import Session
 from app import ratelimit
 from app.adaptive import compute_adaptive_summary
 from app.ai.llm import get_provider
-from app.ai.personalize import UnderstandingProfile, build_understanding_profile, format_profile_for_prompt
+from app.ai.personalize import (
+    DiagnosticCategory,
+    MisconceptionDiagnosis,
+    UnderstandingProfile,
+    build_understanding_profile,
+    diagnose_misconceptions,
+    evaluate_diagnostic_outcome,
+    format_profile_for_prompt,
+)
 from app.ai.teacher import ask
 from app.content_access import approved_questions, topic_has_approved_content
 from app.db import get_db
 from app.deps import require_student
 from app.grading import correct_answer_text, grade, response_text
-from app.models import AIQueryLog, ContentStatus, PracticeAnswer, Question, QuestionKind, Topic, TopicProgress, User
+from app.models import AIQueryLog, ContentStatus, DiagnosticEvent, PracticeAnswer, Question, QuestionKind, Topic, TopicProgress, User
 
 router = APIRouter(prefix="/api/ai-teacher", tags=["ai teacher"])
 
@@ -78,6 +86,201 @@ def teacher_understanding_profile(
     if topic is None or not topic_has_approved_content(db, topic.id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Topic not found.")
     return build_understanding_profile(db, user, topic.id)
+
+
+@router.get("/diagnose/{topic_id}", response_model=list[MisconceptionDiagnosis])
+def teacher_diagnose_misconceptions(
+    topic_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_student),
+) -> list[MisconceptionDiagnosis]:
+    topic = db.get(Topic, topic_id)
+    if topic is None or not topic_has_approved_content(db, topic.id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Topic not found.")
+    return diagnose_misconceptions(db, user, topic.id)
+
+
+class DiagnosticEvaluateIn(BaseModel):
+    topic_id: int
+    category: DiagnosticCategory
+    question_id: int
+    response: str = Field(min_length=1, max_length=400)
+    request_key: str | None = Field(default=None, max_length=64)
+
+
+class DiagnosticChallengeIn(BaseModel):
+    topic_id: int
+    category: DiagnosticCategory
+    reason: str = Field(default="", max_length=400)
+    request_key: str | None = Field(default=None, max_length=64)
+
+
+class DiagnosticEventOut(BaseModel):
+    id: int
+    topic_id: int
+    category: str
+    question_id: int | None = None
+    event_kind: str
+    response: str
+    is_correct: bool | None = None
+    previous_status: str
+    new_status: str
+    duplicate: bool = False
+
+
+def _diag_event_out(ev: DiagnosticEvent, duplicate: bool = False) -> DiagnosticEventOut:
+    return DiagnosticEventOut(
+        id=ev.id,
+        topic_id=ev.topic_id,
+        category=ev.category,
+        question_id=ev.question_id,
+        event_kind=ev.event_kind,
+        response=ev.response,
+        is_correct=ev.is_correct,
+        previous_status=ev.previous_status,
+        new_status=ev.new_status,
+        duplicate=duplicate,
+    )
+
+
+@router.get("/diagnose/{topic_id}/history", response_model=list[DiagnosticEventOut])
+def teacher_diagnostic_history(
+    topic_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_student),
+) -> list[DiagnosticEventOut]:
+    topic = db.get(Topic, topic_id)
+    if topic is None or not topic_has_approved_content(db, topic.id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Topic not found.")
+    events = list(
+        db.scalars(
+            select(DiagnosticEvent)
+            .where(DiagnosticEvent.user_id == user.id, DiagnosticEvent.topic_id == topic.id)
+            .order_by(DiagnosticEvent.id.desc())
+        ).all()
+    )
+    return [_diag_event_out(ev) for ev in events]
+
+
+@router.post("/diagnose/evaluate", response_model=DiagnosticEventOut)
+def evaluate_diagnostic_attempt(
+    data: DiagnosticEvaluateIn,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    db: Session = Depends(get_db),
+    user: User = Depends(require_student),
+) -> DiagnosticEventOut:
+    topic = db.get(Topic, data.topic_id)
+    if topic is None or not topic_has_approved_content(db, topic.id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Topic not found.")
+    q = db.get(Question, data.question_id)
+    if q is None or q.topic_id != topic.id or q.status != ContentStatus.approved:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Approved diagnostic question not found.")
+
+    key = (idempotency_key or data.request_key or "").strip()[:64]
+    if not key:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "A request_key or Idempotency-Key header is required.")
+    existing = db.scalar(
+        select(DiagnosticEvent).where(DiagnosticEvent.user_id == user.id, DiagnosticEvent.request_key == key)
+    )
+    if existing is not None:
+        return _diag_event_out(existing, duplicate=True)
+
+    prior = db.scalar(
+        select(DiagnosticEvent)
+        .where(
+            DiagnosticEvent.user_id == user.id,
+            DiagnosticEvent.topic_id == topic.id,
+            DiagnosticEvent.category == data.category,
+        )
+        .order_by(DiagnosticEvent.id.desc())
+        .limit(1)
+    )
+    prev_status = prior.new_status if prior is not None else "suspected"
+    is_correct = grade(q, data.response)
+    new_status = evaluate_diagnostic_outcome(prev_status, is_correct)  # type: ignore[arg-type]
+
+    ev = DiagnosticEvent(
+        user_id=user.id,
+        topic_id=topic.id,
+        category=data.category,
+        question_id=q.id,
+        request_key=key,
+        event_kind="attempt",
+        response=data.response.strip()[:400],
+        is_correct=is_correct,
+        previous_status=prev_status,
+        new_status=new_status,
+    )
+    db.add(ev)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        existing = db.scalar(
+            select(DiagnosticEvent).where(DiagnosticEvent.user_id == user.id, DiagnosticEvent.request_key == key)
+        )
+        if existing is not None:
+            return _diag_event_out(existing, duplicate=True)
+        raise
+    db.refresh(ev)
+    return _diag_event_out(ev)
+
+
+@router.post("/diagnose/challenge", response_model=DiagnosticEventOut)
+def challenge_diagnostic(
+    data: DiagnosticChallengeIn,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    db: Session = Depends(get_db),
+    user: User = Depends(require_student),
+) -> DiagnosticEventOut:
+    topic = db.get(Topic, data.topic_id)
+    if topic is None or not topic_has_approved_content(db, topic.id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Topic not found.")
+    key = (idempotency_key or data.request_key or "").strip()[:64]
+    if not key:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "A request_key or Idempotency-Key header is required.")
+    existing = db.scalar(
+        select(DiagnosticEvent).where(DiagnosticEvent.user_id == user.id, DiagnosticEvent.request_key == key)
+    )
+    if existing is not None:
+        return _diag_event_out(existing, duplicate=True)
+
+    prior = db.scalar(
+        select(DiagnosticEvent)
+        .where(
+            DiagnosticEvent.user_id == user.id,
+            DiagnosticEvent.topic_id == topic.id,
+            DiagnosticEvent.category == data.category,
+        )
+        .order_by(DiagnosticEvent.id.desc())
+        .limit(1)
+    )
+    prev_status = prior.new_status if prior is not None else "suspected"
+    ev = DiagnosticEvent(
+        user_id=user.id,
+        topic_id=topic.id,
+        category=data.category,
+        question_id=None,
+        request_key=key,
+        event_kind="challenge",
+        response=(data.reason.strip() or "Student disagreed with diagnosis.")[:400],
+        is_correct=None,
+        previous_status=prev_status,
+        new_status="inconclusive",
+    )
+    db.add(ev)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        existing = db.scalar(
+            select(DiagnosticEvent).where(DiagnosticEvent.user_id == user.id, DiagnosticEvent.request_key == key)
+        )
+        if existing is not None:
+            return _diag_event_out(existing, duplicate=True)
+        raise
+    db.refresh(ev)
+    return _diag_event_out(ev)
 
 
 @router.get("/status", response_model=StatusOut)
