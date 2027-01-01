@@ -24,7 +24,7 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U saarthi -d saarthi_test"
           --health-interval 5s
-          --health-timeout 5s
+          --health-timeout 3s
           --health-retries 10
     env:
       SAARTHI_DATABASE_URL: postgresql+psycopg://saarthi:saarthi_ci@localhost:5432/saarthi_test
@@ -81,3 +81,5 @@ jobs:
       - name: Run browser end-to-end and axe tests
         working-directory: frontend
         run: npm run e2e
+      - name: Build local Docker prototype image
+        run: docker build --tag saarthi-prototype:ci .

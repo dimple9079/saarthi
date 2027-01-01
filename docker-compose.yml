@@ -1,0 +1,48 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: saarthi
+      POSTGRES_USER: saarthi
+      POSTGRES_PASSWORD: saarthi_dev
+    volumes:
+      - saarthi_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U saarthi -d saarthi"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SAARTHI_ENVIRONMENT: development
+      SAARTHI_DATABASE_URL: postgresql+psycopg://saarthi:saarthi_dev@db:5432/saarthi
+      SAARTHI_SECRET_KEY: ${SAARTHI_SECRET_KEY:-local-development-secret-key-not-for-production}
+      SAARTHI_COOKIE_SECURE: "false"
+      SAARTHI_DEMO_PASSWORD: ${SAARTHI_DEMO_PASSWORD:-saarthi-demo-2026}
+      SAARTHI_LLM_PROVIDER: none
+      SAARTHI_LLM_NON_ENGLISH_VERIFIED: "false"
+      SAARTHI_FRONTEND_DIST: ../frontend/dist
+    ports:
+      - "${SAARTHI_PORT:-8000}:8000"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 45s
+    restart: unless-stopped
+
+volumes:
+  saarthi_postgres_data:
