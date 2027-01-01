@@ -15,7 +15,7 @@ Safety invariants:
 from datetime import datetime, timedelta, timezone
 import json
 import re
-from typing import Literal
+from typing import Literal, get_args
 
 from fastapi import APIRouter, Depends, Header, HTTPException, status
 from pydantic import BaseModel, Field
@@ -31,6 +31,7 @@ from app.content_access import topic_ids_with_approved_content
 from app.db import get_db
 from app.deps import require_student
 from app.models import AgentContext, AgentExecution, Chapter, Topic, User
+from app.routers.stem import ProblemType
 from app.stem.math_speech import MathSpeechError, expression_result
 
 router = APIRouter(prefix="/api/agent", tags=["agent"])
@@ -185,40 +186,7 @@ class HistoryTurn(BaseModel):
     content: str = Field(min_length=1, max_length=600)
 
 
-ALLOWED_STEM_TYPES = {
-    "math_expression",
-    "math_quadratic",
-    "math_derivative",
-    "math_integral",
-    "matrix_multiply",
-    "math_circle",
-    "math_parabola",
-    "math_ellipse",
-    "math_hyperbola",
-    "math_vectors",
-    "math_plane_distance",
-    "math_limit",
-    "math_continuity",
-    "math_3d_plane",
-    "math_3d_line_plane",
-    "physics_kinematics",
-    "physics_ohms_law",
-    "physics_force",
-    "physics_projectile",
-    "physics_inclined_plane",
-    "physics_pendulum",
-    "physics_work_energy",
-    "physics_circular_motion",
-    "physics_gravitation",
-    "physics_atwood",
-    "physics_torque_angular",
-    "physics_moment_of_inertia",
-    "physics_angular_conservation",
-    "chemistry_balance",
-    "chemistry_half_life",
-    "biology_punnett",
-    "graph_analyze",
-}
+ALLOWED_STEM_TYPES = set(get_args(ProblemType))
 ALLOWED_STEM_KEYS = {
     "problem_type", "expression", "a", "b", "c", "coefficients", "evaluate_at",
     "lower", "upper", "matrix_a", "matrix_b", "h", "k", "r", "orientation", "v1", "v2",
@@ -563,7 +531,7 @@ def parse_math(data: MathParseIn, _: User = Depends(require_student)):
 def resolve_agent_command(
     data: AgentIn, db: Session = Depends(get_db), user: User = Depends(require_student)
 ) -> AgentOut:
-    provider = get_provider()
+    provider = get_provider(tier="fast")
     if provider.name == "none":
         return AgentOut(action="unknown", reply="")
 

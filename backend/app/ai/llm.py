@@ -10,7 +10,7 @@ With SAARTHI_LLM_PROVIDER=none (default) the AI Teacher reports itself unavailab
 of the app keeps working.
 """
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Literal, Protocol
 
 import httpx
 
@@ -87,10 +87,20 @@ def set_provider_override(p: LLMProvider | None) -> None:
     _override = p
 
 
-def get_provider() -> LLMProvider:
+ModelTier = Literal["default", "fast", "reasoning"]
+
+
+def get_provider(tier: ModelTier = "default") -> LLMProvider:
     if _override is not None:
         return _override
     s = get_settings()
-    if s.llm_provider == "openai_compatible" and s.llm_base_url and s.llm_model:
-        return OpenAICompatibleProvider(s.llm_base_url, s.llm_api_key, s.llm_model, s.llm_timeout_seconds)
+    if s.llm_provider == "openai_compatible" and s.llm_base_url:
+        if tier == "fast":
+            model = s.llm_fast_model or s.llm_model
+        elif tier == "reasoning":
+            model = s.llm_reasoning_model or s.llm_model
+        else:
+            model = s.llm_model
+        if model:
+            return OpenAICompatibleProvider(s.llm_base_url, s.llm_api_key, model, s.llm_timeout_seconds)
     return DisabledProvider()

@@ -37,18 +37,8 @@ from app.models import (
     User,
 )
 from sqlalchemy import update
-from app.stem.solvers import (
-    analyze_graph_points,
-    balance_chemical_equation,
-    solve_force,
-    solve_half_life,
-    solve_kinematics,
-    solve_math_expression,
-    solve_ohms_law,
-    solve_polynomial_derivative,
-    solve_punnett_monohybrid,
-    solve_quadratic,
-)
+from app.routers.stem import ProblemType, StemSolveIn, dispatch_stem_solve
+from app.stem.engine import StemError
 
 RiskLevel = Literal["read_only", "reversible", "consequential"]
 
@@ -76,18 +66,7 @@ class TeacherExplainToolArgs(BaseModel):
 
 class StemToolArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    problem_type: Literal[
-        "math_expression",
-        "math_quadratic",
-        "math_derivative",
-        "physics_kinematics",
-        "physics_ohms_law",
-        "physics_force",
-        "chemistry_balance",
-        "chemistry_half_life",
-        "biology_punnett",
-        "graph_analyze",
-    ]
+    problem_type: ProblemType
     params: dict = Field(default_factory=dict)
     topic_id: int | None = Field(default=None, gt=0)
     request_key: str | None = Field(default=None, max_length=64)
@@ -266,29 +245,12 @@ def _run_stem_solve(db: Session, user: User, args: BaseModel) -> dict:
                 "deterministic": True,
                 "duplicate": True,
             }
-    if pt == "math_expression":
-        sol = solve_math_expression(str(p.get("expression", "")))
-    elif pt == "math_quadratic":
-        sol = solve_quadratic(float(p["a"]), float(p["b"]), float(p["c"]))
-    elif pt == "math_derivative":
-        sol = solve_polynomial_derivative(list(p["coefficients"]), p.get("evaluate_at"))
-    elif pt == "physics_kinematics":
-        sol = solve_kinematics(u=p.get("u"), v=p.get("v"), a=p.get("a"), t=p.get("t"))
-    elif pt == "physics_ohms_law":
-        sol = solve_ohms_law(voltage=p.get("voltage"), current=p.get("current"), resistance=p.get("resistance"))
-    elif pt == "physics_force":
-        sol = solve_force(float(p["mass_kg"]), float(p["acceleration_ms2"]))
-    elif pt == "chemistry_balance":
-        sol = balance_chemical_equation(str(p.get("equation", "")))
-    elif pt == "chemistry_half_life":
-        sol = solve_half_life(int(p["order"]), float(p["rate_constant"]), p.get("initial_conc"))
-    elif pt == "biology_punnett":
-        sol = solve_punnett_monohybrid(str(p["parent1"]), str(p["parent2"]))
-    elif pt == "graph_analyze":
-        pts = [(float(x[0]), float(x[1])) for x in p["points"]]
-        sol = analyze_graph_points(pts, str(p.get("x_label", "x")), str(p.get("y_label", "y")))
-    else:
-        raise ValueError(f"Unsupported STEM problem_type: {pt}")
+    try:
+        safe_p = {k: v for k, v in p.items() if k not in ("problem_type", "topic_id", "request_key")}
+        solve_in = StemSolveIn(problem_type=pt, topic_id=a.topic_id, request_key=a.request_key, **safe_p)
+        sol = dispatch_stem_solve(solve_in)
+    except (ValidationError, StemError, TypeError, ValueError) as exc:
+        raise ValueError(f"Invalid parameters for STEM solver '{pt}': {exc}") from exc
 
     step_dicts = [
         {"index": s.index, "label": s.label, "expression": s.expression, "explanation": s.explanation}

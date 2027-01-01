@@ -29,16 +29,40 @@ IRREGULAR = {"matrices": "matrix", "vertices": "vertex", "axes": "axis", "indice
 # Hindi (Devanagari) query terms mapped to English lesson vocabulary, so Hindi questions can
 # retrieve approved English passages. Scientific meaning is preserved; no translation is stored as content.
 HINDI_GLOSSARY = {
+    # Motion in a Straight Line (Physics XI)
     "वेग": "velocity", "चाल": "speed", "त्वरण": "acceleration", "विस्थापन": "displacement", "स्थिति": "position",
     "दूरी": "distance path length", "पथ": "path", "गति": "motion", "समीकरण": "equation", "ग्राफ": "graph",
     "आलेख": "graph", "समय": "time", "औसत": "average", "तात्क्षणिक": "instantaneous", "मंदन": "retardation slowing",
     "ढलान": "slope", "प्रवणता": "slope", "क्षेत्रफल": "area", "मुक्त": "free", "पतन": "fall", "पहला": "first",
-    "दूसरा": "second", "तीसरा": "third", "आव्यूह": "matrix", "सारणिक": "determinant", "गुणन": "multiplication",
-    "पंक्ति": "row", "स्तंभ": "column", "सेल": "cell", "इलेक्ट्रोड": "electrode", "विभव": "potential",
-    "एनोड": "anode", "कैथोड": "cathode", "सेतु": "bridge", "लवण": "salt", "मेंडल": "mendel", "प्रभावी": "dominant",
-    "अप्रभावी": "recessive", "एकसंकर": "monohybrid", "द्विसंकर": "dihybrid", "जीन": "gene",
-    "युग्मविकल्पी": "allele", "पृथक्करण": "segregation", "स्वतंत्र": "independent", "अपव्यूहन": "assortment",
-    "नियम": "law", "अनुपात": "ratio", "संकरण": "cross", "मटर": "pea",
+    "दूसरा": "second", "तीसरा": "third",
+    # Laws of Motion (Physics XI)
+    "बल": "force", "जड़त्व": "inertia", "संवेग": "momentum", "आवेग": "impulse", "घर्षण": "friction",
+    "स्थैतिक": "static", "गतिज": "kinetic", "लोटनिक": "rolling", "तनाव": "tension", "प्रतिक्रिया": "reaction",
+    "अभिलंब": "normal", "द्रव्यमान": "mass", "संतुलन": "equilibrium", "अभिकेंद्रीय": "centripetal",
+    "आनत": "inclined", "घिरनी": "pulley", "प्रतिक्षेप": "recoil", "संरक्षण": "conservation", "बैंकिंग": "banked",
+    # Matrices & Applications of Derivatives (Mathematics XII)
+    "आव्यूह": "matrix", "सारणिक": "determinant", "गुणन": "multiplication",
+    "पंक्ति": "row", "स्तंभ": "column",
+    "अवकलन": "derivative", "अवकलज": "derivative", "स्पर्शरेखा": "tangent", "स्पर्श": "tangent",
+    "वर्धमान": "increasing", "ह्रासमान": "decreasing", "उच्चिष्ट": "maximum maxima", "निम्निष्ठ": "minimum minima",
+    "चरम": "extrema", "क्रांतिक": "critical", "परिवर्तन": "change rate", "फलन": "function", "वक्र": "curve",
+    # Electrochemistry & Chemical Kinetics (Chemistry XII)
+    "सेल": "cell", "इलेक्ट्रोड": "electrode", "विभव": "potential",
+    "एनोड": "anode", "कैथोड": "cathode", "सेतु": "bridge", "लवण": "salt",
+    "अभिक्रिया": "reaction", "दर": "rate", "कोटि": "order", "अर्धायु": "half life", "अर्ध": "half",
+    "आयु": "life age", "सक्रियण": "activation", "ऊर्जा": "energy", "स्थिरांक": "constant",
+    "सांद्रता": "concentration", "उत्प्रेरक": "catalyst", "टक्कर": "collision", "आर्हेनियस": "arrhenius",
+    "शून्य": "zero", "प्रथम": "first",
+    # Genetics & Organisms and Populations (Biology XII)
+    "मेंडल": "mendel", "प्रभावी": "dominant", "अप्रभावी": "recessive", "एकसंकर": "monohybrid",
+    "द्विसंकर": "dihybrid", "जीन": "gene", "युग्मविकल्पी": "allele", "पृथक्करण": "segregation",
+    "स्वतंत्र": "independent", "अपव्यूहन": "assortment", "नियम": "law", "अनुपात": "ratio",
+    "संकरण": "cross", "मटर": "pea",
+    "समष्टि": "population", "जीव": "organism", "घनत्व": "density", "जन्मदर": "natality birth",
+    "मृत्युदर": "mortality death", "वृद्धि": "growth", "चरघातांकी": "exponential", "संभार": "logistic",
+    "क्षमता": "capacity carrying", "स्पर्धा": "competition", "परजीविता": "parasitism",
+    "सहोपकारिता": "mutualism", "सहभोजिता": "commensalism", "परभक्षण": "predation",
+    "पिरामिड": "pyramid", "प्रजाति": "species",
 }
 
 _TOKEN = re.compile(r"[a-z0-9]+|[\u0900-\u097F]+")
@@ -90,7 +114,7 @@ def block_to_text(b: dict) -> tuple[str, str]:
     if t == "equation":
         vars_ = "; ".join(f"{v['symbol']} ({v['spoken']}) is {v['meaning']}" + (f" in {v['unit']}" if v.get("unit") else "") for v in b["variables"])
         return f"Equation: {b['label']}", " ".join(
-            x for x in [f"{b['label']}: {b['notation']}.", f"Read as: {b['spoken']}", f"Where {vars_}." if vars_ else "", b.get("conditions") and f"Valid when: {b['conditions']}", b.get("explanation")] if x
+            x for x in [f"{b['label']}: {b['notation']}.", f"Read as: {b['spoken']}", b.get("braille_maths") and f"Braille maths: {b['braille_maths']}.", f"Where {vars_}." if vars_ else "", b.get("conditions") and f"Valid when: {b['conditions']}", b.get("explanation")] if x
         )
     if t == "graph":
         return f"Graph: {b['title']}", " ".join(

@@ -232,7 +232,7 @@ def classify_teaching_feedback(
         corr = bool(re.search(r"(?:no[,.]?\s*i meant|actually[,.]?\s*i|not that|nahi mera matlab)", q_low))
         return TeachingFeedbackIntent(det_mode, det_followup, corr, True, False, None, "deterministic")
 
-    provider = get_provider()
+    provider = get_provider(tier="fast")
     if provider.name == "none":
         return TeachingFeedbackIntent(det_mode, det_followup, False, True, False, None, "fallback")
 
@@ -393,7 +393,7 @@ def ask(
                     outcome="clarification",
                     message=cq,
                     answer=cq,
-                    provider=get_provider().name,
+                    provider=get_provider(tier="fast").name,
                     explanation_mode=intent.mode,
                     topic_shift_detected=False,
                     needs_clarification=True,
@@ -435,7 +435,7 @@ def ask(
             topic_shift_detected=topic_shift,
         )
 
-    provider = get_provider()
+    provider = get_provider(tier="reasoning")
     if language != "en" and provider.name != "none" and not get_settings().llm_non_english_verified:
         fb = _passage_fallback(result, NON_ENGLISH_OFF_MESSAGE, provider.name, max_passages=8 if quick_explain else 2)
         fb.explanation_mode = mode

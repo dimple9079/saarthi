@@ -74,7 +74,7 @@ export interface Variable { symbol: string; spoken: string; meaning: string; uni
 export type Block =
   | { type: 'text'; heading: string; paragraphs: string[] }
   | { type: 'definition'; term: string; definition: string }
-  | { type: 'equation'; label: string; notation: string; spoken: string; variables: Variable[]; explanation?: string; conditions?: string }
+  | { type: 'equation'; label: string; notation: string; spoken: string; braille_maths?: string; variables: Variable[]; explanation?: string; conditions?: string }
   | {
       type: 'graph'; title: string
       x_axis: { label: string; unit: string }; y_axis: { label: string; unit: string }

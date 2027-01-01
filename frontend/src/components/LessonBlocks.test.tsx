@@ -17,6 +17,20 @@ describe('LessonBlock nonvisual representations', () => {
     expect(screen.getByText('Constant acceleration.')).toBeInTheDocument()
   })
 
+  it('renders braille_maths representation when provided on an equation block', () => {
+    const block: Block = {
+      type: 'equation',
+      label: "Newton's Second Law",
+      notation: 'F_net = m × a',
+      spoken: 'F net equals m times a.',
+      braille_maths: 'F_net = m*a',
+      variables: [],
+    }
+    render(<LessonBlock block={block} id="b-bm" />)
+    expect(screen.getByText('Braille maths:')).toBeInTheDocument()
+    expect(screen.getByText('F_net = m*a')).toBeInTheDocument()
+  })
+
   it('renders a graph as axes, shape, interpretation and an accessible data table', () => {
     const block: Block = {
       type: 'graph', title: 'v–t graph', x_axis: { label: 'Time', unit: 'second (s)' }, y_axis: { label: 'Velocity', unit: 'm/s' },

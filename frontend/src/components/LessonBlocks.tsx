@@ -75,6 +75,12 @@ export function LessonBlock({ block, id }: { block: Block; id: string }) {
             <span className="font-semibold">Read as: </span>
             {block.spoken}
           </p>
+          {block.braille_maths && (
+            <p className="mb-3 text-sm">
+              <span className="font-semibold">Braille maths: </span>
+              <code className="font-mono break-words">{block.braille_maths}</code>
+            </p>
+          )}
           <p className="hint mb-3">
             {parsed.supported
               ? 'Voice navigation ready: say “read the equation”, “go inside”, “enter numerator”, “enter exponent”, “next component”, “where am I”, or “go out”.'

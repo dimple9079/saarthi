@@ -267,3 +267,38 @@ class AgentOrchestratorTests(unittest.TestCase):
             "steps": [{"tool": "open_topic", "args": {"topic_id": self.t_ok_id, "sql": "SELECT * FROM users"}}],
         })
         self.assertEqual(inj.status_code, 422)
+
+    def test_all_32_stem_solvers_unified_in_tool_registry(self):
+        from typing import get_args
+        from app.ai.tools import StemToolArgs
+        from app.routers.agent import ALLOWED_STEM_TYPES
+        from app.routers.stem import ProblemType
+
+        canonical = set(get_args(ProblemType))
+        tool_types = set(get_args(StemToolArgs.model_fields["problem_type"].annotation))
+        self.assertEqual(len(canonical), 32)
+        self.assertEqual(canonical, ALLOWED_STEM_TYPES)
+        self.assertEqual(canonical, tool_types)
+
+        # Verify previously missing solvers now execute through TOOL_REGISTRY
+        with Session(self.engine) as db:
+            user = db.query(User).first()
+            self.assertIsNotNone(user)
+            ellipse = execute_tool(db, user, "stem_solve", {
+                "problem_type": "math_ellipse",
+                "params": {"problem_type": "math_ellipse", "h": 1, "k": -2, "a": 5, "b": 3, "orientation": "horizontal"},
+            })
+            self.assertTrue(ellipse["deterministic"])
+            self.assertIn("0.8", ellipse["answer"])
+
+            atwood = execute_tool(db, user, "stem_solve", {
+                "problem_type": "physics_atwood",
+                "params": {"m1_kg": 6, "m2_kg": 4, "g": 10},
+            })
+            self.assertIn("48", atwood["answer"])
+
+            matrix = execute_tool(db, user, "stem_solve", {
+                "problem_type": "matrix_multiply",
+                "params": {"matrix_a": [[1, 2], [3, 4]], "matrix_b": [[2, 0], [1, 2]]},
+            })
+            self.assertIn("4", matrix["answer"])

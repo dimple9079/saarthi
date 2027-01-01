@@ -48,6 +48,9 @@ class Settings(BaseSettings):
     llm_base_url: str = ""
     llm_api_key: str = ""
     llm_model: str = ""
+    # Optional task-based model-tier overrides (fall back to llm_model when empty).
+    llm_fast_model: str = ""
+    llm_reasoning_model: str = ""
     llm_timeout_seconds: float = 60.0
     llm_non_english_verified: bool = False
 

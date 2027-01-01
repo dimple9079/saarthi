@@ -17,6 +17,46 @@ class PersonalTeacherUnitTests(unittest.TestCase):
         self.assertEqual(resolve_explanation_mode("guided", "What is velocity?", False), "guided")
         self.assertEqual(resolve_explanation_mode("auto", "What is velocity?", True), "simple")
 
+    def test_llm_model_tier_routing_and_fallback(self):
+        from unittest.mock import patch
+        from app.ai.llm import DisabledProvider, get_provider, set_provider_override
+        from app.config import Settings
+
+        # 1. Both tiers fall back to llm_model when overrides are unset
+        base_only = Settings(
+            llm_provider="openai_compatible",
+            llm_base_url="https://example.invalid/v1",
+            llm_api_key="test-key",
+            llm_model="base-model",
+        )
+        with patch("app.ai.llm.get_settings", return_value=base_only):
+            self.assertEqual(get_provider("fast").name, "openai_compatible:base-model")
+            self.assertEqual(get_provider("reasoning").name, "openai_compatible:base-model")
+            self.assertEqual(get_provider().name, "openai_compatible:base-model")
+
+        # 2. Separate fast vs reasoning models route independently
+        tiered = Settings(
+            llm_provider="openai_compatible",
+            llm_base_url="https://example.invalid/v1",
+            llm_api_key="test-key",
+            llm_model="base-model",
+            llm_fast_model="fast-model",
+            llm_reasoning_model="reasoning-model",
+        )
+        with patch("app.ai.llm.get_settings", return_value=tiered):
+            self.assertEqual(get_provider("fast").name, "openai_compatible:fast-model")
+            self.assertEqual(get_provider("reasoning").name, "openai_compatible:reasoning-model")
+            self.assertEqual(get_provider("default").name, "openai_compatible:base-model")
+
+        # 3. Test override wins over all tiers
+        override = DisabledProvider()
+        set_provider_override(override)
+        try:
+            self.assertIs(get_provider("fast"), override)
+            self.assertIs(get_provider("reasoning"), override)
+        finally:
+            set_provider_override(None)
+
     def test_feedback_adaptation_and_correction_preserve_context(self):
         from app.ai.teacher import is_followup_question
 
