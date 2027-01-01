@@ -6,11 +6,14 @@ quiz engine, or learning-history storage table.
 """
 from __future__ import annotations
 
+import re
 from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from app.ai.llm import ChatMessage, LLMUnavailable, get_provider
 from app.ai.personalize import MisconceptionDiagnosis, StrategyName, UnderstandingProfile
+from app.ai.teacher import is_degenerate, ungrounded_numbers
 
 SocraticStage = Literal[
     "assessing",
@@ -86,6 +89,13 @@ class SocraticHintResult(BaseModel):
     hints_used: int = Field(ge=0)
     next_hint_level: int | None = None
     recommended_strategy: StrategyName
+    source: Literal[
+        "deterministic_template",
+        "genai_verified",
+        "genai_fallback_spoiler_blocked",
+        "genai_fallback_ungrounded",
+    ] = "deterministic_template"
+    spoiler_checked: bool = False
 
 
 class SocraticDecision(BaseModel):
@@ -247,6 +257,107 @@ def select_socratic_response(
     )
 
 
+_SPOILER_PHRASE = re.compile(
+    r"\b(?:the\s+(?:correct|final)\s+answer\s+is|answer\s+is|correct\s+option\s+is|sahi\s+jawab)\b",
+    re.IGNORECASE,
+)
+
+
+def hint_leaks_answer(
+    hint_text: str,
+    *,
+    numeric_answer: float | None = None,
+    correct_option: str | None = None,
+    options: list[dict] | None = None,
+) -> bool:
+    """Deterministic zero-spoiler validator preventing AI hints from leaking answers."""
+    if _SPOILER_PHRASE.search(hint_text):
+        return True
+    low = hint_text.lower()
+    if numeric_answer is not None:
+        # Match integer form ("48") and stripped decimal form ("48.0" -> "48", "2.50" -> "2.5").
+        candidates = {f"{numeric_answer:g}"}
+        if float(numeric_answer).is_integer():
+            candidates.add(str(int(numeric_answer)))
+        for cand in candidates:
+            if re.search(rf"(?<![\w.]){re.escape(cand)}(?![\w.])", low):
+                return True
+    if correct_option:
+        opt_id = correct_option.strip().lower()
+        if re.search(rf"\b(?:option|choice|letter)\s+['\"]?{re.escape(opt_id)}['\"]?\b", low):
+            return True
+        if options:
+            matched_text = next(
+                (str(o.get("text", "")).strip().lower() for o in options if str(o.get("id", "")).strip().lower() == opt_id),
+                "",
+            )
+            if len(matched_text) >= 4 and matched_text in low:
+                return True
+    return False
+
+
+def _try_genai_error_hint(
+    *,
+    topic_title: str,
+    subject: SubjectFocus,
+    question_prompt: str,
+    explanation_text: str,
+    level: int,
+    student_answer: str | None,
+    numeric_answer: float | None,
+    correct_option: str | None,
+    options: list[dict] | None,
+    misconception_summary: str | None,
+    language: str,
+) -> tuple[str | None, str]:
+    """Generate a personalized, spoken, zero-spoiler Socratic hint via reasoning model.
+
+    Returns (verified_hint_or_none, source_tag).
+    """
+    provider = get_provider(tier="reasoning")
+    if provider.name == "none":
+        return None, "deterministic_template"
+
+    lang_note = (
+        "Reply in Hinglish (Hindi in Roman script mixed with English science terms)."
+        if language == "hinglish"
+        else "Reply in simple Hindi (Devanagari) with English science terms in brackets."
+        if language == "hi"
+        else "Reply in clear, plain English suitable for a screen reader."
+    )
+    sys_prompt = (
+        "You are SAARTHI's blind-first Socratic STEM tutor. "
+        "Give ONE short spoken hint (max 55 words, plain text only, NO markdown, NO LaTeX, NO emojis). "
+        "Target the student's EXACT mistake or misconception and guide their reasoning with ONE question. "
+        "STRICT SAFETY: NEVER reveal the final numeric answer, correct option letter/text, or say 'the answer is'. "
+        "Do NOT invent any new numbers not already present in the question or student's attempt. "
+        f"{lang_note}"
+    )
+    user_prompt = (
+        f"Topic: {topic_title} ({subject})\n"
+        f"Hint level: {level} ({HINT_LABELS[level]})\n"
+        f"Question: {question_prompt[:300]}\n"
+        f"Student's attempt/draft: {(student_answer or '(no attempt submitted yet)')[:200]}\n"
+        f"Student misconception context: {(misconception_summary or 'none recorded')[:200]}\n"
+        f"Internal solution reference (DO NOT reveal answer): {explanation_text[:300]}"
+    )
+    try:
+        raw = provider.complete([ChatMessage("system", sys_prompt), ChatMessage("user", user_prompt)], max_tokens=140)
+    except LLMUnavailable:
+        return None, "deterministic_template"
+
+    cleaned = re.sub(r"[*_#`]+", "", raw).strip()
+    if not cleaned or is_degenerate(cleaned):
+        return None, "deterministic_template"
+    if hint_leaks_answer(cleaned, numeric_answer=numeric_answer, correct_option=correct_option, options=options):
+        return None, "genai_fallback_spoiler_blocked"
+
+    allowed_num_context = f"{question_prompt} {student_answer or ''} {explanation_text} {level}"
+    if ungrounded_numbers(cleaned, allowed_num_context):
+        return None, "genai_fallback_ungrounded"
+    return cleaned, "genai_verified"
+
+
 def build_socratic_hint(
     *,
     topic_id: int,
@@ -259,11 +370,19 @@ def build_socratic_hint(
     explanation_text: str,
     hints_used_total: int,
     reveal_full: bool = False,
+    student_answer: str | None = None,
+    numeric_answer: float | None = None,
+    correct_option: str | None = None,
+    options: list[dict] | None = None,
+    misconception_summary: str | None = None,
+    language: str = "en",
+    use_genai: bool = False,
 ) -> SocraticHintResult:
     """Build a strictly grounded, non-spoiler progressive hint (levels 1..4) or final explanation (5).
 
-    Never repeats the exact same hint level consecutively unless already at level 4.
-    Never invents formulas, numbers, or academic facts.
+    When use_genai=True and a reasoning provider is configured, generates an error-specific
+    Socratic hint targeted at the student's actual attempt, verified by deterministic zero-spoiler
+    and ungrounded-number gates. Always falls back safely to deterministic cues on any failure or leak.
     """
     subject = resolve_subject_focus(subject_name)
     cues = SUBJECT_CUES[subject]
@@ -282,6 +401,8 @@ def build_socratic_hint(
             hints_used=hints_used_total,
             next_hint_level=None,
             recommended_strategy="detailed",
+            source="deterministic_template",
+            spoiler_checked=False,
         )
 
     level = max(1, min(int(hint_level), 4))
@@ -309,6 +430,31 @@ def build_socratic_hint(
         next_stage = "independent_check"
         strat = "alternative"
 
+    source_tag: Literal[
+        "deterministic_template",
+        "genai_verified",
+        "genai_fallback_spoiler_blocked",
+        "genai_fallback_ungrounded",
+    ] = "deterministic_template"
+    spoiler_checked = False
+    if use_genai:
+        ai_text, source_tag = _try_genai_error_hint(
+            topic_title=topic_title,
+            subject=subject,
+            question_prompt=question_prompt,
+            explanation_text=explanation_text,
+            level=level,
+            student_answer=student_answer,
+            numeric_answer=numeric_answer,
+            correct_option=correct_option,
+            options=options,
+            misconception_summary=misconception_summary,
+            language=language,
+        )
+        spoiler_checked = source_tag != "deterministic_template"
+        if ai_text is not None:
+            text = ai_text
+
     return SocraticHintResult(
         topic_id=topic_id,
         question_id=question_id,
@@ -322,4 +468,6 @@ def build_socratic_hint(
         hints_used=hints_used_total,
         next_hint_level=level + 1 if level < 4 else None,
         recommended_strategy=strat,
+        source=source_tag,
+        spoiler_checked=spoiler_checked,
     )

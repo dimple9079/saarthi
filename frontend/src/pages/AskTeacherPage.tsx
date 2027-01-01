@@ -83,6 +83,8 @@ export default function AskTeacherPage() {
     stage: string
     reveals_answer: boolean
     next_hint_level: number | null
+    source?: 'deterministic_template' | 'genai_verified' | 'genai_fallback_spoiler_blocked' | 'genai_fallback_ungrounded'
+    spoiler_checked?: boolean
   } | null>(null)
   const [socraticBusy, setSocraticBusy] = useState(false)
   const [socraticSessionId, setSocraticSessionId] = useState<string | null>(null)
@@ -418,6 +420,7 @@ export default function AskTeacherPage() {
       ? undefined
       : `soc-hint-${socraticSessionId ?? `q${quizQ.question_id}`}-${quizQ.question_id}-L${nextLevel}`
     try {
+      const hintLang: 'en' | 'hi' | 'hinglish' = lang === 'hi' || lang === 'hinglish' ? lang : 'en'
       const h = await api.post<{
         level: number
         hint_label: string
@@ -425,6 +428,8 @@ export default function AskTeacherPage() {
         stage: string
         reveals_answer: boolean
         next_hint_level: number | null
+        source?: 'deterministic_template' | 'genai_verified' | 'genai_fallback_spoiler_blocked' | 'genai_fallback_ungrounded'
+        spoiler_checked?: boolean
       }>('/api/ai-teacher/socratic/hint', {
         topic_id: Number(topicId),
         question_id: quizQ.question_id,
@@ -432,9 +437,19 @@ export default function AskTeacherPage() {
         previous_hint_level: socraticHint && socraticHint.level <= 4 ? socraticHint.level : null,
         reveal_full: revealFull,
         request_key: hintKey,
+        student_answer: quizAnswer.trim() || undefined,
+        language: hintLang,
       })
       setSocraticHint(h)
-      announce(`${h.hint_label}: ${h.hint}`)
+      const isVerifiedAi = h.source === 'genai_verified' && h.spoiler_checked === true
+      const statusLabel = isVerifiedAi
+        ? 'Verified zero-spoiler AI hint'
+        : h.source === 'genai_fallback_spoiler_blocked'
+          ? 'Safe fallback hint (spoiler blocked)'
+          : h.source === 'genai_fallback_ungrounded'
+            ? 'Safe fallback hint (ungrounded draft rejected)'
+            : 'Deterministic hint'
+      announce(`${h.hint_label} (${statusLabel}): ${h.hint}`)
       if (!revealFull) setProfileRefresh((n) => n + 1)
     } catch (error) {
       const msg = error instanceof ApiError ? error.message : 'Could not load a progressive hint right now.'
@@ -863,15 +878,32 @@ export default function AskTeacherPage() {
                   Next diagnostic question
                 </button>
               </div>
-              {socraticHint && (
-                <div role="status" aria-live="polite" className="notice notice-info space-y-1">
-                  <p className="text-xs font-medium">
-                    Stage: <strong>{socraticHint.stage.replace(/_/g, ' ')}</strong> · {socraticHint.hint_label}
-                    {!socraticHint.reveals_answer ? ' (final answer withheld)' : ''}
-                  </p>
-                  <p>{socraticHint.hint}</p>
-                </div>
-              )}
+              {socraticHint && (() => {
+                const isVerifiedAi = socraticHint.source === 'genai_verified' && socraticHint.spoiler_checked === true
+                const sourceText = isVerifiedAi
+                  ? 'Verified zero-spoiler AI hint'
+                  : socraticHint.source === 'genai_fallback_spoiler_blocked'
+                    ? 'Deterministic fallback hint (AI spoiler blocked)'
+                    : socraticHint.source === 'genai_fallback_ungrounded'
+                      ? 'Deterministic fallback hint (ungrounded AI draft rejected)'
+                      : 'Deterministic guided hint'
+                return (
+                  <div role="status" aria-live="polite" className="notice notice-info space-y-1">
+                    <p className="text-xs font-medium flex flex-wrap items-center gap-2">
+                      <span>
+                        Stage: <strong>{socraticHint.stage.replace(/_/g, ' ')}</strong> · {socraticHint.hint_label}
+                        {!socraticHint.reveals_answer ? ' (final answer withheld)' : ''}
+                      </span>
+                      {!socraticHint.reveals_answer && (
+                        <span className={`chip ${isVerifiedAi ? 'chip-ok' : 'chip-warn'}`}>
+                          {sourceText}
+                        </span>
+                      )}
+                    </p>
+                    <p>{socraticHint.hint}</p>
+                  </div>
+                )
+              })()}
               {quizEval && (
                 <div role="status" aria-live="polite" className={`notice ${quizEval.is_correct ? 'notice-info' : 'notice-warn'} space-y-2`}>
                   <p className="font-semibold">

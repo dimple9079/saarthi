@@ -340,6 +340,8 @@ class SocraticHintIn(BaseModel):
     previous_hint_level: int | None = Field(default=None, ge=1, le=4)
     reveal_full: bool = False
     request_key: str | None = Field(default=None, max_length=64)
+    student_answer: str | None = Field(default=None, max_length=240)
+    language: Literal["en", "hi", "hinglish"] = "en"
 
 
 class SocraticSessionIn(BaseModel):
@@ -582,6 +584,8 @@ def socratic_progressive_hint(
                     hints_used=hints_total,
                     next_hint_level=lvl + 1 if lvl < 4 else None,
                     recommended_strategy=matched.get("recommended_strategy", "guided"),  # type: ignore[arg-type]
+                    source=matched.get("source", "deterministic_template"),  # type: ignore[arg-type]
+                    spoiler_checked=bool(matched.get("spoiler_checked", False)),
                 )
             return build_socratic_hint(
                 topic_id=topic.id,
@@ -630,6 +634,10 @@ def socratic_progressive_hint(
         select(TopicProgress).where(TopicProgress.user_id == user.id, TopicProgress.topic_id == topic.id)
     )
     hints_total = tp.hints_used if tp is not None else 0
+    attempt_text = (data.student_answer or (sess.answer_draft if sess is not None else "") or "").strip() or None
+    diagnoses = diagnose_misconceptions(db, user, topic.id)
+    active_misc = next((d for d in diagnoses if d.status in {"suspected", "diagnostic_pending", "confirmed"}), None)
+    misc_summary = f"{active_misc.category}: {active_misc.reasoning_summary}" if active_misc is not None else None
     result = build_socratic_hint(
         topic_id=topic.id,
         topic_title=topic.title,
@@ -641,6 +649,13 @@ def socratic_progressive_hint(
         explanation_text=q.explanation or "",
         hints_used_total=hints_total,
         reveal_full=data.reveal_full,
+        student_answer=attempt_text,
+        numeric_answer=q.numeric_answer,
+        correct_option=q.correct_option,
+        options=q.options,
+        misconception_summary=misc_summary,
+        language=data.language,
+        use_genai=not data.reveal_full,
     )
 
     # Persist hint onto SocraticSession without duplicating entries for the same level.
@@ -679,6 +694,8 @@ def socratic_progressive_hint(
             "next_stage": result.next_stage,
             "reveals_answer": result.reveals_answer,
             "recommended_strategy": result.recommended_strategy,
+            "source": result.source,
+            "spoiler_checked": result.spoiler_checked,
             "request_key": req_key,
         })
     sess.delivered_hints = hints_list

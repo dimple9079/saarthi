@@ -237,6 +237,77 @@ class SocraticApiAndAgentTests(unittest.TestCase):
             tp = db.scalar(select(TopicProgress).where(TopicProgress.user_id == self.u_id, TopicProgress.topic_id == self.t_ok_id))
             self.assertEqual(tp.hints_used, 2)
 
+    def test_neuro_symbolic_genai_hint_zero_spoiler_and_grounding_gates(self):
+        from app.ai.llm import ChatMessage, LLMUnavailable, set_provider_override
+        from app.ai.socratic import build_socratic_hint, hint_leaks_answer
+
+        class FakeProvider:
+            name = "fake-reasoning"
+
+            def __init__(self, reply):
+                self.reply = reply
+
+            def complete(self, messages: list[ChatMessage], max_tokens: int = 140) -> str:
+                if isinstance(self.reply, Exception):
+                    raise self.reply
+                return self.reply
+
+        # Direct validator checks
+        self.assertTrue(hint_leaks_answer("Try computing it; you will get 48 N.", numeric_answer=48.0))
+        self.assertTrue(hint_leaks_answer("The answer is option b.", correct_option="b"))
+        self.assertTrue(hint_leaks_answer("That means inertia of motion applies.", correct_option="a", options=[{"id": "a", "text": "Inertia of motion"}]))
+        self.assertFalse(hint_leaks_answer("You used sine for the component down the slope. Which trig function is perpendicular to the surface?", numeric_answer=86.6))
+
+        try:
+            # 1. Valid error-specific GenAI hint passes all gates
+            good = "You used sine for the component along the slope. Which trig function gives the perpendicular normal reaction?"
+            set_provider_override(FakeProvider(good))
+            r_ok = build_socratic_hint(
+                topic_id=1, topic_title="Inclined planes", subject_name="Physics",
+                question_id=10, question_prompt="Find normal reaction for a 10 kg block on a 30 degree incline (g = 10).",
+                hint_level=1, previous_hint_level=None, explanation_text="N = mg cos 30 = 86.6 N.",
+                hints_used_total=1, student_answer="50", numeric_answer=86.6, use_genai=True,
+            )
+            self.assertEqual(r_ok.source, "genai_verified")
+            self.assertTrue(r_ok.spoiler_checked)
+            self.assertFalse(r_ok.reveals_answer)
+            self.assertEqual(r_ok.hint, good)
+
+            # 2. Spoiler leak is blocked and replaced with safe static cue
+            set_provider_override(FakeProvider("Recall N = mg cos 30, so you should get 86.6 N."))
+            r_leak = build_socratic_hint(
+                topic_id=1, topic_title="Inclined planes", subject_name="Physics",
+                question_id=10, question_prompt="Find normal reaction for a 10 kg block on a 30 degree incline (g = 10).",
+                hint_level=1, previous_hint_level=None, explanation_text="N = mg cos 30 = 86.6 N.",
+                hints_used_total=1, student_answer="50", numeric_answer=86.6, use_genai=True,
+            )
+            self.assertEqual(r_leak.source, "genai_fallback_spoiler_blocked")
+            self.assertTrue(r_leak.spoiler_checked)
+            self.assertNotIn("86.6", r_leak.hint)
+
+            # 3. Invented ungrounded number is blocked
+            set_provider_override(FakeProvider("Compare your value to a standard 999 newton reference first. Which direction is normal?"))
+            r_badnum = build_socratic_hint(
+                topic_id=1, topic_title="Inclined planes", subject_name="Physics",
+                question_id=10, question_prompt="Find normal reaction for a 10 kg block on a 30 degree incline (g = 10).",
+                hint_level=1, previous_hint_level=None, explanation_text="N = mg cos 30 = 86.6 N.",
+                hints_used_total=1, student_answer="50", numeric_answer=86.6, use_genai=True,
+            )
+            self.assertEqual(r_badnum.source, "genai_fallback_ungrounded")
+            self.assertNotIn("999", r_badnum.hint)
+
+            # 4. Provider failure falls back cleanly
+            set_provider_override(FakeProvider(LLMUnavailable("down")))
+            r_down = build_socratic_hint(
+                topic_id=1, topic_title="Inclined planes", subject_name="Physics",
+                question_id=10, question_prompt="Find normal reaction for a 10 kg block on a 30 degree incline (g = 10).",
+                hint_level=1, previous_hint_level=None, explanation_text="N = mg cos 30 = 86.6 N.",
+                hints_used_total=1, student_answer="50", numeric_answer=86.6, use_genai=True,
+            )
+            self.assertEqual(r_down.source, "deterministic_template")
+        finally:
+            set_provider_override(None)
+
 
 if __name__ == "__main__":
     unittest.main()
