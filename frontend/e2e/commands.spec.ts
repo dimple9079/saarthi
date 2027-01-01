@@ -77,6 +77,7 @@ test('typed commands drive the full journey in English, Hinglish and Hindi', asy
 
   await command(page, 'test shuru karo')
   await expect(page.getByRole('heading', { level: 1, name: 'Assessment: Equations of motion' })).toBeVisible()
+  await expect(page.locator('#assess-item-0')).toBeVisible()
   await command(page, 'next question')
   await expect(page.locator('#assess-item-0')).toBeFocused()
   await command(page, 'next question')
