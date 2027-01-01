@@ -98,6 +98,14 @@ def _inspect_body_signals(body: dict | None) -> tuple[bool, bool, bool, bool]:
         for sec in sections:
             if not isinstance(sec, dict):
                 continue
+            # SAARTHI TopicContent stores flat typed blocks directly inside body["sections"].
+            stype = str(sec.get("type") or "").lower()
+            if stype in ("definition", "glossary", "key_term"):
+                defs_ok = True
+            if stype in ("example", "worked_example"):
+                ex_ok = True
+            if stype in ("objective", "learning_objective"):
+                obj_ok = True
             heading = str(sec.get("heading") or sec.get("title") or "").lower()
             if "objective" in heading:
                 obj_ok = True

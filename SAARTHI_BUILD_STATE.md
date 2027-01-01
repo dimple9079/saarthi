@@ -719,8 +719,26 @@
   - Restored cleanly: `RESTORED_Q1_DIFF: None`, `TOTAL_CLASSIFIED_NOW: 0`, all `m902.*` temp users removed.
 - **Live Chromium E2E:** `e2e/readiness.spec.ts`: **`1/1` passed (`1.7s`, total `2.5s`)**.
 
+## Milestone 9.1 — Eight Showcase Chapters Content Signal Fix & Honest Audit
+
+- **Defect fixed in `backend/app/curriculum_readiness.py`:** `_inspect_body_signals()` previously inspected only nested `section["blocks"]`, missing SAARTHI's actual flat typed block format (`body["sections"]` items containing `type: "definition" | "worked_example" | "equation" | "graph" | "note" | "key_points"`). Now detects both flat and nested blocks.
+- **Re-verified live PostgreSQL 18 quality signals across all 8 showcase chapters:**
+  - **4 approved chapters** (`ch=2` Motion in a Straight Line, `ch=40` Chemical Kinetics, `ch=66` Applications of Derivatives, `ch=103` Organisms and Populations): ALL 4 have `obj=True, sum=True, def=True, ex=True, src=True`! Their **sole remaining blocker** for `showcase_ready` is `diff=0` and needing `>=6` same-source approved questions with reviewed `difficulty` per topic.
+  - **4 `review_required` chapters** (preserved, NOT auto-promoted):
+    - `ch=17` Current Electricity (Physics XII): `obj=True, sum=True, def=True, ex=True, src=True`.
+    - `ch=32` Chemical Bonding and Molecular Structure (Chemistry XI): `obj=True, sum=True, def=True, ex=True, src=True`.
+    - `ch=56` Straight Lines (Math XI): `obj=True, sum=True, def=False, ex=True, src=True` (**real content gap: missing `definition` block**).
+    - `ch=81` Cell: The Unit of Life (Biology XI): `obj=True, sum=True, def=True, ex=False, src=True` (**real content gap: missing `worked_example` block**).
+- **Verification:** `test_curriculum_readiness`, `test_reviewer_difficulty`, `test_learning_improvement`: **`7/7` passed (`0.498s`)**.
+- **Phase 1 draft content authored (`backend/app/content/draft_showcase_blocks.py`, new, idempotent):**
+  - `ch=56` Straight Lines (`topic=12`, `slope-and-inclination`): inserted **`v=2` (`draft`)** with accessible `definition` blocks (*Inclination of a line*, *Slope (gradient) of a line*), preserving `v=1` (`review`).
+  - `ch=81` Cell: The Unit of Life (`topic=16`, `cell-theory-and-cell-types`): inserted **`v=2` (`draft`)** with an accessible `worked_example` block (*Classifying an unknown cell from observed features*), preserving `v=1` (`review`).
+  - Live PostgreSQL 18 proof: `TOPIC_12_VERSIONS: [(1, 'review'), (2, 'draft')]`, `TOPIC_16_VERSIONS: [(1, 'review'), (2, 'draft')]`; second run returned `already_present` for both; both chapters remain `review_required` (`approved_topics=0`).
+
 ## Next Concrete Task
 
-1. Review and commit Milestone 9.0–9.0.2 changes (`10` files: 5 modified + 5 new) on `integration/dec30-recovery` when ready.
+1. Review and commit Milestone 9.1 changes (`3` files: 2 modified + 1 new) on `integration/dec30-recovery` when ready.
+2. Independent subject-teacher review of the 4 `review_required` chapters (incl. newly authored `v=2` drafts for `Straight Lines` and `Cell: The Unit of Life`).
+3. Reviewer `difficulty` classification (`easy`/`medium`/`hard`) for the `88` existing approved questions, plus `+3` practice / `+1` assessment questions per approved topic (in `review` status until approved).
 2. Execute the **manual NVDA / JAWS / Windows speech / Braille display / embosser / blind-student usability checklist** above.
 3. Complete independent subject-teacher review for the 4 review-gated showcase chapters (`Current Electricity`, `Straight Lines`, `Chemical Bonding and Molecular Structure`, `Cell: The Unit of Life`) and `Electrochemistry` (Daniell cell).
