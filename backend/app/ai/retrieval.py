@@ -150,8 +150,34 @@ def block_to_text(b: dict) -> tuple[str, str]:
     return "", ""
 
 
+# Lightweight in-process BM25 corpus cache keyed by approved-content fingerprint
+# ((id, topic_id, version, reviewed_at_iso, summary_len, section_count), ...), so it
+# auto-invalidates on any approval/update or isolated test DB fixture switch.
+_CORPUS_CACHE: dict[str, tuple[tuple[tuple[int, int, int, str | None, str, int], ...], list[Passage]]] = {}
+
+
+def clear_passage_cache() -> None:
+    _CORPUS_CACHE.clear()
+
+
 def build_passages(db: Session) -> list[Passage]:
     contents: list[TopicContent] = approved_corpus(db, "en")
+    fingerprint = tuple(
+        sorted(
+            (
+                c.id,
+                c.topic_id,
+                c.version,
+                c.reviewed_at.isoformat() if c.reviewed_at else None,
+                str(c.body.get("summary", ""))[:80] if isinstance(c.body, dict) else "",
+                len(c.body.get("sections", [])) if isinstance(c.body, dict) else 0,
+            )
+            for c in contents
+        )
+    )
+    cached = _CORPUS_CACHE.get("en")
+    if cached is not None and cached[0] == fingerprint:
+        return cached[1]
     topics = {
         t.id: t
         for t in db.query(Topic).options(joinedload(Topic.chapter).joinedload(Chapter.subject)).filter(Topic.id.in_([c.topic_id for c in contents]))
@@ -170,6 +196,7 @@ def build_passages(db: Session) -> list[Passage]:
     for p in passages:
         # Topic and section titles are indexed with the text so "what is acceleration" finds the topic.
         p.tokens = tokenize(f"{p.topic_title} {p.section} {p.text}")
+    _CORPUS_CACHE["en"] = (fingerprint, passages)
     return passages
 
 

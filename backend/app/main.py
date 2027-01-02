@@ -92,8 +92,8 @@ async def security_and_logging(request: Request, call_next):
     h["X-Content-Type-Options"] = "nosniff"
     h["Referrer-Policy"] = "same-origin"
     h["X-Frame-Options"] = "DENY"
-    # Microphone stays available to this site only (voice commands); camera and location are off.
-    h["Permissions-Policy"] = "microphone=(self), camera=(), geolocation=()"
+    # Microphone and camera stay available to this site only (voice commands & Guided Camera); location is off.
+    h["Permissions-Policy"] = "microphone=(self), camera=(self), geolocation=()"
     h["Content-Security-Policy"] = CSP
     if settings.cookie_secure:
         h["Strict-Transport-Security"] = "max-age=31536000"
