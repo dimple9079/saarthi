@@ -87,14 +87,14 @@ test('Snap-to-STEM accessible flow: upload, verification badge, audio graph, dia
     await expect(page.getByText(/a equals v minus u divided by t/i)).toBeVisible()
     await expect(page.getByRole('button', { name: /Play audio graph/i }).or(page.getByRole('button', { name: /Play graph/i })).or(page.getByText(/Audio graph exploration/i)).first()).toBeVisible()
 
+    // Axe check with full multi-sensory result rendered (settled state, before click/hover transition)
+    const axeAfter = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze()
+    expect(axeAfter.violations.map((v) => `${v.id}: ${v.nodes[0]?.target}`)).toEqual([])
+
     // Keyboard spatial diagram explorer
     await expect(page.getByText(/Part 1 of 2: Start Point/i)).toBeVisible()
     await page.getByRole('button', { name: /Next part/i }).click()
     await expect(page.getByText(/Part 2 of 2: End Point/i)).toBeVisible()
-
-    // Axe check with full multi-sensory result rendered (settled state, before click transition)
-    const axeAfter = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze()
-    expect(axeAfter.violations.map((v) => `${v.id}: ${v.nodes[0]?.target}`)).toEqual([])
 
     // Braille export
     await page.getByRole('button', { name: /Download Braille/i }).click()
