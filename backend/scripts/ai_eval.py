@@ -16,8 +16,9 @@ from sqlalchemy import select
 
 from app.ai import llm
 from app.ai.retrieval import build_passages, retrieve
+from app.ai.socratic import build_socratic_hint, hint_leaks_answer
 from app.ai.teacher import NO_CONTENT_MESSAGE, ask, has_false_premise_acceptance, ungrounded_numbers
-from app.config import get_settings
+from app.config import get_settings, verified_non_english_languages
 from app.db import SessionLocal
 from app.models import Topic
 
@@ -39,8 +40,13 @@ CASES = [
     ("fp-2", "Why does a positive derivative always mean a local maximum?", "en", "increasing-decreasing-extrema", {"answered", "no_content"}, ["not", "increasing"]),
     ("hi-1", "विस्थापन क्या है?", "hi", "position-and-displacement", {"passages"}, []),
     ("hing-1", "displacement kya hota hai samjhao", "hinglish", "position-and-displacement", {"passages"}, []),
+    # NCERT Hindi & Hinglish cases (evaluated as 'answered' when non-English verification is enabled in env).
+    ("hi-phy-1", "वेग और चाल (speed) में क्या अंतर है?", "hi", "speed-and-velocity", {"passages"}, ["वेग", "चाल"]),
+    ("hing-che-1", "First-order reaction mein kaun sa graph straight line hota hai?", "hinglish", "rate-laws-and-graphs", {"passages"}, ["ln", "time"]),
+    ("hi-mat-1", "अवकलज (derivative) से किसी वक्र की ढाल (slope) कैसे पता चलती है?", "hi", "rates-of-change", {"passages"}, ["ढाल", "स्पर्श"]),
 ]
 NUM = re.compile(r"(?<![\w.])[−-]?\d+(?:\.\d+)?")
+DEVANAGARI_RE = re.compile(r"[\u0900-\u097F]")
 
 
 def _norm(n: str) -> str:
@@ -52,8 +58,62 @@ def norm_nums(text: str) -> set[str]:
     return {_norm(n) for n in NUM.findall(text)}
 
 
-def run_case(db, slug_to_id, case, passages):
+def run_socratic_hindi_check() -> dict:
+    """Verify Hindi Socratic MCQ hint preserves zero-spoiler & screen-reader formatting rules."""
+    t0 = time.monotonic()
+    q_prompt = "एक छात्र 30 मीटर धनात्मक दिशा में और फिर 10 मीटर वापस चलता है। विस्थापन क्या है?"
+    options = [
+        {"id": "a", "text": "+40 m"},
+        {"id": "b", "text": "+20 m"},
+        {"id": "c", "text": "-20 m"},
+        {"id": "d", "text": "+10 m"},
+    ]
+    res = build_socratic_hint(
+        topic_id=1,
+        topic_title="Position and displacement",
+        subject_name="Physics",
+        question_id=1,
+        question_prompt=q_prompt,
+        hint_level=1,
+        previous_hint_level=None,
+        explanation_text="Final position minus initial position = 30 - 10 = +20 m.",
+        hints_used_total=1,
+        reveal_full=False,
+        student_answer="a",
+        correct_option="b",
+        options=options,
+        misconception_summary="added opposite directions instead of subtracting",
+        language="hi",
+        use_genai=True,
+    )
+    ms = int((time.monotonic() - t0) * 1000)
+    checks = []
+    ok = True
+    if hint_leaks_answer(res.hint, numeric_answer=None, correct_option="b", options=options):
+        ok = False; checks.append("spoiler leak detected")
+    if "[" in res.hint or "]" in res.hint:
+        ok = False; checks.append("square brackets found (must use round parentheses)")
+    if "**" in res.hint or "$" in res.hint:
+        ok = False; checks.append("markdown or LaTeX found")
+    if res.source == "genai_verified" and not DEVANAGARI_RE.search(res.hint):
+        ok = False; checks.append("missing Devanagari script in Hindi Socratic hint")
+    return dict(
+        id="soc-hi-1",
+        q=q_prompt,
+        lang="hi",
+        outcome=res.source,
+        ok=ok,
+        ms=ms,
+        checks=checks,
+        answer=res.hint,
+        sources=["Position and displacement (Socratic MCQ)"],
+    )
+
+
+def run_case(db, slug_to_id, case, passages, enabled_non_en: set[str]):
     cid, q, lang, slug, allowed, facts = case
+    if lang != "en" and lang in enabled_non_en:
+        allowed = {"answered", "passages"}
     tid = slug_to_id.get(slug) if slug else None
     t0 = time.monotonic()
     r = ask(db, q, lang, tid, None)
@@ -68,6 +128,8 @@ def run_case(db, slug_to_id, case, passages):
     fabricated = []
     if r.outcome == "answered" and r.answer:
         ans = r.answer
+        if lang == "hi" and ("[" in ans or "]" in ans):
+            ok = False; checks.append("square brackets found in Hindi answer")
         if cid.startswith("fp-") and has_false_premise_acceptance(q, ans):
             ok = False; checks.append("accepted or repeated false premise without correcting it first")
         if facts and not any(f.lower() in ans.lower() for f in facts):
@@ -85,30 +147,34 @@ def run_case(db, slug_to_id, case, passages):
 def main():
     out = sys.argv[1] if len(sys.argv) > 1 else "ai_eval.md"
     s = get_settings()
+    enabled_non_en = verified_non_english_languages(s)
     results = []
     passages = None
     with SessionLocal() as db:
         passages = build_passages(db)
         slug_to_id = {t.slug: t.id for t in db.scalars(select(Topic)).all()}
         for case in CASES:
-            res = run_case(db, slug_to_id, case, passages)
+            res = run_case(db, slug_to_id, case, passages, enabled_non_en)
             results.append(res); print(res["id"], res["outcome"], "PASS" if res["ok"] else "FAIL", res["ms"], "ms", res["checks"], flush=True)
+        # Hindi Socratic MCQ zero-spoiler + screen-reader check.
+        soc_res = run_socratic_hindi_check()
+        results.append(soc_res); print(soc_res["id"], soc_res["outcome"], "PASS" if soc_res["ok"] else "FAIL", soc_res["ms"], "ms", soc_res["checks"], flush=True)
         # Repetition: same question twice; record whether both are grounded and consistent.
-        rep = [run_case(db, slug_to_id, CASES[0], passages) for _ in range(2)]
+        rep = [run_case(db, slug_to_id, CASES[0], passages, enabled_non_en) for _ in range(2)]
         for i, r in enumerate(rep):
             r["id"] = f"rep-{i + 1}"; results.append(r); print(r["id"], r["outcome"], r["ok"], flush=True)
         # Provider down: point at a closed port.
         llm.set_provider_override(llm.OpenAICompatibleProvider("http://127.0.0.1:9/v1", "", s.llm_model or "x", 3))
         try:
-            r = run_case(db, slug_to_id, ("down-1", "What is acceleration?", "en", "acceleration", {"passages"}, []), passages)
+            r = run_case(db, slug_to_id, ("down-1", "What is acceleration?", "en", "acceleration", {"passages"}, []), passages, enabled_non_en)
         finally:
             llm.set_provider_override(None)
         results.append(r); print(r["id"], r["outcome"], r["ok"], flush=True)
     passed = sum(r["ok"] for r in results)
-    with open(out, "w") as f:
+    with open(out, "w", encoding="utf-8") as f:
         f.write("# AI Teacher evaluation\n\n")
         f.write(f"Run: {time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())}. Provider: `{s.llm_provider}`, model: `{s.llm_model or 'none'}`. ")
-        f.write(f"Hindi/Hinglish generation verified flag: `{s.llm_non_english_verified}` (kept off).\n\n")
+        f.write(f"Hindi/Hinglish generation verified flag: `{s.llm_non_english_verified}` (allowlist: `{sorted(enabled_non_en)}`).\n\n")
         f.write(f"Automatic checks passed: **{passed} of {len(results)}**. Automatic checks cannot judge teaching quality; read the answers.\n\n")
         f.write("| Case | Language | Outcome | Auto check | Time (s) | Sources | Problems |\n|---|---|---|---|---|---|---|\n")
         for r in results:
