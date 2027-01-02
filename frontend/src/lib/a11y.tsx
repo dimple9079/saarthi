@@ -7,12 +7,21 @@ const AnnouncerContext = createContext<(msg: string, politeness?: Politeness) =>
 export function AnnouncerProvider({ children }: { children: ReactNode }) {
   const [polite, setPolite] = useState<{ id: number; msg: string }>({ id: 0, msg: '' })
   const [assertive, setAssertive] = useState<{ id: number; msg: string }>({ id: 0, msg: '' })
+  const timersRef = useRef<number[]>([])
+  useEffect(() => () => {
+    for (const id of timersRef.current) window.clearTimeout(id)
+    timersRef.current = []
+  }, [])
   const announce = useCallback((msg: string, politeness: Politeness = 'polite') => {
     const set = politeness === 'assertive' ? setAssertive : setPolite
     set((p) => ({ id: p.id, msg: '' }))
     // Clearing first ensures repeated identical messages are re-announced. Each message is inserted as a NEW
     // element (keyed paragraph): Orca's Chromium support ignores live-region additions that are bare text nodes.
-    window.setTimeout(() => set((p) => ({ id: p.id + 1, msg })), 50)
+    const timerId = window.setTimeout(() => {
+      timersRef.current = timersRef.current.filter((id) => id !== timerId)
+      set((p) => ({ id: p.id + 1, msg }))
+    }, 50)
+    timersRef.current.push(timerId)
   }, [])
   return (
     <AnnouncerContext.Provider value={announce}>
