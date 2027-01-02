@@ -973,6 +973,58 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
         window.setTimeout(() => document.getElementById('scribe-heading')?.focus(), 120)
         break
       }
+      case 'lab_set_angle':
+      case 'lab_change_angle':
+      case 'lab_set_gravity':
+      case 'lab_set_acceleration':
+      case 'lab_double_acceleration':
+      case 'lab_set_initial_velocity': {
+        const setInput = (id: string, val: string) => {
+          const el = document.getElementById(id) as HTMLInputElement | HTMLSelectElement | null
+          if (!el) return false
+          const proto = el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype
+          const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set
+          if (setter) setter.call(el, val)
+          else el.value = val
+          el.dispatchEvent(new Event('input', { bubbles: true }))
+          el.dispatchEvent(new Event('change', { bubbles: true }))
+          el.form?.requestSubmit()
+          return true
+        }
+        if (intent.type === 'lab_set_angle') {
+          reply = setInput('fbd-ang', String(intent.value))
+            ? `Angle set to ${intent.value} degrees.`
+            : 'Open the Free-Body Diagram explorer to adjust incline angle.'
+        } else if (intent.type === 'lab_change_angle') {
+          const el = document.getElementById('fbd-ang') as HTMLInputElement | null
+          const cur = el ? Number(el.value) || 30 : 30
+          const next = Math.max(0, Math.min(85, cur + (intent.direction === 'up' ? 10 : -10)))
+          reply = setInput('fbd-ang', String(next))
+            ? `Angle changed from ${cur} to ${next} degrees.`
+            : 'Open the Free-Body Diagram explorer to adjust incline angle.'
+        } else if (intent.type === 'lab_set_gravity') {
+          const gVal = intent.planet === 'moon' ? '1.62' : '9.8'
+          reply = setInput('fbd-g', gVal)
+            ? `Gravity set to ${intent.planet} (${gVal} m/s²).`
+            : 'Open the Free-Body Diagram explorer to change gravity.'
+        } else if (intent.type === 'lab_set_acceleration') {
+          reply = setInput('kin-a', String(intent.value))
+            ? `Acceleration set to ${intent.value} metres per second squared.`
+            : 'Open the Kinematics Explorer in STEM Lab to adjust acceleration.'
+        } else if (intent.type === 'lab_double_acceleration') {
+          const el = document.getElementById('kin-a') as HTMLInputElement | null
+          const cur = el ? Number(el.value) || 2 : 2
+          const next = cur * 2
+          reply = setInput('kin-a', String(next))
+            ? `Acceleration doubled from ${cur} to ${next} metres per second squared.`
+            : 'Open the Kinematics Explorer in STEM Lab to adjust acceleration.'
+        } else {
+          reply = setInput('kin-u', String(intent.value))
+            ? `Initial velocity set to ${intent.value} metres per second.`
+            : 'Open the Kinematics Explorer in STEM Lab to adjust initial velocity.'
+        }
+        break
+      }
       case 'create_mock_exam': {
         const qs = intent.subject ? `?subject=${encodeURIComponent(intent.subject)}` : ''
         go(`/exams${qs}`, intent.subject ? `${intent.subject} mock exam` : 'mock exam')

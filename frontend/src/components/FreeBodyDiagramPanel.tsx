@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useAnnounce } from '../lib/a11y'
 import { computeAtwoodFbd, computeInclinedFbd } from '../lib/fbdModel'
+import { playCauseEffectCue } from '../lib/voice/audioSonify'
 
 /**
  * Accessible Free-Body Diagram (FBD) Explorer for Newton's Laws (Class XI).
@@ -31,6 +32,7 @@ export function FreeBodyDiagramPanel() {
       const gVal = Number(gravity)
       if (system === 'inclined') {
         const res = computeInclinedFbd(Number(mass), Number(angle), Number(mu), gVal)
+        playCauseEffectCue(res.accelerationMs2 > 0 ? 'up' : 'flat')
         setForces(res.forces)
         setAssumptions(res.assumptions)
         setSummaryText(res.summary)
@@ -38,6 +40,7 @@ export function FreeBodyDiagramPanel() {
         announce(res.summary)
       } else {
         const res = computeAtwoodFbd(Number(m1), Number(m2), gVal)
+        playCauseEffectCue(Math.abs(res.accelerationMs2) > 1e-6 ? 'up' : 'flat')
         setForces(res.forces)
         setAssumptions(res.assumptions)
         setSummaryText(res.summary)

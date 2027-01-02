@@ -1,13 +1,19 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { OhmsLawLab, LabSnapshot } from '../lib/voice/ohmsLawLab'
+import { playCauseEffectCue } from '../lib/voice/audioSonify'
 
 export function OhmsLawLabPanel({ lab }: { lab: OhmsLawLab }) {
   const [snap, setSnap] = useState<LabSnapshot>(() => lab.getSnapshot())
   const [voltageInput, setVoltageInput] = useState(String(snap.voltage))
   const [resistanceInput, setResistanceInput] = useState(String(snap.resistance))
+  const prevCurrentRef = useRef<number>(snap.current)
 
   useEffect(() => {
     return lab.subscribe((next) => {
+      if (Math.abs(next.current - prevCurrentRef.current) > 1e-6) {
+        playCauseEffectCue(next.current > prevCurrentRef.current ? 'up' : 'down')
+        prevCurrentRef.current = next.current
+      }
       setSnap(next)
       setVoltageInput(String(next.voltage))
       setResistanceInput(String(next.resistance))
