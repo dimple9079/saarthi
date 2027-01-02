@@ -13,6 +13,33 @@ import type { GraphPoint } from './graphAnalysis'
 export const DEFAULT_MIN_HZ = 220
 export const DEFAULT_MAX_HZ = 880
 
+/** Short cause-effect pitch cue (rising/falling/flat) for physics lab parameter changes. */
+export function playCauseEffectCue(delta: 'up' | 'down' | 'flat'): void {
+  try {
+    const AudioCtx = (window as unknown as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext }).AudioContext
+      ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+    if (!AudioCtx) return
+    const ctx = new AudioCtx()
+    const osc = ctx.createOscillator()
+    const gain = ctx.createGain()
+    osc.type = delta === 'down' ? 'triangle' : 'sine'
+    const now = ctx.currentTime
+    const startHz = delta === 'up' ? 330 : delta === 'down' ? 520 : 440
+    const endHz = delta === 'up' ? 540 : delta === 'down' ? 310 : 440
+    osc.frequency.setValueAtTime(startHz, now)
+    osc.frequency.exponentialRampToValueAtTime(endHz, now + 0.14)
+    gain.gain.setValueAtTime(0.08, now)
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16)
+    osc.connect(gain)
+    gain.connect(ctx.destination)
+    osc.start(now)
+    osc.stop(now + 0.17)
+    window.setTimeout(() => { try { void ctx.close() } catch { /* ignore */ } }, 250)
+  } catch {
+    /* Web Audio unavailable (headless/muted environments) */
+  }
+}
+
 export interface SonifyOptions {
   speed?: number // 0.5x .. 2.0x (default 1.0)
   minHz?: number

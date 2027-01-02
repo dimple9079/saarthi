@@ -26,6 +26,21 @@ STOPWORDS = set(
 
 IRREGULAR = {"matrices": "matrix", "vertices": "vertex", "axes": "axis", "indices": "index"}
 
+# Deterministic CBSE STEM synonym map so approved NCERT passages are retrieved reliably
+# without adding a vector database or letting out-of-scope questions pass.
+STEM_SYNONYMS: dict[str, tuple[str, ...]] = {
+    "mutualism": ("interaction", "species", "population", "symbiosis", "benefit"),
+    "ecology": ("population", "organism", "species", "interaction"),
+    "symbiosis": ("mutualism", "interaction", "species"),
+    "derivative": ("slope", "tangent", "rate", "change"),
+    "tangent": ("derivative", "slope", "curve"),
+    "half": ("first", "order", "decay", "rate"),
+    "decay": ("first", "order", "rate", "half"),
+    "velocity": ("speed", "displacement", "motion"),
+    "speed": ("velocity", "distance", "path"),
+    "acceleration": ("velocity", "slope", "retardation"),
+}
+
 # Hindi (Devanagari) query terms mapped to English lesson vocabulary, so Hindi questions can
 # retrieve approved English passages. Scientific meaning is preserved; no translation is stored as content.
 HINDI_GLOSSARY = {
@@ -175,6 +190,15 @@ def retrieve(passages: list[Passage], question: str, topic_id: int | None = None
     q_terms = list(dict.fromkeys(tokenize(question, expand_hindi=True)))
     if not q_terms or not passages:
         return RetrievalResult([], [], q_terms, 0.0, False)
+    # Build per-term synonym sets (exact term always preferred with weight 1.0; synonyms 0.75).
+    term_weights: dict[str, float] = {t: 1.0 for t in q_terms}
+    syn_map: dict[str, set[str]] = {}
+    for t in q_terms:
+        syns = {stem(s) for s in STEM_SYNONYMS.get(t, ())}
+        if syns:
+            syn_map[t] = syns
+            for s in syns:
+                term_weights.setdefault(s, 0.75)
     N = len(passages)
     avgdl = sum(len(p.tokens) for p in passages) / N
     df = Counter()
@@ -186,11 +210,11 @@ def retrieve(passages: list[Passage], question: str, topic_id: int | None = None
         tf = Counter(p.tokens)
         dl = len(p.tokens)
         s = 0.0
-        for term in q_terms:
+        for term, wt in term_weights.items():
             if term not in tf:
                 continue
             idf = math.log(1 + (N - df[term] + 0.5) / (df[term] + 0.5))
-            s += idf * tf[term] * (k1 + 1) / (tf[term] + k1 * (1 - b + b * dl / avgdl))
+            s += wt * idf * tf[term] * (k1 + 1) / (tf[term] + k1 * (1 - b + b * dl / avgdl))
         if s > 0 and set(q_terms) & set(tokenize(p.topic_title)):
             s *= 1.2  # passage belongs to a topic named by the question
         if s > 0 and topic_id is not None and p.topic_id == topic_id:
@@ -199,9 +223,9 @@ def retrieve(passages: list[Passage], question: str, topic_id: int | None = None
             scored.append((s, p))
     scored.sort(key=lambda x: x[0], reverse=True)
     top = scored[:k]
-    # Coverage must come from a single passage: combining unrelated passages (e.g. "third" from one
-    # and "law" from another) must not make an out-of-scope question look answerable.
-    qset = set(q_terms)
-    coverage = max((len(qset & set(p.tokens)) / len(qset) for _, p in top[:3]), default=0.0)
+    # Coverage counts a query term as covered when the term OR one of its CBSE STEM synonyms appears.
+    def _term_covered(t: str, ptokens: set[str]) -> bool:
+        return (t in ptokens) or bool(syn_map.get(t, set()) & ptokens)
+    coverage = max((sum(1 for t in q_terms if _term_covered(t, set(p.tokens))) / len(q_terms) for _, p in top[:3]), default=0.0)
     relevant = bool(top) and top[0][0] >= MIN_SCORE and coverage >= MIN_COVERAGE
     return RetrievalResult([p for _, p in top], [s for s, _ in top], q_terms, coverage, relevant)

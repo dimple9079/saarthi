@@ -303,12 +303,25 @@ _DEVANAGARI = re.compile(r"[\u0900-\u097F]")
 _LATIN = re.compile(r"[A-Za-z]")
 
 
+_HI_PAREN_GLOSS = re.compile(r"\([A-Za-z0-9\s/²³°^+\-−.,]+\)")
+_SI_UNIT_TOKEN = re.compile(r"\b(?:m/s2|m/s|kg|cm|mm|km|Hz|Pa|mol|ln|log|sin|cos|tan|[NVJAWKsmxytvuaRkE])\b")
+
+
 def script_mismatch(text: str, language: str) -> bool:
-    """Hindi answers must be mostly Devanagari; Hinglish answers mostly Latin letters."""
+    """Hindi answers must be mostly Devanagari; Hinglish answers mostly Latin letters.
+
+    For Hindi, ignore required English science terms in round parentheses (e.g. '(velocity)')
+    and standalone SI units/math symbols so valid bilingual NCERT answers do not trigger false
+    fallbacks while genuinely English-only answers are still rejected.
+    """
+    if language == "hi":
+        cleaned = _SI_UNIT_TOKEN.sub(" ", _HI_PAREN_GLOSS.sub(" ", text))
+        dev, lat = len(_DEVANAGARI.findall(cleaned)), len(_LATIN.findall(cleaned))
+        if dev < 10:
+            return True
+        return dev / (dev + lat or 1) < 0.6
     dev, lat = len(_DEVANAGARI.findall(text)), len(_LATIN.findall(text))
     total = dev + lat or 1
-    if language == "hi":
-        return dev / total < 0.6
     if language == "hinglish":
         return lat / total < 0.8
     return False

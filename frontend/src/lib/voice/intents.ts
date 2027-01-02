@@ -39,6 +39,12 @@ export type Intent =
   | { type: 'open_snap_to_stem' }
   | { type: 'open_scribe_checker' }
   | { type: 'where_am_i' }
+  | { type: 'lab_set_angle'; value: number }
+  | { type: 'lab_change_angle'; direction: 'up' | 'down' }
+  | { type: 'lab_set_gravity'; planet: 'moon' | 'earth' }
+  | { type: 'lab_set_acceleration'; value: number }
+  | { type: 'lab_double_acceleration' }
+  | { type: 'lab_set_initial_velocity'; value: number }
   | { type: 'start_quiz' }
   | { type: 'quiz_hint' }
   | { type: 'stop_quiz' }
@@ -384,6 +390,17 @@ export function parseCommand(raw: string): Intent {
     || t.includes('तस्वीर पढ़ो')
     || t.includes('स्नॅप')
   ) return { type: 'open_snap_to_stem' }
+  if (t.includes('double acceleration') || t.includes('acceleration double')) return { type: 'lab_double_acceleration' }
+  if (t.includes('increase angle') || t.includes('angle badhao')) return { type: 'lab_change_angle', direction: 'up' }
+  if (t.includes('decrease angle') || t.includes('angle kam karo')) return { type: 'lab_change_angle', direction: 'down' }
+  if (t.includes('gravity') && t.includes('moon')) return { type: 'lab_set_gravity', planet: 'moon' }
+  if (t.includes('gravity') && t.includes('earth')) return { type: 'lab_set_gravity', planet: 'earth' }
+  const angleMatch = t.match(/(?:set angle to|angle)\s*(-?\d+(?:\.\d+)?)(?:\s*(?:deg|degree|degrees|karo))?\b/)
+  if (angleMatch) return { type: 'lab_set_angle', value: Number(angleMatch[1]) }
+  const accelMatch = t.match(/set acceleration to\s*(-?\d+(?:\.\d+)?)/)
+  if (accelMatch) return { type: 'lab_set_acceleration', value: Number(accelMatch[1]) }
+  const uMatch = t.match(/set initial velocity to\s*(-?\d+(?:\.\d+)?)/)
+  if (uMatch) return { type: 'lab_set_initial_velocity', value: Number(uMatch[1]) }
   if (
     t.includes('where am i')
     || t.includes('main kahan hoon')

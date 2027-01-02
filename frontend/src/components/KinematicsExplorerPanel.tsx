@@ -8,6 +8,7 @@ import {
   type KinematicsResult,
 } from '../lib/kinematicsSim'
 import { AudioGraphSonifyControls } from './AudioGraphSonifyControls'
+import { playCauseEffectCue } from '../lib/voice/audioSonify'
 
 const DEFAULT_PARAMS = { x0: '0', u: '10', a: '-2', tMax: '8' }
 
@@ -41,6 +42,9 @@ export function KinematicsExplorerPanel() {
     }
     setErr(null)
     const next = computeKinematics(parsed)
+    const prevV = result.finalVelocity
+    const nextV = next.finalVelocity
+    playCauseEffectCue(Math.abs(nextV - prevV) < 1e-6 ? 'flat' : nextV > prevV ? 'up' : 'down')
     setPrevResult(result)
     setResult(next)
     const cmp = compareKinematics(result, next)
