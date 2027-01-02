@@ -31,6 +31,11 @@ REQUIRED_LESSON_APPROVAL_CHECKS = (
 REQUIRED_QUESTION_APPROVAL_CHECKS = (
     "ncert_alignment", "terminology", "calculations", "units", "equations", "answer_key", "difficulty",
 )
+DIFFICULTY_RUBRIC: dict[str, str] = {
+    "easy": "Single-step recall, direct definition, or straightforward formula substitution with given SI units.",
+    "medium": "Two-step conceptual reasoning or calculation requiring unit conversion, graph reading, or principle selection.",
+    "hard": "Multi-step synthesis, combined principles, edge-case analysis, or exam-level application without hints.",
+}
 
 
 def require_reviewer(user: User = Depends(get_current_user)) -> User:
@@ -349,6 +354,12 @@ class DifficultyIn(BaseModel):
     notes: str = Field(default="", max_length=400)
 
 
+@router.get("/difficulty-rubric")
+def difficulty_rubric(_: User = Depends(require_reviewer)) -> dict[str, str]:
+    """Return the documented CBSE difficulty rubric used for independent reviewer classification."""
+    return dict(DIFFICULTY_RUBRIC)
+
+
 @router.patch("/questions/{question_id}/difficulty")
 def classify_question_difficulty(
     question_id: int,
@@ -358,6 +369,9 @@ def classify_question_difficulty(
 ) -> dict:
     """Authorized subject-teacher endpoint to classify a current question's difficulty with audit provenance.
 
+    Note: Classifying draft/review questions is permitted because REQUIRED_QUESTION_APPROVAL_CHECKS includes
+    'difficulty'. Student-facing adaptive selection (app.ai.remediation) strictly filters status == approved,
+    so unapproved questions never become eligible for students.
     Students and build-team/out-of-scope reviewers receive HTTP 403. Stale versions receive HTTP 409.
     """
     q = db.get(Question, question_id)

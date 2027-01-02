@@ -53,10 +53,29 @@ class Settings(BaseSettings):
     llm_reasoning_model: str = ""
     llm_timeout_seconds: float = 60.0
     llm_non_english_verified: bool = False
+    # Comma-separated reviewed non-English language codes (subset of: hi, hinglish).
+    # Production requires an explicit llm_non_english_review_ref documenting the human/eval review.
+    llm_verified_non_english_languages: str = ""
+    llm_non_english_review_ref: str = ""
 
 
 INSECURE_SECRET = "dev-only-insecure-secret-change-me"
 INSECURE_DEMO_PASSWORD = "saarthi-demo-2026"
+SUPPORTED_NON_ENGLISH_LLM_LANGUAGES = frozenset({"hi", "hinglish"})
+
+
+def verified_non_english_languages(s: "Settings") -> set[str]:
+    """Return the explicitly reviewed non-English AI explanation languages enabled by config."""
+    explicit = {
+        code.strip().lower()
+        for code in s.llm_verified_non_english_languages.split(",")
+        if code.strip()
+    } & SUPPORTED_NON_ENGLISH_LLM_LANGUAGES
+    if explicit:
+        return explicit
+    if s.llm_non_english_verified:
+        return set(SUPPORTED_NON_ENGLISH_LLM_LANGUAGES)
+    return set()
 
 
 def production_problems(s: "Settings") -> list[str]:
@@ -70,8 +89,26 @@ def production_problems(s: "Settings") -> list[str]:
         problems.append("SAARTHI_COOKIE_SECURE must be true (HTTPS only).")
     if "saarthi_dev" in s.database_url:
         problems.append("SAARTHI_DATABASE_URL still uses the development password.")
-    if s.llm_non_english_verified:
-        problems.append("SAARTHI_LLM_NON_ENGLISH_VERIFIED must stay false until Hindi/Hinglish output is reviewed.")
+    raw_non_en = {
+        code.strip().lower()
+        for code in s.llm_verified_non_english_languages.split(",")
+        if code.strip()
+    }
+    unsupported_non_en = sorted(raw_non_en - SUPPORTED_NON_ENGLISH_LLM_LANGUAGES)
+    if unsupported_non_en:
+        problems.append(
+            f"SAARTHI_LLM_VERIFIED_NON_ENGLISH_LANGUAGES contains unsupported code(s): {', '.join(unsupported_non_en)}."
+        )
+    if s.llm_non_english_verified or raw_non_en:
+        if not s.llm_non_english_review_ref.strip():
+            problems.append(
+                "Enabling non-English AI explanations requires SAARTHI_LLM_NON_ENGLISH_REVIEW_REF "
+                "pointing to the completed review/evaluation record."
+            )
+        if s.llm_provider == "none":
+            problems.append(
+                "Non-English AI verification flags are enabled while SAARTHI_LLM_PROVIDER is 'none'."
+            )
     if s.allow_bearer_tokens:
         problems.append("SAARTHI_ALLOW_BEARER_TOKENS is for the hosted preview only; use the HttpOnly cookie in production.")
     return problems

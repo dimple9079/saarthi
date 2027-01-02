@@ -1,10 +1,26 @@
 # SAARTHI — Build State & Verification Evidence
 
-**Branch:** `integration/dec30-recovery`  
-**Database:** PostgreSQL 18 (`127.0.0.1:5432`, schema at Alembic head `f2a3b4c5d6e7`, seeded idempotently: `105` chapters [`4` approved, `4` review_required, `97` not_started], `19` showcase topics, `22` `TopicContent` rows [`11` approved, `9` review, `2` draft], `164` questions [`88` approved, `32` review, `44` draft], `0` classified difficulty, `0` review audit rows)
-**Runtime:** Python 3.13, FastAPI, React 19, TypeScript, Vite 8, PostgreSQL 18
+**Branch:** `integration/dec30-recovery` (`@ 8e1f284`, CI Run #249 `success`; `main @ 9085aa6`, `0` ahead / `2` behind)
+**Database:** PostgreSQL 18 (`saarthi` at `127.0.0.1:5432`, single linear Alembic head `f2a3b4c5d6e7` verified via `alembic heads` & `alembic_version`, `4` subjects, `105` chapters [`4` available], `23` topics, `26` `TopicContent` rows [`11` approved, `9` review, `6` draft], `183` questions [`88` approved, `32` review, `63` draft], `0` classified difficulty, `0` review audit rows)
+**Runtime:** Python `3.13.15`, FastAPI, React 19, TypeScript, Vite 8, Node `v20.19.5`, npm `11.6.2`, PostgreSQL 18
 **LLM Provider (local `.env`, not committed):** `openai_compatible:gemini-3.5-flash-lite` (repository default in `backend/app/config.py` is `SAARTHI_LLM_PROVIDER=none`)
 **Braille Runtime:** `lou_translate (Liblouis) 3.40.0` at `C:\Users\sirvi\AppData\Local\Programs\liblouis` (User `PATH` + `LOUIS_TABLEPATH`)
+**Open PRs (inspected read-only, not merged):** PR `#9` (`feat/docker-local-prototype@097f1b2` → `main`, `6` files `+123/-1`), PR `#12` (`feat/voice-chapter-navigation@f40652a` → `main`, `5` files `+138/-9`)
+
+> **Latest P0/P3 Update (2027-01-02):**
+> - **P0 Baseline reconciled:** Confirmed single Alembic head `f2a3b4c5d6e7` matches live DB `saarthi`, zero stashes, clean working tree at `8e1f284`, Run #249 **GREEN** (`completed / success`).
+> - **P3 Language Policy & Difficulty Rubric Completed (uncommitted):**
+>   - `backend/app/config.py`: Explicit per-language allowlist (`SAARTHI_LLM_VERIFIED_NON_ENGLISH_LANGUAGES`: `hi` / `hinglish`, whitespace/case normalized) + mandatory `SAARTHI_LLM_NON_ENGLISH_REVIEW_REF` + non-`none` provider check. `teacher.py` checks `language in verified_non_english_languages(get_settings())` while keeping `script_mismatch()` intact.
+>   - `backend/app/routers/review.py`: Added canonical `DIFFICULTY_RUBRIC` + reviewer-only `GET /api/review/difficulty-rubric` endpoint; documented that classifying `draft`/`review` questions is permitted because `REQUIRED_QUESTION_APPROVAL_CHECKS` includes `"difficulty"`, while student-facing adaptive selection (`app.ai.remediation`) strictly filters `Question.status == ContentStatus.approved`.
+>   - `frontend/src/pages/ReviewPage.tsx`: Added concise accessible rubric guidance beside the difficulty selector.
+>   - `backend/tests/test_config_and_llm.py` & `backend/tests/test_remediation_engine.py`: Added regression tests for allowlist normalization, independent `hi`/`hinglish` gating, `script_mismatch()` protection, unclassified fallback, draft-question exclusion, viewing-lesson non-mastery, read idempotency, repeated-mistake `guided_practice`, practice-only `independent_retest`, and assessment-gated `step_up_challenge` (`hard`).
+> - **Automated Tests Verified:**
+>   - `python -m unittest tests.test_config_and_llm tests.test_remediation_engine tests.test_ai_teacher_upgrade tests.test_personal_teacher -v` → **`35/35` passed** (`0.808s`).
+>   - `python -m unittest discover -s tests` → **`135/135` passed** (`9.018s`).
+>   - `frontend`: `npx tsc --noEmit` → exit **`0`**.
+>   - `git diff --check` → exit **`0`**.
+> - **Remaining BLOCKED (External/Human):** `0/183` questions have difficulty classified and `0` `ContentReview` rows exist solely because `SAARTHI_INDEPENDENT_REVIEWER_EMAILS` / `SAARTHI_INDEPENDENT_REVIEWER_SUBJECTS` are unset (no operator-assigned independent subject teachers configured); Chapter 4 (`Laws of Motion`) remains `draft`/unpublished; live non-English Gemini review approval pending (never fabricated); physical NVDA/JAWS/Braille/microphone/blind-student validation pending; HTTPS production deployment pending.
+> - **Single Next Highest-Priority Task:** Operator-configure independent subject-teacher reviewer accounts (`SAARTHI_INDEPENDENT_REVIEWER_EMAILS` and `SAARTHI_INDEPENDENT_REVIEWER_SUBJECTS`) to classify difficulty on the `88` approved questions and complete independent review of Chapter 4 (`Laws of Motion`).
 
 > **Status tags used below:**
 > `NOT IMPLEMENTED` · `IMPLEMENTED` · `AUTOMATED TESTED` · `REAL-WORLD VERIFIED`

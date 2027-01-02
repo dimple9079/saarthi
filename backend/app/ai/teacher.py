@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 
 from sqlalchemy.orm import Session
 
-from app.config import get_settings
+from app.config import get_settings, verified_non_english_languages
 from app.ai.llm import ChatMessage, LLMUnavailable, get_provider
 from app.ai.math_check import verify_calculations
 from app.ai.retrieval import Passage, RetrievalResult, build_passages, retrieve, tokenize
@@ -436,7 +436,7 @@ def ask(
         )
 
     provider = get_provider(tier="reasoning")
-    if language != "en" and provider.name != "none" and not get_settings().llm_non_english_verified:
+    if language != "en" and provider.name != "none" and language not in verified_non_english_languages(get_settings()):
         fb = _passage_fallback(result, NON_ENGLISH_OFF_MESSAGE, provider.name, max_passages=8 if quick_explain else 2)
         fb.explanation_mode = mode
         fb.topic_shift_detected = topic_shift

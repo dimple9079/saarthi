@@ -182,6 +182,106 @@ class RemediationEngineTests(unittest.TestCase):
             self.assertEqual(out["action"], "gather_baseline")
             self.assertEqual(out["available_fresh_count"], 3)
 
+    def test_unclassified_fallback_and_draft_question_never_selected(self):
+        with Session(self.engine) as db:
+            # Remove approved questions on a new approved topic and add only a draft question.
+            ch = db.query(Chapter).first()
+            t_empty = Topic(chapter_id=ch.id, order=9, slug="empty-bank", title="Empty Bank", availability=Availability.available)
+            db.add(t_empty)
+            db.flush()
+            db.add(TopicContent(
+                topic_id=t_empty.id, language="en", version=1, status=ContentStatus.approved,
+                authored_by="Test", sources=[{"title": "NCERT"}],
+                body={"summary": "Approved lesson without approved questions.", "sections": []},
+            ))
+            db.add(Question(
+                topic_id=t_empty.id, kind=QuestionKind.practice, qtype=QuestionType.numeric,
+                slug="q-draft-only", order=1, language="en", version=1, status=ContentStatus.draft,
+                prompt="Draft easy question", numeric_answer=1.0, tolerance=0.01, unit="m",
+                explanation="Draft.", difficulty="easy",
+            ))
+            t_unclass = Topic(chapter_id=ch.id, order=10, slug="unclass", title="Unclassified Bank", availability=Availability.available)
+            db.add(t_unclass)
+            db.flush()
+            db.add(TopicContent(
+                topic_id=t_unclass.id, language="en", version=1, status=ContentStatus.approved,
+                authored_by="Test", sources=[{"title": "NCERT"}],
+                body={"summary": "Approved lesson with unclassified question.", "sections": []},
+            ))
+            q_u = Question(
+                topic_id=t_unclass.id, kind=QuestionKind.practice, qtype=QuestionType.numeric,
+                slug="q-unclass", order=1, language="en", version=1, status=ContentStatus.approved,
+                prompt="Unclassified approved question", numeric_answer=2.0, tolerance=0.01, unit="m",
+                explanation="Approved.", difficulty=None,
+            )
+            db.add(q_u)
+            db.commit()
+            t_empty_id, t_unclass_id, q_u_id = t_empty.id, t_unclass.id, q_u.id
+
+        # Draft question with matching difficulty MUST NOT be returned.
+        body_empty = self.client.get(f"/api/progress/topics/{t_empty_id}/remediation").json()
+        self.assertIsNone(body_empty["next_question"])
+        self.assertEqual(body_empty["available_fresh_count"], 0)
+
+        # Unclassified approved question IS used as fallback when no exact match exists.
+        body_unclass = self.client.get(f"/api/progress/topics/{t_unclass_id}/remediation").json()
+        self.assertIsNotNone(body_unclass["next_question"])
+        self.assertEqual(body_unclass["next_question"]["question_id"], q_u_id)
+        self.assertIsNone(body_unclass["next_question"]["difficulty"])
+
+    def test_viewing_lesson_does_not_promote_mastery_and_reads_are_idempotent(self):
+        now = datetime.now(UTC)
+        with Session(self.engine) as db:
+            db.add(TopicProgress(user_id=self.u1_id, topic_id=self.t_ok_id, hints_used=0, last_opened_at=now))
+            db.commit()
+
+        r1 = self.client.get(f"/api/progress/topics/{self.t_ok_id}/remediation").json()
+        r2 = self.client.get(f"/api/progress/topics/{self.t_ok_id}/remediation").json()
+        self.assertEqual(r1["action"], "gather_baseline")
+        self.assertFalse(r1["independent_mastery_proven"])
+        self.assertEqual(r1, r2)
+
+    def test_repeated_mistakes_trigger_guided_practice_and_step_up_selects_hard(self):
+        from app.models import AssessmentAttempt
+
+        with Session(self.engine) as db:
+            # Student 1: two wrong answers (repeated mistake) -> guided_practice (easy)
+            for _ in range(2):
+                db.add(PracticeAnswer(
+                    user_id=self.u1_id, topic_id=self.t_ok_id, question_id=self.q_easy_id,
+                    response="99", is_correct=False,
+                ))
+            # Student 2: practice-only correct answers -> independent_retest (medium), NOT step_up_challenge
+            for qid, ans in ((self.q_easy_id, "5"), (self.q_med_id, "5")):
+                db.add(PracticeAnswer(
+                    user_id=self.u2_id, topic_id=self.t_ok_id, question_id=qid,
+                    response=ans, is_correct=True,
+                ))
+            db.commit()
+
+        b1 = self.client.get(f"/api/progress/topics/{self.t_ok_id}/remediation").json()
+        self.assertEqual(b1["action"], "guided_practice")
+        self.assertEqual(b1["target_difficulty"], "easy")
+        self.assertNotEqual(b1["next_question"]["question_id"], self.q_easy_id)
+
+        self.active_user_id = self.u2_id
+        b2_practice_only = self.client.get(f"/api/progress/topics/{self.t_ok_id}/remediation").json()
+        self.assertEqual(b2_practice_only["action"], "independent_retest")
+        self.assertEqual(b2_practice_only["target_difficulty"], "medium")
+
+        # After passing assessment (>=80%) independently with 0 hints and 0 repeated mistakes -> step_up_challenge (hard)
+        with Session(self.engine) as db:
+            db.add(AssessmentAttempt(
+                user_id=self.u2_id, topic_id=self.t_ok_id,
+                score=4, total=4, passed=True, answers={},
+            ))
+            db.commit()
+
+        b2 = self.client.get(f"/api/progress/topics/{self.t_ok_id}/remediation").json()
+        self.assertEqual(b2["action"], "step_up_challenge")
+        self.assertEqual(b2["target_difficulty"], "hard")
+        self.assertEqual(b2["next_question"]["question_id"], self.q_hard_id)
+
 
 if __name__ == "__main__":
     unittest.main()

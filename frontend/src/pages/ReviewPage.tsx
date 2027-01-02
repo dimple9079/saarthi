@@ -346,6 +346,9 @@ export function ReviewTopicPage() {
                   Current: <strong className="capitalize">{q.difficulty ?? 'unclassified'}</strong>
                 </span>
               </div>
+              <p className="mt-1 text-xs text-muted" id={`diff-rubric-${q.id}`}>
+                Rubric — Easy: single-step recall or direct formula substitution. Medium: two-step reasoning, unit conversion, or graph reading. Hard: multi-step synthesis or exam-level application.
+              </p>
             </li>
           ))}
         </ol>
