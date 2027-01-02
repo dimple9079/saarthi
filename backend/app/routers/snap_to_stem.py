@@ -7,7 +7,7 @@ from collections import defaultdict, deque
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, status
 from pydantic import BaseModel, Field
 
-from app.ai.llm import LLMUnavailable
+from app.ai.llm import LLMRateLimited, LLMUnavailable, busy_message
 from app.ai.snap_to_stem import (
     ALLOWED_MIME_TYPES,
     MAX_IMAGE_BYTES,
@@ -77,6 +77,11 @@ async def analyze(
             language=language,
             reading_level=reading_level,
         )
+    except LLMRateLimited as exc:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            busy_message(language),
+        ) from exc
     except LLMUnavailable as exc:
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE,

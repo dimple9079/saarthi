@@ -1,6 +1,6 @@
 # SAARTHI — PS2 Before-and-After Verification Evidence
 
-This document records **only verified repository, automated test, and live evaluation evidence** collected on `main` (`eddc4f9`) and `feat/ps2-evidence-and-hindi-eval` (`2027-01-02`). It contains **no fabricated user-study metrics**, no simulated human-evaluation scores, and no unverified deployment claims.
+This document records **only verified repository, automated test, and live evaluation evidence** collected through `07842e4` on `main` (`2027-01-02`). It contains **no fabricated user-study metrics**, no simulated human-evaluation scores, and no unverified claims.
 
 ## Scope & Honest Limitations
 
@@ -15,7 +15,8 @@ This document records **only verified repository, automated test, and live evalu
 | Dimension | Before (Standard NCERT PDF / Visual STEM) | After (SAARTHI Verified Baseline) | Evidence |
 | --- | --- | --- | --- |
 | **Accessibility Compliance** | Static visual PDFs; unlabeled diagrams and equations; no live-region feedback | **`0` axe-core violations** (`wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`, `best-practice`) across login, dashboard, subjects, chapters, all `11` approved showcase topics, settings, formats, and review workflows | Playwright + `@axe-core/playwright` (`e2e/journey.spec.ts`, `e2e/design.spec.ts`, `e2e/formats.spec.ts`, `e2e/review.spec.ts`) |
-| **Voice-Only Learning Journey** | Visual mouse/touch navigation required | Full hands-free voice journey verified with simulated recogniser/TTS: subject → chapter list → approval-gated chapter open → lesson narration/pause/resume/stop → practice → assessment confirmation & submit → result review → progress → sign out | `e2e/voice-only.spec.ts` (`3/3` passed), `frontend/src/lib/voice/intents.test.ts` (`212` tests), echo suppression & missing `hi-IN`/`mr-IN` TTS fallback (`eddc4f9`) |
+| **Voice-Only Learning Journey** | Visual mouse/touch navigation required | Full hands-free voice journey verified with simulated recogniser/TTS: subject → chapter list → approval-gated chapter open → lesson narration/pause/resume/stop → practice → assessment confirmation & submit → result review → progress → sign out | `e2e/voice-only.spec.ts` (`3/3` passed), `frontend/src/lib/voice/intents.test.ts` (`240` tests), echo suppression & missing `hi-IN`/`mr-IN` TTS fallback (`eddc4f9`) |
+| **Hands-Free Snap-to-STEM** | Printed textbook scans, worksheets, and diagrams inaccessible without sight | Voice camera (`"open camera"`, `"take photo"`, `"close camera"`), `Ctrl+V` clipboard paste, live frame-quality guidance (`too_dark` / `blurry` / `clear`), equations/graphs/diagrams, NCERT printed paragraphs/word problems (`textbook_text`) with zero-spoiler Socratic check, polite non-study orientation fallback (`non_study_object`), audio sonification, and `.brf` Braille export | `e2e/snap-to-stem.spec.ts`, `SnapToStemPage.test.tsx` (`8` tests), `test_snap_to_stem.py` (`10` tests) |
 | **Braille Export** | Manual transcription required | Automated `.brf` Braille download generated via **`liblouis 3.40.0`** (`lou_translate`, UEB Grade 1/2 + Bharati Hindi `hi-in-g1.utb`) | `e2e/formats.spec.ts`, `backend/app/braille/louis.py` |
 | **Graph & STEM Accessibility** | Visual plots only (inaccessible without sight) | Web Audio pitch sonification (`AudioGraphSonifyControls`), point/interval/secant-slope exploration, and `32` unified deterministic STEM solvers | `e2e/audio-graph.spec.ts`, `e2e/stem-lab.spec.ts`, `backend/tests/test_stem.py` |
 | **Offline Continuity & Sync** | Lost progress when internet drops | IndexedDB/localStorage offline lesson cache, provisional answer drafts, idempotent sync queue, and **`409` conflict recovery** UI | `e2e/offline-*.spec.ts`, `OfflinePracticePanel.test.tsx`, `offline.test.ts` (`7/7`) |
@@ -52,13 +53,14 @@ This document records **only verified repository, automated test, and live evalu
 
 ---
 
-## Automated Verification Totals (Current Green `main` @ `eddc4f9`)
+## Automated Verification Totals (Latest Green `main` @ `07842e4`)
 
-- **Backend PostgreSQL 18 suite (`SAARTHI_LLM_PROVIDER=none python -m pytest -q`):** **`258 passed, 1 warning`**
-- **Frontend unit tests (`npm test`):** **`45/45` files, `551/551` tests passed**
+- **Backend PostgreSQL 18 suite (`SAARTHI_LLM_PROVIDER=none python -m pytest -q`):** **`277 passed, 1 warning`**
+- **Frontend unit tests (`npm test`):** **`51/51` files, `595/595` tests passed**
 - **Frontend production build (`npm run build`):** Exit **`0`** (`tsc -b && vite build`)
-- **Playwright + axe-core E2E (`npm run e2e`):** **`64 passed, 2 skipped`** (live-LLM tests skipped unless `SAARTHI_E2E_LIVE_LLM=1`)
-- **GitHub Actions CI (`@v7` actions, PostgreSQL 18, Python 3.13, Liblouis):** **4 consecutive green runs** (`#249`, `#250`, `#251`, `#252` @ `eddc4f9`)
+- **Playwright + axe-core E2E (`npm run e2e`):** **`66 passed, 2 skipped`** (live-LLM tests skipped unless `SAARTHI_E2E_LIVE_LLM=1`, `0` WCAG violations)
+- **Live HTTPS prototype:** `https://saarthi-39tb.onrender.com` (Render Free tier; first request may take ~30s to wake)
+- **Live Gemini primary NCERT eval (`backend/scripts/ai_eval.py`):** **`20/20` primary cases passed (`100%`)**
 
 ---
 

@@ -159,6 +159,10 @@ export default function LoginPage() {
           </section>
         )}
         <p className="text-sm text-muted">
+          Judge / demo emails: <span className="font-mono">student@saarthi.local</span>, <span className="font-mono">teacher@saarthi.local</span>.
+          The demo password is provided in the hackathon submission or your local <span className="font-mono">.env</span>.
+        </p>
+        <p className="text-sm text-muted">
           New to SAARTHI? <Link to="/register">Create an account</Link>.
         </p>
       </div>

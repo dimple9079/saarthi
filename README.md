@@ -2,7 +2,30 @@
 
 Accessible STEM learning prototype for fully blind CBSE Class XI–XII Science students (GHCI Hackathon).
 
-Status: **Milestones 1–9.3 complete on `integration/dec30-recovery` (Pre-Review Release Hardening in progress).** Only `4` of the `8` showcase chapters are published to students; `4` remain review-only until independent subject-teacher approval. See [SAARTHI_BUILD_STATE.md](SAARTHI_BUILD_STATE.md) and [PROGRESS.md](PROGRESS.md) for verified evidence and remaining limits.
+## GHCI 27 Hackathon — PS2: Accessible Learning
+
+- **Live HTTPS Prototype:** https://saarthi-39tb.onrender.com  
+  *(Hosted on Render Free tier — first load may take ~30 seconds to wake up; best experienced on Chrome/Edge for hands-free voice.)*
+- **Before-and-After Benchmarks:** See [docs/PS2_EVIDENCE.md](docs/PS2_EVIDENCE.md) for factual, reproducible evidence (zero fabricated user-study metrics).
+
+### Flagship Blind-First Features
+- **Hands-Free Voice Snap-to-STEM:** Open camera (`"open camera"`), live frame-quality guidance (`too_dark` / `blurry` / `clear`), voice capture (`"take photo"` / `Space`), `Ctrl+V` clipboard image paste, equations, graphs, diagrams, printed NCERT paragraphs/word problems (`textbook_text`), polite non-study object orientation fallback (`non_study_object`), Web Audio sonification, and Liblouis `.brf` Braille export.
+- **Voice Stepwise Math Scribe Checker:** Pure Python AST step verifier (zero `eval()`) with zero-spoiler Socratic nudges.
+- **Voice-Driven Physics Labs:** Ohm's Law, Kinematics, and Free-Body Diagram explorers with voice parameter control and Web Audio cause-effect pitch cues.
+- **Zero-Spoiler Socratic Tutor:** EN / HI / MR / Hinglish hints validated against answer leakage (`hint_leaks_answer()`), with Hindi round-parentheses terminology formatting and zero raw markdown/LaTeX/square brackets.
+- **Zero-Auto-Publish Teacher Governance:** `4` curated PCMB chapters published to students; `4` showcase chapters held in review behind operator-allowlisted independent subject-teacher approval.
+
+### Verified Test & Evaluation Counts
+- **Backend PostgreSQL 18 (`pytest`):** **`277` passed** (latest suite green)
+- **Frontend unit tests (`Vitest`):** **`595` passed** (`51/51` files)
+- **Playwright + axe-core E2E:** **`66` tests** (**`0` WCAG violations** across verified runs)
+- **Live Gemini NCERT evals (`ai_eval.py`):** **`20/20` primary cases passed (`100%`)**
+
+### Current Scope & Post-Prototype Validation Plan
+- Automated and live-AI engineering benchmarks are **pre-pilot**; a real blind-student pre/post comprehension pilot (`5–10` Class XI–XII students) and physical refreshable Braille display / NVDA / TalkBack testing are scheduled before the **Jan 20 Grand Finale**.
+- **Offline vs. Online boundary:** PWA shell, cached lessons, provisional practice drafts/sync, local TTS, and Web Audio sonification work offline; Gemini Vision (`Snap-to-STEM`), live AI Teacher, and Socratic GenAI hints require network access.
+
+Status: **Milestones 1–9.3 complete on `main` and synced with `integration/dec30-recovery`.** Only `4` of the `8` showcase chapters are published to students; `4` remain review-only until independent subject-teacher approval. See [SAARTHI_BUILD_STATE.md](SAARTHI_BUILD_STATE.md) and [PROGRESS.md](PROGRESS.md) for verified evidence and remaining limits.
 
 ## Stack
 

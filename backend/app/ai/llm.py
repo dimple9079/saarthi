@@ -21,6 +21,26 @@ class LLMUnavailable(Exception):
     pass
 
 
+class LLMRateLimited(LLMUnavailable):
+    """Raised when the upstream AI provider returns HTTP 429 (rate limit/quota) or times out."""
+
+    def __init__(self, message: str, *, reason: str = "rate_limit"):
+        super().__init__(message)
+        self.reason = reason
+
+
+BUSY_MESSAGES: dict[str, str] = {
+    "en": "AI service is temporarily busy. Please try again in 30 seconds, or continue using the deterministic STEM Solver and Braille tools.",
+    "hi": "AI सेवा अभी अस्थायी रूप से व्यस्त है। कृपया 30 सेकंड बाद दोबारा प्रयास करें, या डिटरमिनिस्टिक STEM सॉल्वर और ब्रेल टूल्स का उपयोग जारी रखें।",
+    "hinglish": "AI service abhi temporarily busy hai. Kripya 30 seconds baad dobara try karein, ya deterministic STEM Solver aur Braille tools use karte rahein.",
+    "mr": "AI सेवा तात्पुरती व्यस्त आहे. कृपया 30 सेकंदांनी पुन्हा प्रयत्न करा, किंवा डिटरमिनिस्टिक STEM सॉल्व्हर आणि ब्रेल साधने वापरत राहा.",
+}
+
+
+def busy_message(language: str = "en") -> str:
+    return BUSY_MESSAGES.get(language, BUSY_MESSAGES["en"])
+
+
 @dataclass
 class ChatMessage:
     role: str  # system | user | assistant
@@ -65,8 +85,12 @@ class OpenAICompatibleProvider:
                 json=payload,
                 timeout=self.timeout,
             )
+        except httpx.TimeoutException as e:
+            raise LLMRateLimited(f"AI provider timed out: {type(e).__name__}", reason="timeout") from e
         except httpx.HTTPError as e:
             raise LLMUnavailable(f"AI provider request failed: {type(e).__name__}") from e
+        if r.status_code == 429:
+            raise LLMRateLimited("AI provider returned HTTP 429", reason="rate_limit")
         if r.status_code >= 400:
             raise LLMUnavailable(f"AI provider returned HTTP {r.status_code}")
         try:

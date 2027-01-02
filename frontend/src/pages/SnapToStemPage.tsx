@@ -523,6 +523,7 @@ export default function SnapToStemPage() {
       const msg = err instanceof Error ? err.message : 'Could not analyze this image.'
       setError(msg)
       announce(msg, 'assertive')
+      speak(msg, language as VoiceLang)
     } finally {
       setBusy(false)
     }

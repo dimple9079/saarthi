@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from sqlalchemy.orm import Session
 
 from app.config import get_settings, verified_non_english_languages
-from app.ai.llm import ChatMessage, LLMUnavailable, get_provider
+from app.ai.llm import ChatMessage, LLMRateLimited, LLMUnavailable, busy_message, get_provider
 from app.ai.math_check import verify_calculations
 from app.ai.retrieval import Passage, RetrievalResult, build_passages, retrieve, tokenize
 
@@ -516,6 +516,11 @@ def ask(
     t0 = time.monotonic()
     try:
         raw = provider.complete(messages)
+    except LLMRateLimited:
+        fb = _passage_fallback(result, busy_message(language), provider.name, max_passages=8 if quick_explain else 2)
+        fb.explanation_mode = mode
+        fb.topic_shift_detected = topic_shift
+        return fb
     except LLMUnavailable:
         # Retrieval still works without AI: offer the matching approved lesson passages verbatim.
         fb = _passage_fallback(result, UNAVAILABLE_MESSAGE, provider.name, max_passages=8 if quick_explain else 2)
@@ -572,6 +577,11 @@ def ask(
             latency += int((time.monotonic() - t0) * 1000) - latency
             if not (SENTINEL in retry_raw.upper().replace(" ", "_")[:40] or retry_raw.strip().upper().startswith("NO_ANSWER")):
                 body, cited, math_res, bad_nums = _parse_and_validate(retry_raw)
+        except LLMRateLimited:
+            fb = _passage_fallback(result, busy_message(language), provider.name, max_passages=8 if quick_explain else 2)
+            fb.explanation_mode = mode
+            fb.topic_shift_detected = topic_shift
+            return fb
         except LLMUnavailable:
             pass
         if math_res.discrepancies:

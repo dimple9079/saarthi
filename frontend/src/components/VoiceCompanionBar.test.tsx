@@ -38,4 +38,16 @@ describe('VoiceCompanionBar', () => {
       expect(describeLocation('/topics/1')).toContain('Topic lesson')
     })
   })
+
+  it('shows a non-Chrome SpeechRecognition fallback note when SpeechRecognition is unavailable', () => {
+    render(
+      <AnnouncerProvider>
+        <MemoryRouter initialEntries={['/']}>
+          <VoiceCompanionBar />
+        </MemoryRouter>
+      </AnnouncerProvider>,
+    )
+    expect(screen.getByRole('note')).toHaveTextContent(/Chrome\/Edge/i)
+    expect(screen.getByRole('note')).toHaveTextContent(/Alt\+Shift\+W/i)
+  })
 })

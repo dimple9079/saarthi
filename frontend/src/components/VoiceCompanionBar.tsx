@@ -61,6 +61,11 @@ export default function VoiceCompanionBar() {
         ? 'Listening'
         : 'Paused — Alt+Shift+V'
 
+  const sttSupported = typeof window !== 'undefined' && Boolean(
+    (window as unknown as { SpeechRecognition?: unknown; webkitSpeechRecognition?: unknown }).SpeechRecognition
+    || (window as unknown as { webkitSpeechRecognition?: unknown }).webkitSpeechRecognition,
+  )
+
   return (
     <div
       role="region"
@@ -95,6 +100,11 @@ export default function VoiceCompanionBar() {
       >
         Where am I?
       </button>
+      {!sttSupported && (
+        <span role="note" className="text-muted">
+          Hands-free voice works best in Chrome/Edge. Keyboard shortcuts (Alt+Shift+W, Space, Ctrl+V paste) work in all browsers.
+        </span>
+      )}
     </div>
   )
 }

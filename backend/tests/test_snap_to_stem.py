@@ -251,6 +251,24 @@ class SnapToStemTests(unittest.TestCase):
         self.assertEqual(body["spoken_equations"], [])
         self.assertIn("plain wall", body["orientation_message"])
 
+    def test_rate_limit_429_returns_calm_localized_message(self):
+        from app.ai.llm import LLMRateLimited
+
+        class _RateLimitedProvider:
+            name = "fake:429"
+
+            def complete(self, messages, max_tokens: int = 1400) -> str:
+                raise LLMRateLimited("HTTP 429", reason="rate_limit")
+
+        set_provider_override(_RateLimitedProvider())
+        r = self.client.post(
+            "/api/snap-to-stem/analyze",
+            data={"language": "hi", "reading_level": "standard"},
+            files={"image": ("q.png", _make_png(600, 600), "image/png")},
+        )
+        self.assertEqual(r.status_code, 429)
+        self.assertIn("30 सेकंड", r.json()["detail"])
+
 
 if __name__ == "__main__":
     unittest.main()
