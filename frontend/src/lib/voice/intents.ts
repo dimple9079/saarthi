@@ -381,18 +381,22 @@ export function parseCommand(raw: string): Intent {
     const subj = (Object.entries(SUBJECTS) as [SubjectSlug, string[]][]).find(([, names]) => has(t, names))?.[0]
     return { type: 'create_mock_exam', ...(subj ? { subject: subj } : {}) }
   }
-  if (t.includes('mock exam') || t.includes('mock exams') || t === 'exams' || t.includes('मॉक परीक्षा')) {
-    return { type: 'open_exams' }
-  }
   if (
-    t.includes('snap to stem')
+    t.includes('open snap to stem')
+    || t.includes('snap to stem')
+    || t.includes('snap stem')
+    || t.includes('open snap')
     || t.includes('scan textbook')
+    || t.includes('scan diagram')
     || t.includes('scan photo')
     || t.includes('photo padho')
     || t.includes('चित्र पढ़ो')
     || t.includes('तस्वीर पढ़ो')
     || t.includes('स्नॅप')
   ) return { type: 'open_snap_to_stem' }
+  if (t.includes('mock exam') || t.includes('mock exams') || t === 'exams' || t.includes('मॉक परीक्षा')) {
+    return { type: 'open_exams' }
+  }
   if (t.includes('double acceleration') || t.includes('acceleration double')) return { type: 'lab_double_acceleration' }
   if (t.includes('increase angle') || t.includes('angle badhao')) return { type: 'lab_change_angle', direction: 'up' }
   if (t.includes('decrease angle') || t.includes('angle kam karo')) return { type: 'lab_change_angle', direction: 'down' }

@@ -97,6 +97,13 @@ const cases: [string, ReturnType<typeof parseCommand>['type'], Record<string, un
   ['vikalp c', 'select_option', { option: 'C' }], ['B', 'select_option', { option: 'B' }], ['d', 'select_option', { option: 'D' }],
   ['option B chuno', 'select_option', { option: 'B' }], ['c option', 'select_option', { option: 'C' }],
   ['send it', 'send_question'], ['and option', 'unknown'],
+  ['open snap to stem', 'open_snap_to_stem'],
+  ['snap to stem', 'open_snap_to_stem'],
+  ['snap stem', 'open_snap_to_stem'],
+  ['open snap', 'open_snap_to_stem'],
+  ['scan diagram', 'open_snap_to_stem'],
+  ['scan textbook', 'open_snap_to_stem'],
+  ['open stem lab', 'open_stem'],
   // Regression: "lesson shuru karo" opened a topic called "shuru"; "lesson jari rakho" only resumed speech.
   ['lesson shuru karo', 'start_lesson'], ['पाठ शुरू करो', 'start_lesson'], ['lesson sunao', 'start_lesson'],
   ['lesson jari rakho', 'resume_lesson'], ['lesson continue karo', 'resume_lesson'], ['पाठ जारी रखो', 'resume_lesson'],
