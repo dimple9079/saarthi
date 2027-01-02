@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AnnouncerProvider } from '../lib/a11y'
-import SnapToStemPage from './SnapToStemPage'
+import SnapToStemPage, { assessFrameQuality } from './SnapToStemPage'
 
 vi.mock('../lib/auth', () => ({
   useAuth: () => ({ user: { id: 1, explanation_language: 'en', voice_response_language: 'en' } }),
@@ -10,6 +10,7 @@ vi.mock('../lib/auth', () => ({
 
 vi.mock('../lib/voice/VoiceProvider', () => ({
   speak: vi.fn(() => true),
+  useVoice: () => ({ sessionActive: () => false }),
 }))
 
 function renderPage() {
@@ -117,5 +118,74 @@ describe('SnapToStemPage', () => {
     fireEvent.click(screen.getByRole('button', { name: /Show Socratic hint/i }))
     expect(await screen.findByText(/Check what stops changing/i)).toBeInTheDocument()
     expect(screen.queryByText(/Answer: 0 m\/s/i)).toBeNull()
+  })
+
+  it('assesses frame quality accurately for too_dark, blurry, and clear frames', () => {
+    const w = 16
+    const h = 16
+    const dark = new Uint8ClampedArray(w * h * 4)
+    for (let i = 0; i < w * h * 4; i += 4) {
+      dark[i] = 10; dark[i + 1] = 10; dark[i + 2] = 10; dark[i + 3] = 255
+    }
+    expect(assessFrameQuality(dark, w, h)).toBe('too_dark')
+
+    const blurry = new Uint8ClampedArray(w * h * 4)
+    for (let i = 0; i < w * h * 4; i += 4) {
+      blurry[i] = 180; blurry[i + 1] = 180; blurry[i + 2] = 180; blurry[i + 3] = 255
+    }
+    expect(assessFrameQuality(blurry, w, h)).toBe('blurry')
+
+    const clear = new Uint8ClampedArray(w * h * 4)
+    for (let row = 0; row < h; row++) {
+      for (let col = 0; col < w; col++) {
+        const v = (row + col) % 2 === 0 ? 20 : 235
+        const idx = (row * w + col) * 4
+        clear[idx] = v; clear[idx + 1] = v; clear[idx + 2] = v; clear[idx + 3] = 255
+      }
+    }
+    expect(assessFrameQuality(clear, w, h)).toBe('clear')
+  })
+
+  it('attaches pasted clipboard image on Ctrl+V, announces readiness, and focuses Analyze', async () => {
+    renderPage()
+    expect(screen.getByText(/press Ctrl\+V to paste/i)).toBeInTheDocument()
+
+    const pasted = new File([new Uint8Array([137, 80, 78, 71])], 'clipboard.png', { type: 'image/png' })
+    const pasteEvent = new Event('paste', { bubbles: true, cancelable: true }) as Event & {
+      clipboardData: { items: Array<{ kind: string; type: string; getAsFile: () => File }>; files: File[] }
+    }
+    pasteEvent.clipboardData = {
+      items: [{ kind: 'file', type: 'image/png', getAsFile: () => pasted }],
+      files: [pasted],
+    }
+    window.dispatchEvent(pasteEvent)
+
+    await waitFor(() => {
+      expect(screen.getByTestId('announcer')).toHaveTextContent(/Image pasted from clipboard\. Ready to analyze\./i)
+    })
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Analyze image/i })).toHaveFocus()
+    })
+  })
+
+  it('handles Guided Camera gracefully when getUserMedia is unavailable or permission is denied', async () => {
+    const origMediaDevices = navigator.mediaDevices
+    Object.defineProperty(navigator, 'mediaDevices', { value: undefined, configurable: true })
+
+    renderPage()
+    const camBtn = screen.getByRole('button', { name: /Use Guided Camera/i })
+    expect(camBtn).toBeDisabled()
+    expect(screen.getByText(/Camera is unavailable on this browser/i)).toBeInTheDocument()
+    cleanup()
+
+    Object.defineProperty(navigator, 'mediaDevices', {
+      value: { getUserMedia: vi.fn().mockRejectedValue(new Error('Permission denied')) },
+      configurable: true,
+    })
+    renderPage()
+    fireEvent.click(screen.getByRole('button', { name: /Use Guided Camera/i }))
+    expect(await screen.findByText(/Camera permission was denied/i)).toBeInTheDocument()
+
+    Object.defineProperty(navigator, 'mediaDevices', { value: origMediaDevices, configurable: true })
   })
 })

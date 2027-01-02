@@ -1,10 +1,10 @@
-import { useMemo, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { Breadcrumbs } from '../components/Status'
 import { AudioGraphSonifyControls } from '../components/AudioGraphSonifyControls'
 import { PageHeading, useAnnounce } from '../lib/a11y'
 import { apiUrl } from '../lib/api'
 import { useAuth } from '../lib/auth'
-import { speak } from '../lib/voice/VoiceProvider'
+import { speak, useVoice } from '../lib/voice/VoiceProvider'
 import type { GraphAnalysis } from '../lib/voice/graphAnalysis'
 import type { VoiceLang } from '../lib/voice/messages'
 
@@ -58,6 +58,66 @@ interface SnapResult {
 
 const ACCEPTED_TYPES = ['image/png', 'image/jpeg', 'image/webp']
 const MAX_BYTES = 5 * 1024 * 1024
+
+export type FrameQuality = 'too_dark' | 'blurry' | 'clear'
+
+const CAMERA_GUIDANCE: Record<SnapLanguage, Record<FrameQuality, string>> = {
+  en: {
+    too_dark: 'Too dark — move to brighter light.',
+    blurry: 'Image looks blurry — hold steady.',
+    clear: 'Looks clear — press Capture Photo.',
+  },
+  hi: {
+    too_dark: 'बहुत अंधेरा है — रोशनी में रखें।',
+    blurry: 'तस्वीर धुंधली है — कैमरा स्थिर रखें।',
+    clear: 'तस्वीर साफ है — कैप्चर बटन दबाएं।',
+  },
+  hinglish: {
+    too_dark: 'Bahut andhera hai — roshni mein rakhein.',
+    blurry: 'Tasveer dhundhli hai — camera sthir rakhein.',
+    clear: 'Tasveer saaf hai — Capture button dabayein.',
+  },
+  mr: {
+    too_dark: 'खूप अंधार आहे — प्रकाशात ठेवा.',
+    blurry: 'छायाचित्र अस्पष्ट आहे — कॅमेरा स्थिर ठेवा.',
+    clear: 'छायाचित्र स्पष्ट आहे — कॅप्चर बटण दाबा.',
+  },
+}
+
+/**
+ * Pure frame quality estimator using mean luminance and edge-gradient variance (zero ML libraries).
+ */
+export function assessFrameQuality(rgba: Uint8ClampedArray, width: number, height: number): FrameQuality {
+  const count = Math.max(1, width * height)
+  const lum = new Float32Array(width * height)
+  let sum = 0
+  for (let i = 0; i < width * height; i++) {
+    const o = i * 4
+    const y = 0.299 * rgba[o] + 0.587 * rgba[o + 1] + 0.114 * rgba[o + 2]
+    lum[i] = y
+    sum += y
+  }
+  const mean = sum / count
+  if (mean < 40) return 'too_dark'
+
+  let gradSum = 0
+  let gradSqSum = 0
+  let samples = 0
+  for (let row = 0; row < height - 1; row++) {
+    for (let col = 0; col < width - 1; col++) {
+      const idx = row * width + col
+      const g = Math.abs(lum[idx] - lum[idx + 1]) + Math.abs(lum[idx] - lum[idx + width])
+      gradSum += g
+      gradSqSum += g * g
+      samples += 1
+    }
+  }
+  if (samples === 0) return 'blurry'
+  const gradMean = gradSum / samples
+  const gradVar = gradSqSum / samples - gradMean * gradMean
+  if (gradMean < 12 && gradVar < 150) return 'blurry'
+  return 'clear'
+}
 
 function buildGraphAnalysis(g: NonNullable<SnapResult['graph_data']>): GraphAnalysis {
   const xs = g.points.map((p) => p.x)
@@ -132,6 +192,7 @@ async function checkClientImageQuality(file: File): Promise<string | null> {
 
 export default function SnapToStemPage() {
   const { user } = useAuth()
+  const { sessionActive } = useVoice()
   const announce = useAnnounce()
   const [file, setFile] = useState<File | null>(null)
   const [language, setLanguage] = useState<SnapLanguage>(() => {
@@ -147,13 +208,47 @@ export default function SnapToStemPage() {
   const [nodeIdx, setNodeIdx] = useState(0)
   const [showHint, setShowHint] = useState(false)
   const [showAnswer, setShowAnswer] = useState(false)
+  const [cameraOpen, setCameraOpen] = useState(false)
+  const [cameraStatus, setCameraStatus] = useState<FrameQuality | null>(null)
+  const [cameraError, setCameraError] = useState<string | null>(null)
+
+  const analyzeBtnRef = useRef<HTMLButtonElement>(null)
+  const cameraBtnRef = useRef<HTMLButtonElement>(null)
+  const videoRef = useRef<HTMLVideoElement>(null)
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const streamRef = useRef<MediaStream | null>(null)
+  const sampleTimerRef = useRef<number | null>(null)
+  const lastGuidanceRef = useRef<{ status: FrameQuality; at: number } | null>(null)
+
+  const cameraSupported = typeof navigator !== 'undefined' && typeof navigator.mediaDevices?.getUserMedia === 'function'
+
+  const stopCamera = useCallback(() => {
+    if (sampleTimerRef.current !== null) {
+      window.clearInterval(sampleTimerRef.current)
+      sampleTimerRef.current = null
+    }
+    if (streamRef.current) {
+      for (const track of streamRef.current.getTracks()) {
+        try { track.stop() } catch { /* ignore */ }
+      }
+      streamRef.current = null
+    }
+    if (videoRef.current) {
+      try { videoRef.current.srcObject = null } catch { /* ignore */ }
+    }
+    lastGuidanceRef.current = null
+    setCameraStatus(null)
+    setCameraOpen(false)
+  }, [])
+
+  useEffect(() => () => stopCamera(), [stopCamera])
 
   const graphAnalysis = useMemo(() => {
     if (!result?.graph_data || result.graph_data.points.length < 2) return null
     return buildGraphAnalysis(result.graph_data)
   }, [result?.graph_data])
 
-  const onFileChange = async (picked: File | null) => {
+  const onFileChange = useCallback(async (picked: File | null, source?: 'paste' | 'camera') => {
     setError(null)
     setClientWarning(null)
     setResult(null)
@@ -179,12 +274,153 @@ export default function SnapToStemPage() {
       return
     }
     setFile(picked)
-    announce(`Selected image ${picked.name}.`)
+    if (source === 'paste') {
+      const msg = 'Image pasted from clipboard. Ready to analyze.'
+      announce(msg)
+      if (sessionActive()) speak(msg, language as VoiceLang)
+      window.setTimeout(() => analyzeBtnRef.current?.focus(), 0)
+    } else if (source === 'camera') {
+      const msg = 'Photo captured. Ready to analyze.'
+      announce(msg)
+      if (sessionActive()) speak(msg, language as VoiceLang)
+      window.setTimeout(() => analyzeBtnRef.current?.focus(), 0)
+    } else {
+      announce(`Selected image ${picked.name}.`)
+    }
     const warn = await checkClientImageQuality(picked)
     if (warn) {
       setClientWarning(warn)
       announce(warn, 'assertive')
     }
+  }, [announce, language, sessionActive])
+
+  // Global Ctrl+V clipboard image paste support for blind-first screenshot submission.
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      const items = e.clipboardData?.items
+      let imgFile: File | null = null
+      if (items) {
+        for (let i = 0; i < items.length; i++) {
+          const item = items[i]
+          if (item.kind === 'file' && ACCEPTED_TYPES.includes(item.type)) {
+            imgFile = item.getAsFile()
+            if (imgFile) break
+          }
+        }
+      }
+      if (!imgFile && e.clipboardData?.files?.length) {
+        for (let i = 0; i < e.clipboardData.files.length; i++) {
+          const f = e.clipboardData.files[i]
+          if (ACCEPTED_TYPES.includes(f.type)) {
+            imgFile = f
+            break
+          }
+        }
+      }
+      if (!imgFile) return
+      e.preventDefault()
+      void onFileChange(imgFile, 'paste')
+    }
+    window.addEventListener('paste', onPaste)
+    return () => window.removeEventListener('paste', onPaste)
+  }, [onFileChange])
+
+  // Escape closes the guided camera immediately and returns focus cleanly.
+  useEffect(() => {
+    if (!cameraOpen) return
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        stopCamera()
+        announce('Camera closed.')
+        window.setTimeout(() => cameraBtnRef.current?.focus(), 0)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [announce, cameraOpen, stopCamera])
+
+  const openGuidedCamera = async () => {
+    setCameraError(null)
+    if (!cameraSupported) {
+      const msg = 'Guided camera is not available on this device or browser. Use file upload or Ctrl+V paste instead.'
+      setCameraError(msg)
+      announce(msg, 'assertive')
+      return
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' } },
+      })
+      streamRef.current = stream
+      setCameraOpen(true)
+      announce('Guided camera opened. Point at your worksheet or diagram. Press Escape anytime to close.')
+      window.setTimeout(() => {
+        if (videoRef.current && streamRef.current) {
+          videoRef.current.srcObject = streamRef.current
+          void videoRef.current.play?.().catch(() => { /* ignore autoplay promise */ })
+        }
+      }, 0)
+
+      sampleTimerRef.current = window.setInterval(() => {
+        const video = videoRef.current
+        const canvas = canvasRef.current
+        if (!video || !canvas || !video.videoWidth || !video.videoHeight) return
+        const w = 96
+        const h = Math.max(1, Math.round((video.videoHeight / video.videoWidth) * w))
+        canvas.width = w
+        canvas.height = h
+        const ctx = canvas.getContext('2d')
+        if (!ctx) return
+        ctx.drawImage(video, 0, 0, w, h)
+        const rgba = ctx.getImageData(0, 0, w, h).data
+        const status = assessFrameQuality(rgba, w, h)
+        setCameraStatus(status)
+        const now = Date.now()
+        const last = lastGuidanceRef.current
+        if (!last || last.status !== status || now - last.at >= 4500) {
+          lastGuidanceRef.current = { status, at: now }
+          const msg = CAMERA_GUIDANCE[language][status]
+          announce(msg)
+          speak(msg, language as VoiceLang)
+        }
+      }, 1500)
+    } catch {
+      stopCamera()
+      const msg = 'Camera permission was denied or no camera is available. You can still upload a file or paste with Ctrl+V.'
+      setCameraError(msg)
+      announce(msg, 'assertive')
+    }
+  }
+
+  const captureFromCamera = () => {
+    const video = videoRef.current
+    if (!video || !video.videoWidth || !video.videoHeight) {
+      const msg = 'Camera frame is not ready yet. Please wait a second and try again.'
+      setCameraError(msg)
+      announce(msg, 'assertive')
+      return
+    }
+    const captureCanvas = document.createElement('canvas')
+    captureCanvas.width = video.videoWidth
+    captureCanvas.height = video.videoHeight
+    const ctx = captureCanvas.getContext('2d')
+    if (!ctx) {
+      stopCamera()
+      return
+    }
+    ctx.drawImage(video, 0, 0, captureCanvas.width, captureCanvas.height)
+    captureCanvas.toBlob((blob) => {
+      stopCamera()
+      if (!blob) {
+        const msg = 'Could not capture photo from camera.'
+        setCameraError(msg)
+        announce(msg, 'assertive')
+        return
+      }
+      const captured = new File([blob], `camera-capture-${Date.now()}.png`, { type: 'image/png' })
+      void onFileChange(captured, 'camera')
+    }, 'image/png')
   }
 
   const onSubmit = async (e: FormEvent) => {
@@ -330,10 +566,72 @@ export default function SnapToStemPage() {
             id="snap-file"
             type="file"
             accept="image/png,image/jpeg,image/webp"
-            aria-describedby="snap-file-hint"
+            aria-describedby="snap-file-hint snap-paste-hint"
             className="field"
             onChange={(e) => void onFileChange(e.target.files?.[0] ?? null)}
           />
+          <p id="snap-paste-hint" className="hint mt-2">
+            Tip: You can also press Ctrl+V to paste a copied diagram or WhatsApp screenshot.
+          </p>
+          <div className="mt-3 flex flex-wrap items-center gap-3">
+            <button
+              ref={cameraBtnRef}
+              type="button"
+              className="btn btn-outline btn-sm"
+              disabled={!cameraSupported}
+              aria-describedby={!cameraSupported ? 'snap-cam-unsupported' : undefined}
+              onClick={() => {
+                if (cameraOpen) {
+                  stopCamera()
+                  announce('Camera closed.')
+                } else {
+                  void openGuidedCamera()
+                }
+              }}
+            >
+              {cameraOpen ? 'Close Camera' : 'Use Guided Camera'}
+            </button>
+            {!cameraSupported && (
+              <span id="snap-cam-unsupported" className="hint">
+                Camera is unavailable on this browser; use file upload or Ctrl+V paste.
+              </span>
+            )}
+          </div>
+          {cameraError && (
+            <p role="alert" className="notice notice-warn mt-3">{cameraError}</p>
+          )}
+          {cameraOpen && (
+            <div className="card-soft p-4 mt-3 space-y-3" role="region" aria-label="Guided camera preview">
+              <video
+                ref={videoRef}
+                autoPlay
+                playsInline
+                muted
+                className="w-full max-w-md rounded border border-[var(--line)] bg-black"
+                aria-label="Live camera preview"
+              />
+              <canvas ref={canvasRef} hidden aria-hidden="true" />
+              <p role="status" aria-live="polite" className="text-sm font-medium">
+                {cameraStatus ? CAMERA_GUIDANCE[language][cameraStatus] : 'Checking camera lighting and focus…'}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className="btn btn-primary btn-sm" onClick={captureFromCamera}>
+                  Capture Photo
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  onClick={() => {
+                    stopCamera()
+                    announce('Camera closed.')
+                    window.setTimeout(() => cameraBtnRef.current?.focus(), 0)
+                  }}
+                >
+                  Close Camera
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
@@ -374,7 +672,7 @@ export default function SnapToStemPage() {
         )}
 
         <div className="flex flex-wrap gap-3">
-          <button type="submit" disabled={busy} aria-disabled={busy} className="btn btn-primary">
+          <button ref={analyzeBtnRef} type="submit" disabled={busy} aria-disabled={busy} className="btn btn-primary">
             {busy ? 'Analyzing image…' : 'Analyze image'}
           </button>
         </div>
