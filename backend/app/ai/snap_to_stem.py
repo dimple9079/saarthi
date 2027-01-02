@@ -236,10 +236,41 @@ def _extract_json_object(raw: str) -> dict:
         end = text.rfind("}")
         if start >= 0 and end > start:
             text = text[start : end + 1]
+    # Remove trailing commas before } or ] which vision models occasionally emit.
+    text = re.sub(r",\s*([}\]])", r"\1", text)
     data = json.loads(text)
     if not isinstance(data, dict):
         raise ValueError("Vision output must be a JSON object.")
     return data
+
+
+def _normalize_solver_params(problem_type: str, params: dict[str, object]) -> dict[str, object]:
+    """Normalize common vision-extracted parameter names to StemSolveIn field names."""
+    out = dict(params)
+    if problem_type == "physics_kinematics":
+        aliases = {
+            "initial_velocity": "u",
+            "final_velocity": "v",
+            "time": "t",
+            "acceleration": "a",
+        }
+        for src, dst in aliases.items():
+            if src in out and dst not in out:
+                out[dst] = out.pop(src)
+    elif problem_type == "physics_ohms_law":
+        aliases = {"v": "voltage", "i": "current", "r": "resistance"}
+        for src, dst in aliases.items():
+            if src in out and dst not in out:
+                out[dst] = out.pop(src)
+    elif problem_type == "physics_force":
+        aliases = {"mass": "mass_kg", "acceleration": "acceleration_ms2", "force": "force_n"}
+        for src, dst in aliases.items():
+            if src in out and dst not in out:
+                out[dst] = out.pop(src)
+    elif problem_type == "chemistry_balance":
+        if "chemical_equation" in out and "equation" not in out:
+            out["equation"] = out.pop("chemical_equation")
+    return out
 
 
 def _build_system_prompt(language: SnapLanguage, reading_level: ReadingLevel) -> str:
@@ -265,9 +296,10 @@ def _build_system_prompt(language: SnapLanguage, reading_level: ReadingLevel) ->
         "- graph_data: null OR { title, x_label, x_unit, y_label, y_unit, points: [{ x, y }], trend_summary }\n"
         "- diagram_nodes: list of { id, label, spatial_position, role, connections: [id, ...] } (empty list if no diagram)\n"
         "- practice_question: null OR { prompt, options: [string], answer: string|null, explanation }\n"
-        "- solver_request: null OR { problem_type, params } where problem_type is one of SAARTHI's deterministic solvers "
-        "(e.g. math_quadratic, math_derivative, physics_kinematics, physics_ohms_law, physics_force, physics_projectile, "
-        "physics_inclined_plane, physics_atwood, chemistry_balance, chemistry_half_life, biology_punnett, graph_analyze).\n"
+        "- solver_request: null OR { problem_type, params } using EXACT param names: "
+        "math_quadratic: {a, b, c}; physics_kinematics: {u, v, a, t}; physics_ohms_law: {voltage, current, resistance}; "
+        "physics_force: {mass_kg, acceleration_ms2, force_n}; chemistry_balance: {equation}; biology_punnett: {parent1, parent2}; "
+        "graph_analyze: {points: [[x,y], ...], x_label, y_label}.\n"
         f"{lang_rule} {level_rule} "
         "If anything in the image is unreadable or uncertain, say so honestly inside plain_summary instead of guessing."
     )
@@ -300,8 +332,19 @@ def analyze_stem_image(
     raw_reply = provider.complete(messages, max_tokens=1400)
     try:
         parsed = _extract_json_object(raw_reply)
-    except (ValueError, json.JSONDecodeError) as exc:
-        raise ValueError(f"Vision model did not return valid JSON: {exc}") from exc
+    except (ValueError, json.JSONDecodeError):
+        # Single safe retry asking the model to return strictly valid JSON only.
+        retry_reply = provider.complete(
+            [
+                ChatMessage("system", "Return ONLY strictly valid double-quoted JSON matching the requested schema. No markdown fences, no trailing commas, no commentary."),
+                ChatMessage("user", f"Fix this into valid JSON:\n{raw_reply[:2500]}"),
+            ],
+            max_tokens=1400,
+        )
+        try:
+            parsed = _extract_json_object(retry_reply)
+        except (ValueError, json.JSONDecodeError) as exc:
+            raise ValueError(f"Vision model did not return valid JSON: {exc}") from exc
 
     title = sanitize_plain_stem_text(parsed.get("title")) or "Uploaded STEM material"
     subject = sanitize_plain_stem_text(parsed.get("subject")).lower() or "science"
@@ -386,7 +429,8 @@ def analyze_stem_image(
     raw_sr = parsed.get("solver_request")
     if isinstance(raw_sr, dict) and isinstance(raw_sr.get("problem_type"), str):
         pt_name = raw_sr["problem_type"].strip()
-        params = raw_sr.get("params") if isinstance(raw_sr.get("params"), dict) else {}
+        raw_params = raw_sr.get("params") if isinstance(raw_sr.get("params"), dict) else {}
+        params = _normalize_solver_params(pt_name, raw_params)
         solver_request = SolverRequest(problem_type=pt_name, params=params)
         try:
             solve_in = StemSolveIn(problem_type=pt_name, **params)  # type: ignore[arg-type]

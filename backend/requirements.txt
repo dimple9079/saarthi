@@ -9,4 +9,4 @@ pyjwt
 bcrypt
 pytest
 httpx
-httpx
+python-multipart
