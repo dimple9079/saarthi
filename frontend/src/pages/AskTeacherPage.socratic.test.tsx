@@ -6,6 +6,7 @@ import AskTeacherPage from './AskTeacherPage'
 
 const postMock = vi.fn()
 const getMock = vi.fn()
+const speakMock = vi.fn((..._args: unknown[]) => true)
 
 vi.mock('../lib/auth', () => ({
   useAuth: () => ({
@@ -15,6 +16,7 @@ vi.mock('../lib/auth', () => ({
 }))
 
 vi.mock('../lib/voice/VoiceProvider', () => ({
+  speak: (...args: unknown[]) => speakMock(...args),
   useVoice: () => ({ tell: vi.fn(), register: () => () => {} }),
   usePageCommands: () => {},
   useVoiceContext: () => {},
@@ -189,5 +191,34 @@ describe('AskTeacherPage neuro-symbolic Socratic hint integration', () => {
       await waitFor(() => expect(sentModes).toContain(mode))
     }
     expect(sentModes).toEqual(['analogy', 'guided', 'alternative'])
+  })
+
+  it('reads the active interactive Socratic quiz question and options aloud via VoiceProvider speak()', async () => {
+    postMock.mockImplementation(async (path: string) => {
+      if (path === '/api/ai-teacher/teach/question') {
+        return {
+          question_id: 42,
+          topic_id: 1,
+          qtype: 'mcq',
+          prompt: 'Which quantity has both magnitude and direction?',
+          options: [
+            { id: 'a', text: 'Speed' },
+            { id: 'b', text: 'Velocity' },
+          ],
+          unit: null,
+          remaining_count: 1,
+        }
+      }
+      return {}
+    })
+
+    renderAsk()
+    fireEvent.click(await screen.findByRole('button', { name: /Quiz me interactively/i }))
+    fireEvent.click(await screen.findByRole('button', { name: /Read Question Aloud/i }))
+
+    expect(speakMock).toHaveBeenCalledWith(
+      'Diagnostic question: Which quantity has both magnitude and direction? Options: Option A: Speed. Option B: Velocity.',
+      'en',
+    )
   })
 })

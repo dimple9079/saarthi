@@ -30,6 +30,17 @@ const MODES = [
   { v: 'alternative', label: 'Alternative (different mental model)' },
 ] as const
 
+export function formatQuizQuestionSpeech(q: {
+  prompt: string
+  options: { id: string; text: string }[] | null
+  unit: string | null
+}): string {
+  const opts = q.options?.length
+    ? ' Options: ' + q.options.map((o) => `Option ${o.id.toUpperCase()}: ${o.text}`).join('. ') + '.'
+    : q.unit ? ` Answer in ${q.unit}.` : ''
+  return `Diagnostic question: ${q.prompt}${opts}`
+}
+
 export default function AskTeacherPage() {
   const { topicId } = useParams()
   const [searchParams] = useSearchParams()
@@ -490,11 +501,13 @@ export default function AskTeacherPage() {
   const voiceLanguage = (user?.voice_response_language ?? 'en') as VoiceLang
   usePageCommands({
     repeat: () => {
-      if (quizQ) {
-        const opts = quizQ.options ? ' Options: ' + quizQ.options.map((o) => `${o.id.toUpperCase()}: ${o.text}`).join('; ') : ''
-        return `Diagnostic question: ${quizQ.prompt}${opts}`
-      }
+      if (quizQ) return formatQuizQuestionSpeech(quizQ)
       return !result ? reply('no_teacher_answer', voiceLanguage) : spokenTeacherResult(result)
+    },
+    read_options: () => {
+      if (!quizQ) return 'No interactive quiz question is active.'
+      if (!quizQ.options?.length) return 'This diagnostic question is not multiple choice.'
+      return quizQ.options.map((o) => `Option ${o.id.toUpperCase()}: ${o.text}`).join('. ') + '.'
     },
     start_quiz: () => {
       if (!topicId) return 'Open an approved topic first to start an interactive quiz.'
@@ -868,6 +881,17 @@ export default function AskTeacherPage() {
                 )}
               </fieldset>
               <div className="flex flex-wrap gap-3">
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  onClick={() => {
+                    const spoken = formatQuizQuestionSpeech(quizQ)
+                    if (!speak(spoken, voiceLanguage)) announce(spoken)
+                    else announce('Reading diagnostic question aloud.')
+                  }}
+                >
+                  Read Question Aloud
+                </button>
                 <button type="submit" disabled={quizBusy || !quizAnswer.trim()} className="btn btn-primary btn-sm">
                   {quizBusy ? 'Checking…' : 'Check answer'}
                 </button>

@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { PageHeading, useAnnounce } from '../lib/a11y'
 import { api, ApiError } from '../lib/api'
-import { usePageCommands, useVoiceContext } from '../lib/voice/VoiceProvider'
+import { useAuth } from '../lib/auth'
+import type { VoiceLang } from '../lib/voice/messages'
+import { speak, usePageCommands, useVoice, useVoiceContext } from '../lib/voice/VoiceProvider'
 
 interface Readiness {
   status: 'insufficient_evidence' | 'building' | 'ready'
@@ -59,12 +61,23 @@ function formatClock(sec: number): string {
   return `${m}:${String(s).padStart(2, '0')}`
 }
 
+export function formatExamQuestionSpeech(q: ExamQuestion): string {
+  const opts = q.qtype === 'mcq' && q.options?.length
+    ? ' Options: ' + q.options.map((o) => `Option ${o.id.toUpperCase()}: ${o.text}`).join('. ') + '.'
+    : q.unit ? ` Answer in ${q.unit}.` : ''
+  return `Question ${q.order}: ${q.prompt}${opts}`
+}
+
 export default function MockExamsPage() {
+  const { user } = useAuth()
+  const { tell, sessionActive } = useVoice()
   const announce = useAnnounce()
+  const voiceLang = (user?.voice_response_language ?? 'en') as VoiceLang
   const [searchParams, setSearchParams] = useSearchParams()
   const [readiness, setReadiness] = useState<Readiness | null>(null)
   const [exams, setExams] = useState<MockExamData[]>([])
   const [active, setActive] = useState<MockExamData | null>(null)
+  const [currentIdx, setCurrentIdx] = useState(0)
   const [answers, setAnswers] = useState<Record<string, string>>({})
   const [subject, setSubject] = useState('')
   const [questionCount, setQuestionCount] = useState(5)
@@ -73,6 +86,25 @@ export default function MockExamsPage() {
   const [autosaveStatus, setAutosaveStatus] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const submissionKeysRef = useRef<Record<number, string>>({})
+  const lastAutoReadKeyRef = useRef<string | null>(null)
+
+  const readQuestionAloud = (q: ExamQuestion) => {
+    const text = formatExamQuestionSpeech(q)
+    if (!speak(text, voiceLang)) announce(text)
+    else announce(`Reading question ${q.order}.`)
+  }
+
+  const moveQuestion = (nextIdx: number) => {
+    const qs = active?.questions
+    if (!qs || !qs.length) return undefined
+    const clamped = Math.max(0, Math.min(qs.length - 1, nextIdx))
+    setCurrentIdx(clamped)
+    const q = qs[clamped]
+    window.setTimeout(() => document.getElementById(`mock-q-fieldset-${q.id}`)?.focus(), 0)
+    const text = formatExamQuestionSpeech(q)
+    if (!tell(text, sessionActive())) announce(text)
+    return text
+  }
 
   const getSubmissionKey = (examId: number) => {
     if (!submissionKeysRef.current[examId]) {
@@ -140,9 +172,16 @@ export default function MockExamsPage() {
         duration_minutes: durationMinutes,
       })
       setActive(created)
+      setCurrentIdx(0)
       setAnswers(created.answers ?? {})
       setSearchParams({ examId: String(created.id) }, { replace: true })
-      announce(`Started ${created.title}. ${created.duration_minutes} minutes remaining.`)
+      const startMsg = `Started ${created.title}. ${created.duration_minutes} minutes remaining.`
+      const firstQ = created.questions?.[0]
+      if (firstQ && sessionActive()) {
+        lastAutoReadKeyRef.current = `${created.id}:${firstQ.id}`
+        tell(`${startMsg} ${formatExamQuestionSpeech(firstQ)}`, false)
+      }
+      announce(startMsg)
       await refresh()
     } catch (error) {
       const msg = error instanceof ApiError ? error.message : 'Could not create mock exam.'
@@ -159,10 +198,17 @@ export default function MockExamsPage() {
     try {
       const data = await api.get<MockExamData>(`/api/exams/${id}`)
       setActive(data)
+      setCurrentIdx(0)
       setAnswers(data.answers ?? {})
       setSearchParams({ examId: String(data.id) }, { replace: true })
       const timeNote = data.status === 'in_progress' ? ` Time remaining: ${formatClock(data.remaining_seconds)}.` : ''
-      announce(`Opened ${data.title}. Status: ${data.status}.${timeNote}`)
+      const openMsg = `Opened ${data.title}. Status: ${data.status}.${timeNote}`
+      const firstQ = data.status === 'in_progress' ? data.questions?.[0] : undefined
+      if (firstQ && sessionActive()) {
+        lastAutoReadKeyRef.current = `${data.id}:${firstQ.id}`
+        tell(`${openMsg} ${formatExamQuestionSpeech(firstQ)}`, false)
+      }
+      announce(openMsg)
     } catch (error) {
       setErr(error instanceof ApiError ? error.message : 'Could not open mock exam.')
     }
@@ -214,9 +260,29 @@ export default function MockExamsPage() {
       void submitExam()
       return 'Submitting your mock exam.'
     },
+    next_question: () => {
+      const qs = active?.questions
+      if (!active || active.status !== 'in_progress' || !qs?.length) return 'There is no active mock exam question.'
+      if (currentIdx >= qs.length - 1) return `You are already on the last question, question ${qs[qs.length - 1].order}.`
+      return moveQuestion(currentIdx + 1)
+    },
+    previous_question: () => {
+      const qs = active?.questions
+      if (!active || active.status !== 'in_progress' || !qs?.length) return 'There is no active mock exam question.'
+      if (currentIdx <= 0) return 'You are already on the first question.'
+      return moveQuestion(currentIdx - 1)
+    },
+    read_options: () => {
+      const q = active?.status === 'in_progress' ? active.questions?.[currentIdx] : undefined
+      if (!q) return 'No active mock exam question is open.'
+      if (q.qtype !== 'mcq' || !q.options?.length) return `Question ${q.order} is not a multiple-choice question.`
+      return q.options.map((o) => `Option ${o.id.toUpperCase()}: ${o.text}`).join('. ') + '.'
+    },
     repeat: () => {
       if (!active) return 'No mock exam is open. Create or select a mock exam below.'
       if (active.status === 'in_progress') {
+        const q = active.questions?.[currentIdx]
+        if (q) return formatExamQuestionSpeech(q)
         return `${active.title}. Status: in progress. Time remaining: ${formatClock(active.remaining_seconds)}.`
       }
       if (active.status === 'submitted') {
@@ -225,6 +291,17 @@ export default function MockExamsPage() {
       return `${active.title}. Timer expired.`
     },
   })
+
+  useEffect(() => {
+    if (!active || active.status !== 'in_progress' || !active.questions?.length) return
+    const q = active.questions[currentIdx]
+    if (!q || !sessionActive()) return
+    const key = `${active.id}:${q.id}`
+    if (lastAutoReadKeyRef.current === key) return
+    lastAutoReadKeyRef.current = key
+    tell(formatExamQuestionSpeech(q), false)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active?.id, active?.status, currentIdx])
 
   return (
     <>
@@ -281,9 +358,25 @@ export default function MockExamsPage() {
 
           {active.status === 'in_progress' && active.questions && (
             <form onSubmit={(e) => { e.preventDefault(); void submitExam() }} className="space-y-5">
-              {active.questions.map((q) => (
-                <fieldset key={q.id} className="card-soft p-4">
+              {active.questions.map((q, idx) => (
+                <fieldset
+                  key={q.id}
+                  id={`mock-q-fieldset-${q.id}`}
+                  tabIndex={-1}
+                  className="card-soft p-4"
+                  onFocus={() => setCurrentIdx(idx)}
+                >
                   <legend className="font-semibold mb-2">Question {q.order}: {q.prompt}</legend>
+                  <div className="mb-3 flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      aria-label={`Read question ${q.order} aloud`}
+                      onClick={() => { setCurrentIdx(idx); readQuestionAloud(q) }}
+                    >
+                      Read Question Aloud
+                    </button>
+                  </div>
                   {q.qtype === 'mcq' && q.options ? (
                     <div className="space-y-2">
                       {q.options.map((o) => (

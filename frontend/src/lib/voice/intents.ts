@@ -359,7 +359,10 @@ export function parseCommand(raw: string): Intent {
   if (has(t, ['sign in', 'signin', 'log in', 'login'])) return { type: 'sign_in' }
   if (has(t, PREV) && has(t, QUESTION)) return { type: 'previous_question' }
   if (has(t, NEXT) && has(t, QUESTION)) return { type: 'next_question' }
-  if (has(t, ['repeat', 'again', 'dobara', 'dubara', 'phir se', 'fir se', 'firse', 'पुन्हा', 'दोबारा', 'फिर से', 'दुबारा']) || t.includes('say that again'))
+  if (has(t, [
+    'repeat', 'again', 'dobara', 'dubara', 'phir se', 'fir se', 'firse', 'पुन्हा', 'दोबारा', 'फिर से', 'दुबारा',
+    'read question', 'read the question', 'sawal padho', 'question padho', 'सवाल पढ़ो', 'प्रश्न वाचा',
+  ]) || t.includes('say that again'))
     return { type: 'repeat' }
   if (has(t, ['submit', 'jama', 'जमा', 'सबमिट']) || t.includes('finish test') || t.includes('finish assessment') || t.includes('finish exam') || t.includes('submit exam') || t.includes('submit my exam')) return { type: 'submit' }
   if (
@@ -410,6 +413,9 @@ export function parseCommand(raw: string): Intent {
   ) return { type: 'where_am_i' }
   if (
     t.includes('open scribe')
+    || t.includes('open subscribe')
+    || t.includes('open script')
+    || t.includes('step checker')
     || t.includes('check my steps')
     || t.includes('step check karo')
     || t.includes('steps check karo')
