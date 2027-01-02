@@ -38,6 +38,7 @@ export type Intent =
   | { type: 'open_stem'; problemType?: string }
   | { type: 'open_snap_to_stem' }
   | { type: 'open_scribe_checker' }
+  | { type: 'where_am_i' }
   | { type: 'start_quiz' }
   | { type: 'quiz_hint' }
   | { type: 'stop_quiz' }
@@ -383,6 +384,13 @@ export function parseCommand(raw: string): Intent {
     || t.includes('तस्वीर पढ़ो')
     || t.includes('स्नॅप')
   ) return { type: 'open_snap_to_stem' }
+  if (
+    t.includes('where am i')
+    || t.includes('main kahan hoon')
+    || t.includes('mein kahan hoon')
+    || t.includes('मैं कहाँ हूँ')
+    || t.includes('मी कुठे आहे')
+  ) return { type: 'where_am_i' }
   if (
     t.includes('open scribe')
     || t.includes('check my steps')

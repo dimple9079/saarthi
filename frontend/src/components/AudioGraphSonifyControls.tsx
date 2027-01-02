@@ -11,10 +11,51 @@ import {
   type SonifyState,
 } from '../lib/voice/audioSonify'
 import { useAnnounce } from '../lib/a11y'
+import { cancelSpeech, speak } from '../lib/voice/VoiceProvider'
+
+export interface WalkthroughSegment {
+  startIdx: number
+  endIdx: number
+  text: string
+}
+
+export function buildWalkthroughSegments(analysis: GraphAnalysis): WalkthroughSegment[] {
+  const pts = analysis.points
+  if (pts.length < 2) return []
+  const segs: WalkthroughSegment[] = []
+  const uX = analysis.xUnit ? ` ${analysis.xUnit}` : ''
+  const uY = analysis.yUnit ? ` ${analysis.yUnit}` : ''
+  segs.push({
+    startIdx: 0,
+    endIdx: 0,
+    text: `Starting at ${analysis.xLabel} ${pts[0].x}${uX}, ${analysis.yLabel} ${pts[0].y}${uY}.`,
+  })
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i]
+    const b = pts[i + 1]
+    const dy = b.y - a.y
+    const dir = Math.abs(dy) < 1e-9 ? 'flat constant' : dy > 0 ? 'rising steadily, positive slope' : 'falling, negative slope'
+    segs.push({
+      startIdx: i,
+      endIdx: i + 1,
+      text: `From ${a.x}${uX} to ${b.x}${uX}, ${dir} to ${b.y}${uY}.`,
+    })
+  }
+  const last = pts[pts.length - 1]
+  segs.push({
+    startIdx: pts.length - 1,
+    endIdx: pts.length - 1,
+    text: `Ending at ${analysis.xLabel} ${last.x}${uX}, ${analysis.yLabel} ${last.y}${uY}.`,
+  })
+  return segs
+}
 
 export function AudioGraphSonifyControls({ analysis }: { analysis: GraphAnalysis }) {
   const announce = useAnnounce()
   const sonifierRef = useRef<GraphSonifier | null>(null)
+  const walkthroughCancelRef = useRef(false)
+  const walkthroughTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const [walkthroughActive, setWalkthroughActive] = useState(false)
   const [state, setState] = useState<SonifyState>('idle')
   const [speed, setSpeed] = useState(1)
   const [selectedIdx, setSelectedIdx] = useState(0)
@@ -31,10 +72,63 @@ export function AudioGraphSonifyControls({ analysis }: { analysis: GraphAnalysis
     setPointText(null)
     setIntervalText(null)
     return () => {
+      walkthroughCancelRef.current = true
+      if (walkthroughTimerRef.current) clearTimeout(walkthroughTimerRef.current)
       sonifierRef.current?.stop()
       sonifierRef.current = null
     }
   }, [analysis.title, analysis.points.length])
+
+  const stopWalkthrough = () => {
+    walkthroughCancelRef.current = true
+    if (walkthroughTimerRef.current) clearTimeout(walkthroughTimerRef.current)
+    sonifierRef.current?.stop()
+    cancelSpeech()
+    setWalkthroughActive(false)
+    announce('Guided audio walkthrough stopped.')
+  }
+
+  useEffect(() => {
+    if (!walkthroughActive) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') stopWalkthrough()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [walkthroughActive])
+
+  const startWalkthrough = () => {
+    const segs = buildWalkthroughSegments(analysis)
+    if (!segs.length) return
+    walkthroughCancelRef.current = false
+    setWalkthroughActive(true)
+    setError(null)
+    const runSeg = (idx: number) => {
+      if (walkthroughCancelRef.current || idx >= segs.length) {
+        setWalkthroughActive(false)
+        if (!walkthroughCancelRef.current) announce('Guided audio walkthrough complete.')
+        return
+      }
+      const seg = segs[idx]
+      setSelectedIdx(seg.endIdx)
+      setPointText(seg.text)
+      announce(seg.text)
+      if (seg.endIdx > seg.startIdx) {
+        const s = ensureSonifier()
+        s.setSpeed(speed)
+        s.play(seg.startIdx, seg.endIdx)
+      }
+      const advance = () => {
+        if (walkthroughCancelRef.current) return
+        walkthroughTimerRef.current = setTimeout(() => runSeg(idx + 1), 250)
+      }
+      if (!speak(seg.text, 'en', advance)) {
+        walkthroughTimerRef.current = setTimeout(() => runSeg(idx + 1), 900)
+      }
+    }
+    runSeg(0)
+  }
 
   if (!analysis.supported || !analysis.yRange || analysis.points.length < 2) return null
 
@@ -160,6 +254,13 @@ export function AudioGraphSonifyControls({ analysis }: { analysis: GraphAnalysis
           }}
         >
           {state === 'ended' || state === 'stopped' ? 'Replay sound graph' : 'Play sound graph'}
+        </button>
+        <button
+          type="button"
+          className="btn btn-outline btn-sm"
+          onClick={walkthroughActive ? stopWalkthrough : startWalkthrough}
+        >
+          {walkthroughActive ? 'Stop walkthrough' : 'Guided Audio Walkthrough'}
         </button>
         <button
           type="button"

@@ -973,6 +973,17 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
         window.setTimeout(() => document.getElementById('scribe-heading')?.focus(), 120)
         break
       }
+      case 'where_am_i': {
+        const p = pathRef.current
+        reply = p.startsWith('/snap-to-stem') ? 'Snap-to-STEM. Upload image or go back.'
+          : p.startsWith('/stem') ? 'STEM Lab. Choose solver or check my steps.'
+            : p.startsWith('/exams') ? 'Mock exams. Start or resume an exam.'
+              : p.startsWith('/ask') || p.includes('/ask') ? 'AI Teacher. Ask a question or quiz me.'
+                : p.startsWith('/topics/') ? 'Topic lesson. Say start lesson or practice.'
+                  : p.startsWith('/chapters/') ? 'Chapter. Say topics or open topic 1.'
+                    : 'Dashboard. Say open physics or snap to stem.'
+        break
+      }
       case 'create_mock_exam': {
         const qs = intent.subject ? `?subject=${encodeURIComponent(intent.subject)}` : ''
         go(`/exams${qs}`, intent.subject ? `${intent.subject} mock exam` : 'mock exam')

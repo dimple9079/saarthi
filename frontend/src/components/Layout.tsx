@@ -17,6 +17,7 @@ import { useTheme } from '../lib/theme'
 import { useScrollReveal } from '../lib/reveal'
 import { VoiceProvider } from '../lib/voice/VoiceProvider'
 import CommandBar from './CommandBar'
+import VoiceCompanionBar from './VoiceCompanionBar'
 import { Close, Logo, MenuIcon, Moon, Sun } from './Icons'
 
 type Item = { to: string; label: string; end?: boolean }
@@ -156,6 +157,7 @@ export default function Layout() {
         {user && (
           <div className="mt-3">
             <CommandBar />
+            <VoiceCompanionBar />
           </div>
         )}
       </header>

@@ -31,6 +31,19 @@ const ERROR_LABELS: Record<StepAudit['error_type'], string> = {
   out_of_scope: 'Outside deterministic scope — review with teacher',
 }
 
+export function splitSpokenSteps(transcript: string): string[] {
+  const cleaned = transcript.trim()
+  if (!cleaned) return []
+  const marked = cleaned
+    .replace(/\b(?:step\s+\d+|pehla\s+step|dusra\s+step|doosra\s+step|teesra\s+step|chautha\s+step|अगला\s+चरण|पहला\s+चरण|दूसरा\s+चरण)\s*[:\-,.]?\s*/giu, '|STEP|')
+    .replace(/\s*\b(?:then|next|uske\s+baad|phir|उसके\s+बाद)\s*[:\-,.]?\s+/giu, '|STEP|')
+  let parts = marked.split('|STEP|').map((p) => p.trim().replace(/[.,।]+$/, '').trim()).filter(Boolean)
+  if (parts.length <= 1 && /[.|।]/.test(cleaned)) {
+    parts = cleaned.split(/(?<=[.।])\s+/).map((p) => p.trim().replace(/[.,।]+$/, '').trim()).filter(Boolean)
+  }
+  return parts.slice(0, 12)
+}
+
 export default function StepwiseScribePanel() {
   const announce = useAnnounce()
   const resultHeadingRef = useRef<HTMLHeadingElement>(null)
@@ -38,8 +51,13 @@ export default function StepwiseScribePanel() {
   const [steps, setSteps] = useState<string[]>(['2x + 6 = 14', '2x = 8', 'x = 4'])
   const [language, setLanguage] = useState<ScribeLanguage>('en')
   const [busy, setBusy] = useState(false)
+  const [dictating, setDictating] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<ScribeResult | null>(null)
+  const recSupported = typeof window !== 'undefined' && Boolean(
+    (window as unknown as { SpeechRecognition?: unknown; webkitSpeechRecognition?: unknown }).SpeechRecognition
+    ?? (window as unknown as { webkitSpeechRecognition?: unknown }).webkitSpeechRecognition,
+  )
 
   useEffect(() => {
     if (result) resultHeadingRef.current?.focus()
@@ -72,6 +90,57 @@ export default function StepwiseScribePanel() {
     }
     const text = clean.join('. ').replace(/=/g, ' equals ').replace(/\^2/g, ' squared').replace(/\^3/g, ' cubed')
     if (!speak(text, language as VoiceLang)) announce(text)
+  }
+
+  const speakYourSteps = () => {
+    const w = window as unknown as {
+      SpeechRecognition?: new () => {
+        lang: string
+        interimResults: boolean
+        maxAlternatives: number
+        onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null
+        onerror: ((e: { error: string }) => void) | null
+        onend: (() => void) | null
+        start: () => void
+      }
+      webkitSpeechRecognition?: new () => {
+        lang: string
+        interimResults: boolean
+        maxAlternatives: number
+        onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null
+        onerror: ((e: { error: string }) => void) | null
+        onend: (() => void) | null
+        start: () => void
+      }
+    }
+    const Ctor = w.SpeechRecognition ?? w.webkitSpeechRecognition
+    if (!Ctor) {
+      announce('Speech recognition is unavailable in this browser. Please type your steps instead.', 'assertive')
+      return
+    }
+    const rec = new Ctor()
+    rec.lang = language === 'hi' ? 'hi-IN' : language === 'mr' ? 'mr-IN' : 'en-IN'
+    rec.interimResults = false
+    rec.maxAlternatives = 1
+    setDictating(true)
+    setError(null)
+    announce('Listening for your derivation steps. Say step 1, then step 2.')
+    rec.onresult = (e) => {
+      const transcript = e.results?.[0]?.[0]?.transcript?.trim() ?? ''
+      const parsed = splitSpokenSteps(transcript)
+      if (parsed.length > 0) {
+        setSteps(parsed)
+        announce(`Captured ${parsed.length} step${parsed.length === 1 ? '' : 's'}. You can now click Read Back My Steps or Check My Steps.`)
+      } else {
+        announce('Could not hear any steps. Please try again or type them.', 'assertive')
+      }
+    }
+    rec.onerror = () => {
+      setDictating(false)
+      announce('Microphone error while listening for steps. Please type them instead.', 'assertive')
+    }
+    rec.onend = () => setDictating(false)
+    try { rec.start() } catch { setDictating(false) }
   }
 
   const onCheck = async (e: FormEvent) => {
@@ -186,6 +255,15 @@ export default function StepwiseScribePanel() {
         {error && <p role="alert" className="notice notice-err">{error}</p>}
 
         <div className="flex flex-wrap gap-3 pt-1">
+          <button
+            type="button"
+            className="btn btn-outline"
+            disabled={!recSupported || dictating}
+            aria-pressed={dictating}
+            onClick={speakYourSteps}
+          >
+            {dictating ? 'Listening for steps…' : 'Speak Your Steps'}
+          </button>
           <button type="button" className="btn btn-outline" onClick={readBackSteps}>
             Read Back My Steps
           </button>
@@ -193,6 +271,11 @@ export default function StepwiseScribePanel() {
             {busy ? 'Checking steps…' : 'Check My Steps (Zero-Spoiler)'}
           </button>
         </div>
+        {!recSupported && (
+          <p className="hint text-xs">
+            Voice step dictation is unavailable in this browser; type your steps above and use Read Back My Steps.
+          </p>
+        )}
       </form>
 
       {result && (

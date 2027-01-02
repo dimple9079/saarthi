@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AnnouncerProvider } from '../lib/a11y'
-import StepwiseScribePanel from './StepwiseScribePanel'
+import StepwiseScribePanel, { splitSpokenSteps } from './StepwiseScribePanel'
 
 const postMock = vi.fn()
 const speakMock = vi.fn((..._args: unknown[]) => true)
@@ -56,5 +56,16 @@ describe('StepwiseScribePanel', () => {
     expect(screen.getByText(/Sign flip detected/i)).toBeInTheDocument()
     expect(screen.getByText(/Did the sign change/i)).toBeInTheDocument()
     await waitFor(() => expect(screen.getByRole('heading', { name: /Step check result/i })).toHaveFocus())
+  })
+
+  it('splits spoken EN/HI/Hinglish derivations into separate steps', () => {
+    expect(splitSpokenSteps('Step 1: 2x plus 6 equals 14. Step 2: 2x equals 20.')).toEqual([
+      '2x plus 6 equals 14',
+      '2x equals 20',
+    ])
+    expect(splitSpokenSteps('pehla step x equals 2 then dusra step y equals 4')).toEqual([
+      'x equals 2',
+      'y equals 4',
+    ])
   })
 })
