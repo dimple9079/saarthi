@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.content_access import topic_ids_with_approved_content
 from app.db import get_db
-from app.deps import require_student
+from app.deps import get_current_user, require_student
 from app.models import StemInteraction, User
 from app.stem.engine import StemError, check_explanation_consistency
 from app.stem.solvers import (
@@ -51,7 +51,9 @@ from app.stem.solvers import (
     solve_work_energy,
 )
 
+from collections import defaultdict, deque
 router = APIRouter(prefix="/api/stem", tags=["stem"])
+_scribe_hits: dict[int, deque[float]] = defaultdict(deque)
 
 ProblemType = Literal[
     "math_expression",
@@ -621,3 +623,28 @@ def verify_explanation(
 ) -> dict:
     row = _owned(interaction_id, db, user)
     return check_explanation_consistency(row.answer, data.explanation)
+
+
+@router.post("/check-steps")
+def check_steps(
+    data: dict,
+    user: User = Depends(get_current_user),
+) -> dict:
+    """Deterministically audit a student's multi-step math/physics derivation with zero-spoiler nudge."""
+    import time
+    from collections import defaultdict, deque
+    from pydantic import ValidationError
+    from app.stem.scribe_checker import ScribeCheckIn, check_derivation_steps
+
+    now = time.monotonic()
+    q = _scribe_hits[user.id]
+    while q and now - q[0] > 60.0:
+        q.popleft()
+    if len(q) >= 30:
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many step-check requests. Please wait a minute.")
+    q.append(now)
+    try:
+        parsed = ScribeCheckIn.model_validate(data)
+    except ValidationError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, exc.errors()) from exc
+    return check_derivation_steps(parsed).model_dump()

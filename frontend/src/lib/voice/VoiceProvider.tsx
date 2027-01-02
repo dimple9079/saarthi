@@ -968,6 +968,11 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
         go('/snap-to-stem', 'Snap-to-STEM')
         break
       }
+      case 'open_scribe_checker': {
+        go('/stem#scribe-checker', 'Stepwise Math Scribe Checker')
+        window.setTimeout(() => document.getElementById('scribe-heading')?.focus(), 120)
+        break
+      }
       case 'create_mock_exam': {
         const qs = intent.subject ? `?subject=${encodeURIComponent(intent.subject)}` : ''
         go(`/exams${qs}`, intent.subject ? `${intent.subject} mock exam` : 'mock exam')

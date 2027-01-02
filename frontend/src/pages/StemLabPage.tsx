@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { PageHeading, useAnnounce } from '../lib/a11y'
+import StepwiseScribePanel from '../components/StepwiseScribePanel'
 import { api, ApiError } from '../lib/api'
 import { usePageCommands, useVoiceContext } from '../lib/voice/VoiceProvider'
 
@@ -976,6 +977,7 @@ export default function StemLabPage() {
           </div>
         )}
       </section>
+      <StepwiseScribePanel />
     </>
   )
 }
