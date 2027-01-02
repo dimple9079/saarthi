@@ -328,6 +328,8 @@ def _try_genai_error_hint(
     sys_prompt = (
         "You are SAARTHI's blind-first Socratic STEM tutor. "
         "Give ONE short spoken hint (max 55 words, plain text only, NO markdown, NO LaTeX, NO emojis, NO square brackets). "
+        "First check if the student's question or attempt contains a false scientific/mathematical premise or sign/concept error; "
+        "if so, gently question or correct that premise before guiding the next step. "
         "Target the student's EXACT mistake or misconception and guide their reasoning with ONE question. "
         "STRICT SAFETY: NEVER reveal or paraphrase the final numeric answer, the winning MCQ option letter/text/idea, or say 'the answer is'. "
         "Do NOT invent any new numbers not already present in the question or student's attempt. "

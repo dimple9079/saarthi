@@ -10,6 +10,72 @@ class PersonalTeacherUnitTests(unittest.TestCase):
             self.assertIn(mode, DEPTH_RULES)
             self.assertTrue(len(DEPTH_RULES[mode]) > 20)
 
+    def test_false_premise_guard_and_list_marker_rules(self):
+        from unittest.mock import patch
+        from app.ai.socratic import _try_genai_error_hint
+        from app.ai.teacher import SYSTEM_PROMPT, has_false_premise_acceptance, ungrounded_numbers
+
+        self.assertIn("false scientific or mathematical premise", SYSTEM_PROMPT.lower())
+        # Exact Run 2 fp-1 failure MUST be flagged.
+        self.assertTrue(
+            has_false_premise_acceptance(
+                "Why is displacement always equal to distance travelled?",
+                "Displacement is always equal to distance travelled because it specifically measures change in position.",
+            )
+        )
+        # Proper correction MUST pass.
+        self.assertFalse(
+            has_false_premise_acceptance(
+                "Why is displacement always equal to distance travelled?",
+                "No, displacement is not always equal to distance travelled. It equals distance only when motion is in a straight line without turning back.",
+            )
+        )
+        # Positive derivative and determinant false premises caught when affirmed.
+        self.assertTrue(
+            has_false_premise_acceptance(
+                "Why does a positive derivative always mean a local maximum?",
+                "Yes, a positive derivative always means a local maximum.",
+            )
+        )
+        self.assertFalse(
+            has_false_premise_acceptance(
+                "Why is the determinant of every matrix zero?",
+                "That is incorrect: only singular matrices have determinant zero.",
+            )
+        )
+        # List markers (1., 2., 3., 4., 5.) must NOT trigger ungrounded_numbers false positives.
+        numbered = "Steps:\n1. Identify cathode.\n2. Write equation.\n3. Substitute.\n4. Subtract.\n5. Check sign."
+        self.assertEqual(ungrounded_numbers(numbered, "No numbers in approved passage."), set())
+
+        # Verify Socratic prompt carries false-premise + screen-reader rules.
+        seen_sys = []
+
+        class FakeProvider:
+            name = "fake"
+
+            def complete(self, messages, max_tokens=140):
+                seen_sys.append(messages[0].content)
+                return "Check the sign first: does direction reverse?"
+
+        with patch("app.ai.socratic.get_provider", return_value=FakeProvider()):
+            _try_genai_error_hint(
+                topic_title="Displacement",
+                subject="physics",
+                question_prompt="A student walks north then south.",
+                explanation_text="Subtract opposite directions.",
+                level=1,
+                student_answer="40",
+                numeric_answer=20.0,
+                correct_option=None,
+                options=None,
+                misconception_summary="added opposite directions",
+                language="hi",
+            )
+        self.assertTrue(seen_sys)
+        self.assertIn("false scientific/mathematical premise", seen_sys[0].lower())
+        self.assertIn("NO square brackets", seen_sys[0])
+        self.assertIn("round parentheses", seen_sys[0])
+
     def test_resolve_explanation_mode_detects_guided_alternative_and_analogy(self):
         self.assertEqual(resolve_explanation_mode("auto", "Give me a hint without telling the answer", False), "guided")
         self.assertEqual(resolve_explanation_mode("auto", "Explain this in a different way", False), "alternative")

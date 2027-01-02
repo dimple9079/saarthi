@@ -154,4 +154,40 @@ describe('AskTeacherPage neuro-symbolic Socratic hint integration', () => {
     expect(screen.queryByText(/Verified zero-spoiler AI hint/i)).toBeNull()
     expect(screen.getByText(/Deterministic fallback hint \(AI spoiler blocked\)/i)).toBeInTheDocument()
   })
+
+  it('exposes accessible explanation strategy selector and sends analogy/guided/alternative to the API', async () => {
+    const sentModes: unknown[] = []
+    postMock.mockImplementation(async (path: string, body: Record<string, unknown>) => {
+      if (path === '/api/ai-teacher/ask') {
+        sentModes.push(body.explanation_mode)
+        return {
+          outcome: 'answered',
+          message: 'Answered from approved lessons.',
+          answer: 'Grounded answer.',
+          sources: [],
+          lesson_passages: [],
+          explanation_language: 'hinglish',
+          explanation_mode: String(body.explanation_mode),
+        }
+      }
+      return {}
+    })
+
+    renderAsk()
+    const select = await screen.findByLabelText(/Explanation style/i)
+    expect(select).toHaveAttribute('aria-describedby', 'ai-mode-hint')
+    expect(screen.getByRole('option', { name: /Analogy/i })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: /Guided/i })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: /Alternative/i })).toBeInTheDocument()
+
+    const qBox = screen.getByLabelText(/Your question/i)
+    for (const mode of ['analogy', 'guided', 'alternative'] as const) {
+      fireEvent.change(select, { target: { value: mode } })
+      expect(select).toHaveValue(mode)
+      fireEvent.change(qBox, { target: { value: `Explain with ${mode}` } })
+      fireEvent.click(screen.getByRole('button', { name: /^Ask$/i }))
+      await waitFor(() => expect(sentModes).toContain(mode))
+    }
+    expect(sentModes).toEqual(['analogy', 'guided', 'alternative'])
+  })
 })

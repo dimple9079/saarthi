@@ -689,9 +689,23 @@ export default function AskTeacherPage() {
           {LANGS.map((l) => <option key={l.v} value={l.v}>{l.label}</option>)}
         </select>
         <label htmlFor="ai-mode" className="label mt-4">Explanation style</label>
-        <select id="ai-mode" value={mode} onChange={(e) => setMode(e.target.value as typeof mode)} className="field">
+        <select
+          id="ai-mode"
+          aria-describedby="ai-mode-hint"
+          value={mode}
+          onChange={(e) => {
+            const next = e.target.value as typeof mode
+            setMode(next)
+            const picked = MODES.find((m) => m.v === next)
+            if (picked) announce(`Explanation style set to ${picked.label}.`)
+          }}
+          className="field"
+        >
           {MODES.map((m) => <option key={m.v} value={m.v}>{m.label}</option>)}
         </select>
+        <p id="ai-mode-hint" className="hint mt-1">
+          Choose Analogy for a non-visual comparison, Guided for a no-spoiler hint, or Alternative for a different mental model.
+        </p>
         <div className="mt-5 flex flex-wrap items-center gap-3">
           <button type="submit" aria-disabled={busy} data-busy={busy} className="btn btn-primary">
             {busy ? 'Thinking…' : 'Ask'}

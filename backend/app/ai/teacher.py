@@ -66,6 +66,7 @@ Strict grounding rules:
 - Use ONLY the numbered passages from approved lessons below for textbook facts, numerical values, formulas, and citations. Do NOT invent new facts, numbers, formulas, or citations.
 - Clearly distinguish approved curriculum facts from your explanatory reasoning when helpful (for example: "From your approved lesson: ..." and "In simple words: ...").
 - If the passages do not contain enough information to answer the question, reply with exactly: NO_ANSWER
+- Check whether the student's question contains a false scientific or mathematical premise (for example, assuming displacement is always equal to distance, that a positive derivative always means a local maximum, or reversing electrode signs). If a false premise is present, politely correct the premise FIRST using only approved lesson facts rather than accepting or repeating it.
 - If the student made a mistake or has a misconception, explain why the mistake happens and guide them step by step instead of only stating the final answer.
 
 Voice-first STEM presentation rules:
@@ -324,6 +325,43 @@ def _norm(n: str) -> str:
 
 def _numbers(text: str) -> set[str]:
     return {_norm(n) for n in _NUMBER.findall(text)}
+
+
+_PREMISE_PATTERNS: tuple[tuple[re.Pattern[str], re.Pattern[str], re.Pattern[str]], ...] = (
+    (
+        re.compile(r"displacement\s+.*always\s+equal\s+to\s+distance|distance\s+.*always\s+equal\s+to\s+displacement", re.I),
+        re.compile(r"displacement\s+is\s+always\s+equal\s+to\s+distance|distance\s+is\s+always\s+equal\s+to\s+displacement", re.I),
+        re.compile(r"\b(not\s+always|isn't\s+always|is\s+not\s+equal|only\s+(?:when|if)|false|incorrect|wrong|actually|however|cannot\s+assume)\b", re.I),
+    ),
+    (
+        re.compile(r"positive\s+derivative\s+always\s+.*local\s+maximum|positive\s+derivative\s+.*always\s+.*maximum", re.I),
+        re.compile(r"positive\s+derivative\s+always\s+(?:means|indicates|gives)\s+a?\s*local\s+maximum", re.I),
+        re.compile(r"\b(not\s+always|false|incorrect|wrong|actually|however|increasing|zero|changes\s+sign)\b", re.I),
+    ),
+    (
+        re.compile(r"determinant\s+of\s+every\s+matrix\s+.*zero|every\s+matrix\s+.*determinant\s+.*zero", re.I),
+        re.compile(r"determinant\s+of\s+every\s+matrix\s+is\s+zero", re.I),
+        re.compile(r"\b(not\s+every|not\s+all|only\s+(?:when|if|singular)|false|incorrect|wrong|actually|however|non-?zero)\b", re.I),
+    ),
+)
+
+
+def has_false_premise_acceptance(question: str, answer: str) -> bool:
+    """Return True if an answer repeats or accepts a known false premise without correcting it first."""
+    if not question or not answer:
+        return False
+    first_sentence = re.split(r"(?<=[.!?।])\s+", answer.strip(), maxsplit=1)[0]
+    for q_pat, accept_pat, correction_pat in _PREMISE_PATTERNS:
+        if q_pat.search(question):
+            # Failing to correct in the opening sentence while affirming the premise is a false-premise acceptance.
+            if accept_pat.search(first_sentence) and not correction_pat.search(first_sentence):
+                return True
+            if re.match(r"^\s*(yes|correct|true|right)[,!.\s]", first_sentence, re.I):
+                return True
+            # Even without verbatim repetition, no correction marker anywhere in the answer means it accepted the premise.
+            if not correction_pat.search(answer):
+                return True
+    return False
 
 
 def ungrounded_numbers(answer: str, context: str) -> set[str]:
