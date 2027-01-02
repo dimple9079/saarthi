@@ -17,6 +17,7 @@ import SettingsPage from './pages/SettingsPage'
 import AccessibleFormatsPage from './pages/AccessibleFormatsPage'
 import MockExamsPage from './pages/MockExamsPage'
 import StemLabPage from './pages/StemLabPage'
+import SnapToStemPage from './pages/SnapToStemPage'
 import { ReviewListPage, ReviewTopicPage } from './pages/ReviewPage'
 import ReadinessPage from './pages/ReadinessPage'
 
@@ -55,6 +56,7 @@ export default function App() {
         <Route path="/readiness" element={<RequireAuth><ReadinessPage /></RequireAuth>} />
         <Route path="/ask" element={<RequireAuth><AskTeacherPage /></RequireAuth>} />
         <Route path="/stem" element={<RequireAuth><StemLabPage /></RequireAuth>} />
+        <Route path="/snap-to-stem" element={<RequireAuth><SnapToStemPage /></RequireAuth>} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>

@@ -11,7 +11,7 @@ from sqlalchemy import text
 
 from app.config import get_settings, production_problems
 from app.db import engine
-from app.routers import accessible, agent, ai_teacher, assessment, auth, curriculum, mock_exams, progress, review, stem
+from app.routers import accessible, agent, ai_teacher, assessment, auth, curriculum, mock_exams, progress, review, snap_to_stem, stem
 
 settings = get_settings()
 if settings.environment == "production":
@@ -153,6 +153,7 @@ app.include_router(ai_teacher.router)
 app.include_router(agent.router)
 app.include_router(accessible.router)
 app.include_router(stem.router)
+app.include_router(snap_to_stem.router)
 app.include_router(review.router)
 
 # Serve the built frontend (single-service deployment). In development Vite proxies /api.

@@ -964,6 +964,10 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
         go(`/stem${qs}`, 'STEM Lab')
         break
       }
+      case 'open_snap_to_stem': {
+        go('/snap-to-stem', 'Snap-to-STEM')
+        break
+      }
       case 'create_mock_exam': {
         const qs = intent.subject ? `?subject=${encodeURIComponent(intent.subject)}` : ''
         go(`/exams${qs}`, intent.subject ? `${intent.subject} mock exam` : 'mock exam')

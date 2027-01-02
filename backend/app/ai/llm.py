@@ -24,7 +24,7 @@ class LLMUnavailable(Exception):
 @dataclass
 class ChatMessage:
     role: str  # system | user | assistant
-    content: str
+    content: str | list[dict[str, object]]
 
 
 class LLMProvider(Protocol):
