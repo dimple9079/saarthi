@@ -37,6 +37,9 @@ export type Intent =
   | { type: 'exam_status' }
   | { type: 'open_stem'; problemType?: string }
   | { type: 'open_snap_to_stem' }
+  | { type: 'snap_open_camera' }
+  | { type: 'snap_capture_photo' }
+  | { type: 'snap_close_camera' }
   | { type: 'open_scribe_checker' }
   | { type: 'where_am_i' }
   | { type: 'lab_set_angle'; value: number }
@@ -300,6 +303,33 @@ export function parseCommand(raw: string): Intent {
     t.includes('stop the interactive') || t.includes('stop interactive')
     || t.includes('exit interactive') || t.includes('stop quiz') || t.includes('exit quiz')
   ) return { type: 'stop_quiz' }
+  if (
+    t.includes('close camera')
+    || t.includes('stop camera')
+    || t.includes('camera band karo')
+    || t.includes('कैमरा बंद करो')
+    || t.includes('कॅमेरा बंद करा')
+  ) return { type: 'snap_close_camera' }
+  if (
+    t.includes('open camera')
+    || t.includes('start camera')
+    || t.includes('camera kholo')
+    || t.includes('camera chalu karo')
+    || t.includes('कैमरा खोलो')
+    || t.includes('कॅमेरा सुरू करा')
+  ) return { type: 'snap_open_camera' }
+  if (
+    t.includes('take photo')
+    || t.includes('click photo')
+    || t.includes('capture photo')
+    || t === 'capture'
+    || t.includes('snap now')
+    || t.includes('photo khicho')
+    || t.includes('photo lo')
+    || t.includes('फोटो खींचो')
+    || t.includes('फोटो लो')
+    || t.includes('फोटो काढा')
+  ) return { type: 'snap_capture_photo' }
   if (has(t, ['stop', 'stop speaking', 'quiet', 'chup', 'bas', 'band karo', 'बंद करो', 'चुप', 'बस'])) return { type: 'stop_speaking' }
   if (
     has(t, ['pause', 'ruko', 'roko', 'रुको', 'रोको'])

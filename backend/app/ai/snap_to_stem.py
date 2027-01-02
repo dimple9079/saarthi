@@ -23,7 +23,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, ValidationError
 
 from app.ai.llm import ChatMessage, LLMUnavailable, get_provider
-from app.ai.socratic import build_socratic_hint
+from app.ai.socratic import build_socratic_hint, hint_leaks_answer
 from app.braille.cells import is_six_dot, to_brf
 from app.braille.louis import BrailleUnavailable, available as louis_available, translate_lines
 from app.routers.stem import StemSolveIn, dispatch_stem_solve
@@ -31,6 +31,7 @@ from app.stem.engine import StemError
 
 SnapLanguage = Literal["en", "hi", "hinglish", "mr"]
 ReadingLevel = Literal["simple", "standard", "exam"]
+SnapContentType = Literal["stem_visual", "textbook_text", "non_study_object"]
 
 ALLOWED_MIME_TYPES = frozenset({"image/png", "image/jpeg", "image/webp"})
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
@@ -57,6 +58,27 @@ _UNVERIFIED_NOTES: dict[SnapLanguage, str] = {
     "hi": "AI विज़न द्वारा निकाला गया — यह उत्तर डिटरमिनिस्टिक सॉल्वर से सत्यापित नहीं है। परीक्षा के लिए अपने शिक्षक से संख्याओं और समीकरणों की जांच करें।",
     "hinglish": "AI Vision Extracted — ye result deterministic solver se verify nahi hua hai. Exam ke liye values apne teacher se verify zaroor karein.",
     "mr": "AI व्हिजनद्वारे काढलेले — हे उत्तर डिटरमिनिस्टिक सॉल्व्हरने तपासलेले नाही. परीक्षेसाठी शिक्षकांकडून संख्या आणि समीकरणे तपासा.",
+}
+
+_NON_STUDY_FALLBACK: dict[SnapLanguage, str] = {
+    "en": "No readable textbook page, equation, graph, or diagram was found. Please hold an NCERT page or problem clearly in front of the camera and try again.",
+    "hi": "कैमरे के सामने कोई पठनीय पाठ्यपुस्तक पृष्ठ, समीकरण, ग्राफ या आरेख नहीं दिखा। कृपया NCERT का पृष्ठ या प्रश्न स्पष्ट रूप से सामने रखकर दोबारा प्रयास करें।",
+    "hinglish": "Camera ke saamne koi readable textbook page, equation, graph ya diagram nahi dikha. Kripya NCERT page ya sawal saaf rakh kar dobara try karein.",
+    "mr": "कॅमेऱ्यासमोर कोणतेही वाचनीय पाठ्यपुस्तक पान, समीकरण, आलेख किंवा आकृती दिसली नाही. कृपया NCERT चे पान स्पष्टपणे समोर धरून पुन्हा प्रयत्न करा.",
+}
+
+_TEXTBOOK_EXTRACTED_NOTES: dict[SnapLanguage, str] = {
+    "en": "Textbook text extracted — not verified by a deterministic solver. Confirm definitions with your teacher when needed.",
+    "hi": "पाठ्यपुस्तक का पाठ निकाला गया — यह डिटरमिनिस्टिक सॉल्वर से सत्यापित नहीं है। आवश्यकता होने पर परिभाषा की पुष्टि अपने शिक्षक से करें।",
+    "hinglish": "Textbook text extract hua hai — ye deterministic solver se verify nahi hua hai. Zarurat hone par apni definition teacher se confirm karein.",
+    "mr": "पाठ्यपुस्तकातील मजकूर काढला आहे — हे डिटरमिनिस्टिक सॉल्व्हरने तपासलेले नाही. गरज असल्यास शिक्षकांकडून खात्री करा.",
+}
+
+_SAFE_SOCRATIC_FALLBACK: dict[SnapLanguage, str] = {
+    "en": "What is the main scientific principle or quantity described in this passage, and how would you state it in your own words?",
+    "hi": "इस अनुच्छेद में बताया गया मुख्य वैज्ञानिक सिद्धांत (principle) या भौतिक राशि (quantity) क्या है? इसे अपने शब्दों में कैसे कहेंगे?",
+    "hinglish": "Is passage mein bataya gaya main scientific principle ya quantity kya hai? Ise apne words mein kaise explain karoge?",
+    "mr": "या परिच्छेदात सांगितलेले मुख्य वैज्ञानिक तत्त्व (principle) किंवा राशी (quantity) कोणती आहे?",
 }
 
 
@@ -109,11 +131,16 @@ class SolverRequest(BaseModel):
 
 
 class SnapToStemResult(BaseModel):
+    content_type: SnapContentType = "stem_visual"
     title: str
     subject: str
     language: SnapLanguage
     reading_level: ReadingLevel
     plain_summary: str
+    extracted_text: str | None = None
+    concept_summary: str | None = None
+    socratic_question: str | None = None
+    orientation_message: str | None = None
     spoken_equations: list[SpokenEquation] = Field(default_factory=list)
     graph_data: ExtractedGraph | None = None
     diagram_nodes: list[DiagramNode] = Field(default_factory=list)
@@ -218,6 +245,7 @@ def sanitize_plain_stem_text(text: str | None) -> str:
     s = str(text)
     s = re.sub(r"[*_#`]+", "", s)
     s = s.replace("$$", "").replace("$", "")
+    s = re.sub(r"\\(?:frac|sqrt|times|cdot|alpha|beta|gamma|theta|pi|text|mathrm)\b", "", s)
     s = s.replace("\\(", "").replace("\\)", "").replace("\\[", "(").replace("\\]", ")")
     # Replace square brackets with round parentheses for screen readers (especially Hindi TTS).
     s = s.replace("[", "(").replace("]", ")")
@@ -288,10 +316,19 @@ def _build_system_prompt(language: SnapLanguage, reading_level: ReadingLevel) ->
     return (
         "You are SAARTHI's Snap-to-STEM analyzer for completely blind CBSE Class XI-XII Science students. "
         "Extract accurate educational content from the uploaded textbook scan, worksheet photo, or diagram screenshot. "
+        "Classify the image into exactly one content_type:\n"
+        "  - 'stem_visual': contains equations, graphs, diagrams, circuits, FBDs, or mathematical figures.\n"
+        "  - 'textbook_text': contains printed NCERT textbook paragraphs, definitions, notes, or word problems (with no primary diagram/graph).\n"
+        "  - 'non_study_object': contains NO readable textbook text, equation, graph, or diagram (e.g., blank wall, hand, desk, bottle, everyday object).\n"
         "Respond with ONLY a single valid JSON object (no prose outside JSON) with these keys:\n"
+        "- content_type: 'stem_visual' | 'textbook_text' | 'non_study_object'\n"
         "- title: short title string\n"
         "- subject: one of physics, chemistry, mathematics, biology, science\n"
         "- plain_summary: plain text summary (ZERO markdown, ZERO LaTeX, ZERO square brackets, ZERO vague visual pointers like 'as shown above' or 'see the figure')\n"
+        "- extracted_text: clean readable printed text for 'textbook_text' (null otherwise)\n"
+        "- concept_summary: concise 1-2 sentence concept summary for 'textbook_text' (null otherwise)\n"
+        "- socratic_question: zero-spoiler Socratic comprehension question for 'textbook_text' that does NOT reveal any final numerical answer (null otherwise)\n"
+        "- orientation_message: for 'non_study_object', a polite 1-line orientation message naming what is visible and guiding the student to hold an NCERT textbook page, equation, graph, or diagram in front of the camera (null otherwise)\n"
         "- spoken_equations: list of { raw, spoken_text }\n"
         "- graph_data: null OR { title, x_label, x_unit, y_label, y_unit, points: [{ x, y }], trend_summary }\n"
         "- diagram_nodes: list of { id, label, spatial_position, role, connections: [id, ...] } (empty list if no diagram)\n"
@@ -301,7 +338,8 @@ def _build_system_prompt(language: SnapLanguage, reading_level: ReadingLevel) ->
         "physics_force: {mass_kg, acceleration_ms2, force_n}; chemistry_balance: {equation}; biology_punnett: {parent1, parent2}; "
         "graph_analyze: {points: [[x,y], ...], x_label, y_label}.\n"
         f"{lang_rule} {level_rule} "
-        "If anything in the image is unreadable or uncertain, say so honestly inside plain_summary instead of guessing."
+        "For 'non_study_object', do NOT invent or hallucinate a STEM problem; leave equations, graph_data, diagram_nodes, practice_question, and solver_request empty/null. "
+        "If anything in the image is unreadable or uncertain, say so honestly instead of guessing."
     )
 
 
@@ -346,9 +384,33 @@ def analyze_stem_image(
         except (ValueError, json.JSONDecodeError) as exc:
             raise ValueError(f"Vision model did not return valid JSON: {exc}") from exc
 
+    raw_ct = str(parsed.get("content_type") or "").strip().lower()
+    content_type: SnapContentType = raw_ct if raw_ct in ("stem_visual", "textbook_text", "non_study_object") else "stem_visual"  # type: ignore[assignment]
     title = sanitize_plain_stem_text(parsed.get("title")) or "Uploaded STEM material"
     subject = sanitize_plain_stem_text(parsed.get("subject")).lower() or "science"
     plain_summary = sanitize_plain_stem_text(parsed.get("plain_summary"))
+
+    if content_type == "non_study_object":
+        orient = sanitize_plain_stem_text(parsed.get("orientation_message")) or _NON_STUDY_FALLBACK[language]
+        return SnapToStemResult(
+            content_type="non_study_object",
+            title=title or "No study material detected",
+            subject="general",
+            language=language,
+            reading_level=reading_level,
+            plain_summary=orient,
+            orientation_message=orient,
+            verification_status="vision_extracted_unverified",
+            verification_note=orient,
+            verified_solution=None,
+            quality_warning=quality_warning,
+            image_info=image_info,
+            provider=provider.name,
+        )
+
+    extracted_text = sanitize_plain_stem_text(parsed.get("extracted_text")) or None
+    concept_summary = sanitize_plain_stem_text(parsed.get("concept_summary")) or None
+    raw_socratic_q = sanitize_plain_stem_text(parsed.get("socratic_question")) or None
 
     spoken_equations: list[SpokenEquation] = []
     for item in parsed.get("spoken_equations") or []:
@@ -454,14 +516,37 @@ def analyze_stem_image(
             verification_note = f"Verified by SAARTHI deterministic solver ({sol.problem_type})."
         except (ValidationError, StemError, TypeError, ValueError):
             verification_status = "vision_extracted_unverified"
-            verification_note = _UNVERIFIED_NOTES[language]
+            verification_note = _TEXTBOOK_EXTRACTED_NOTES[language] if content_type == "textbook_text" else _UNVERIFIED_NOTES[language]
+    elif content_type == "textbook_text":
+        verification_note = _TEXTBOOK_EXTRACTED_NOTES[language]
+
+    # Validate zero-spoiler Socratic question against any known numeric/final answer.
+    socratic_question = raw_socratic_q
+    if content_type == "textbook_text":
+        num_ans: float | None = None
+        if verified_solution and isinstance(verified_solution.get("answer"), str):
+            m = re.search(r"-?\d+(?:\.\d+)?", verified_solution["answer"])
+            if m:
+                try:
+                    num_ans = float(m.group(0))
+                except ValueError:
+                    num_ans = None
+        if socratic_question and num_ans is not None and hint_leaks_answer(socratic_question, numeric_answer=num_ans):
+            socratic_question = _SAFE_SOCRATIC_FALLBACK[language]
+        elif not socratic_question:
+            socratic_question = _SAFE_SOCRATIC_FALLBACK[language]
 
     return SnapToStemResult(
+        content_type=content_type,
         title=title,
         subject=subject,
         language=language,
         reading_level=reading_level,
-        plain_summary=plain_summary,
+        plain_summary=plain_summary or (concept_summary or extracted_text or ""),
+        extracted_text=extracted_text,
+        concept_summary=concept_summary,
+        socratic_question=socratic_question,
+        orientation_message=None,
         spoken_equations=spoken_equations,
         graph_data=graph_data,
         diagram_nodes=diagram_nodes,
@@ -481,6 +566,7 @@ def render_snap_brf(
     title: str,
     plain_summary: str,
     spoken_equations: list[str],
+    extracted_text: str | None = None,
     language: SnapLanguage = "en",
 ) -> bytes:
     """Translate Snap-to-STEM content into downloadable BRF using Liblouis."""
@@ -492,6 +578,8 @@ def render_snap_brf(
         "",
         plain_summary,
     ]
+    if extracted_text:
+        lines.extend(["", "Extracted Text:", sanitize_plain_stem_text(extracted_text)])
     if spoken_equations:
         lines.extend(["", "Equations:"])
         lines.extend(spoken_equations)

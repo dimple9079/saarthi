@@ -89,6 +89,7 @@ async def analyze(
 class SnapBrailleIn(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     plain_summary: str = Field(min_length=1, max_length=4000)
+    extracted_text: str | None = Field(default=None, max_length=8000)
     spoken_equations: list[str] = Field(default_factory=list, max_length=40)
     language: SnapLanguage = "en"
 
@@ -103,6 +104,7 @@ def export_braille(
             title=data.title,
             plain_summary=data.plain_summary,
             spoken_equations=data.spoken_equations,
+            extracted_text=data.extracted_text,
             language=data.language,
         )
     except BrailleUnavailable as exc:

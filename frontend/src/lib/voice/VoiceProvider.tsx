@@ -155,6 +155,7 @@ let pausedJob: SpeechJob | null = null
  * can update its state. detail.state is 'stopped' | 'paused' | 'resumed' | 'superseded'.
  */
 export const SPEECH_EVENT = 'saarthi:speech'
+export const SNAP_CAMERA_EVENT = 'saarthi:snap-camera'
 type SpeechEventState = 'stopped' | 'paused' | 'resumed' | 'superseded'
 function emitSpeech(state: SpeechEventState) {
   if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(SPEECH_EVENT, { detail: { state } }))
@@ -966,6 +967,37 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       }
       case 'open_snap_to_stem': {
         go('/snap-to-stem', 'Snap-to-STEM')
+        break
+      }
+      case 'snap_open_camera': {
+        if (!pathRef.current.startsWith('/snap-to-stem')) {
+          go('/snap-to-stem', 'Snap-to-STEM')
+          window.setTimeout(() => {
+            window.dispatchEvent(new CustomEvent(SNAP_CAMERA_EVENT, { detail: { action: 'open' } }))
+          }, 180)
+          reply = 'Opening Snap-to-STEM and starting guided camera.'
+        } else {
+          window.dispatchEvent(new CustomEvent(SNAP_CAMERA_EVENT, { detail: { action: 'open' } }))
+          reply = 'Starting guided camera.'
+        }
+        break
+      }
+      case 'snap_capture_photo': {
+        if (!pathRef.current.startsWith('/snap-to-stem')) {
+          reply = 'The camera is not open yet. Say open camera first.'
+        } else {
+          window.dispatchEvent(new CustomEvent(SNAP_CAMERA_EVENT, { detail: { action: 'capture' } }))
+          reply = ''
+        }
+        break
+      }
+      case 'snap_close_camera': {
+        if (!pathRef.current.startsWith('/snap-to-stem')) {
+          reply = 'No camera is currently open.'
+        } else {
+          window.dispatchEvent(new CustomEvent(SNAP_CAMERA_EVENT, { detail: { action: 'close' } }))
+          reply = ''
+        }
         break
       }
       case 'open_scribe_checker': {

@@ -156,6 +156,101 @@ class SnapToStemTests(unittest.TestCase):
         else:
             self.assertEqual(r.status_code, 503)
 
+    def test_textbook_text_extraction_zero_spoiler_and_braille(self):
+        fake = _FakeVisionProvider({
+            "content_type": "textbook_text",
+            "title": "Newton Second Law Definition",
+            "subject": "physics",
+            "plain_summary": "**Force** equals rate of change of momentum $F = ma$ [NCERT].",
+            "extracted_text": "The rate of change of momentum is **proportional** to the applied force (F = ma). Find F for m=2 kg, a=5 m/s^2.",
+            "concept_summary": "Force (बल) links mass and acceleration.",
+            "socratic_question": "The answer is 10 N — what formula connects mass and acceleration?",
+            "spoken_equations": [],
+            "diagram_nodes": [],
+            "solver_request": {"problem_type": "physics_force", "params": {"mass_kg": 2, "acceleration_ms2": 5}},
+        })
+        set_provider_override(fake)
+        r = self.client.post(
+            "/api/snap-to-stem/analyze",
+            data={"language": "hi", "reading_level": "standard"},
+            files={"image": ("page.png", _make_png(600, 800), "image/png")},
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        body = r.json()
+        self.assertEqual(body["content_type"], "textbook_text")
+        self.assertEqual(body["verification_status"], "solver_verified")
+        self.assertNotIn("**", body["extracted_text"])
+        self.assertNotIn("[", body["plain_summary"])
+        # Spoiler containing numeric answer 10 must be replaced by safe fallback.
+        self.assertNotIn("answer is 10", body["socratic_question"].lower())
+        self.assertTrue(body["socratic_question"])
+
+        # Braille export accepts extracted_text for textbook_text responses.
+        r_brf = self.client.post(
+            "/api/snap-to-stem/braille",
+            json={
+                "title": body["title"],
+                "plain_summary": body["plain_summary"],
+                "extracted_text": body["extracted_text"],
+                "spoken_equations": [],
+                "language": "en",
+            },
+        )
+        if louis_available():
+            self.assertEqual(r_brf.status_code, 200)
+            self.assertGreater(len(r_brf.content), 20)
+        else:
+            self.assertEqual(r_brf.status_code, 503)
+
+    def test_textbook_text_unverified_when_no_solver(self):
+        fake = _FakeVisionProvider({
+            "content_type": "textbook_text",
+            "title": "Inertia Paragraph",
+            "subject": "physics",
+            "plain_summary": "Inertia is the tendency of a body to resist change in motion.",
+            "extracted_text": "Every body continues in its state of rest or uniform motion unless acted on by an external force.",
+            "concept_summary": "Objects resist changes in their motion state.",
+            "socratic_question": "Why does a passenger jerk forward when a bus stops suddenly?",
+            "spoken_equations": [],
+            "diagram_nodes": [],
+            "solver_request": None,
+        })
+        set_provider_override(fake)
+        r = self.client.post(
+            "/api/snap-to-stem/analyze",
+            data={"language": "en", "reading_level": "simple"},
+            files={"image": ("inertia.png", _make_png(600, 800), "image/png")},
+        )
+        self.assertEqual(r.status_code, 200)
+        body = r.json()
+        self.assertEqual(body["content_type"], "textbook_text")
+        self.assertEqual(body["verification_status"], "vision_extracted_unverified")
+        self.assertIn("Textbook text extracted", body["verification_note"])
+
+    def test_non_study_object_returns_polite_orientation_fallback(self):
+        fake = _FakeVisionProvider({
+            "content_type": "non_study_object",
+            "title": "Blank Wall",
+            "subject": "general",
+            "plain_summary": "Ignored",
+            "orientation_message": "I see a plain wall. Please hold an NCERT page in front of the camera.",
+            "spoken_equations": [{"raw": "x=1", "spoken_text": "x equals 1"}],
+            "solver_request": {"problem_type": "math_quadratic", "params": {"a": 1, "b": 0, "c": -1}},
+        })
+        set_provider_override(fake)
+        r = self.client.post(
+            "/api/snap-to-stem/analyze",
+            data={"language": "en", "reading_level": "standard"},
+            files={"image": ("wall.png", _make_png(600, 800), "image/png")},
+        )
+        self.assertEqual(r.status_code, 200)
+        body = r.json()
+        self.assertEqual(body["content_type"], "non_study_object")
+        self.assertEqual(body["verification_status"], "vision_extracted_unverified")
+        self.assertIsNone(body["verified_solution"])
+        self.assertEqual(body["spoken_equations"], [])
+        self.assertIn("plain wall", body["orientation_message"])
+
 
 if __name__ == "__main__":
     unittest.main()

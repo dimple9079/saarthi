@@ -9,6 +9,7 @@ vi.mock('../lib/auth', () => ({
 }))
 
 vi.mock('../lib/voice/VoiceProvider', () => ({
+  SNAP_CAMERA_EVENT: 'saarthi:snap-camera',
   speak: vi.fn(() => true),
   useVoice: () => ({ sessionActive: () => false }),
 }))
@@ -187,5 +188,84 @@ describe('SnapToStemPage', () => {
     expect(await screen.findByText(/Camera permission was denied/i)).toBeInTheDocument()
 
     Object.defineProperty(navigator, 'mediaDevices', { value: origMediaDevices, configurable: true })
+  })
+
+  it('politely warns when voice capture command fires while camera is closed', async () => {
+    renderPage()
+    window.dispatchEvent(new CustomEvent('saarthi:snap-camera', { detail: { action: 'capture' } }))
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent(/camera isn't open yet/i)
+    })
+  })
+
+  it('renders textbook_text with extracted text, concept summary, Socratic check, and Braille export', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          content_type: 'textbook_text',
+          title: 'Inertia Definition',
+          subject: 'physics',
+          language: 'en',
+          reading_level: 'standard',
+          plain_summary: 'Inertia resists changes in motion.',
+          extracted_text: 'Every body continues in its state of rest or uniform motion.',
+          concept_summary: 'Objects resist acceleration unless acted on by net force.',
+          socratic_question: 'Why do passengers lurch forward when a bus brakes?',
+          spoken_equations: [],
+          diagram_nodes: [],
+          verification_status: 'vision_extracted_unverified',
+          verification_note: 'Textbook text extracted — not verified by a deterministic solver.',
+          verified_solution: null,
+          quality_warning: null,
+          image_info: { mime_type: 'image/png', size_bytes: 1024, width: 640, height: 800 },
+          provider: 'fake:vision',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    )
+
+    renderPage()
+    const input = screen.getByLabelText(/STEM image file/i)
+    fireEvent.change(input, { target: { files: [new File([new Uint8Array([137, 80, 78, 71])], 'page.png', { type: 'image/png' })] } })
+    fireEvent.click(screen.getByRole('button', { name: /Analyze image/i }))
+
+    expect(await screen.findByText(/Extracted textbook text/i)).toBeInTheDocument()
+    expect(screen.getByText(/Every body continues in its state of rest/i)).toBeInTheDocument()
+    expect(screen.getByText(/Concept summary/i)).toBeInTheDocument()
+    expect(screen.getByText(/Why do passengers lurch forward/i)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Download Braille/i })).toBeEnabled()
+  })
+
+  it('renders polite orientation status for non_study_object without fabricating STEM content', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          content_type: 'non_study_object',
+          title: 'Blank Wall',
+          subject: 'general',
+          language: 'en',
+          reading_level: 'standard',
+          plain_summary: 'I see a blank wall. Please hold an NCERT page in front of the camera.',
+          orientation_message: 'I see a blank wall. Please hold an NCERT page in front of the camera.',
+          spoken_equations: [],
+          diagram_nodes: [],
+          verification_status: 'vision_extracted_unverified',
+          verification_note: 'I see a blank wall. Please hold an NCERT page in front of the camera.',
+          verified_solution: null,
+          quality_warning: null,
+          image_info: { mime_type: 'image/png', size_bytes: 1024, width: 640, height: 480 },
+          provider: 'fake:vision',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    )
+
+    renderPage()
+    const input = screen.getByLabelText(/STEM image file/i)
+    fireEvent.change(input, { target: { files: [new File([new Uint8Array([137, 80, 78, 71])], 'wall.png', { type: 'image/png' })] } })
+    fireEvent.click(screen.getByRole('button', { name: /Analyze image/i }))
+
+    const notices = await screen.findAllByText(/blank wall\. Please hold an NCERT page/i)
+    expect(notices.length).toBeGreaterThanOrEqual(1)
   })
 })

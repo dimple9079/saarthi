@@ -4,7 +4,7 @@ import { AudioGraphSonifyControls } from '../components/AudioGraphSonifyControls
 import { PageHeading, useAnnounce } from '../lib/a11y'
 import { apiUrl } from '../lib/api'
 import { useAuth } from '../lib/auth'
-import { speak, useVoice } from '../lib/voice/VoiceProvider'
+import { SNAP_CAMERA_EVENT, speak, useVoice } from '../lib/voice/VoiceProvider'
 import type { GraphAnalysis } from '../lib/voice/graphAnalysis'
 import type { VoiceLang } from '../lib/voice/messages'
 
@@ -12,11 +12,16 @@ type SnapLanguage = 'en' | 'hi' | 'hinglish' | 'mr'
 type ReadingLevel = 'simple' | 'standard' | 'exam'
 
 interface SnapResult {
+  content_type?: 'stem_visual' | 'textbook_text' | 'non_study_object'
   title: string
   subject: string
   language: SnapLanguage
   reading_level: ReadingLevel
   plain_summary: string
+  extracted_text?: string | null
+  concept_summary?: string | null
+  socratic_question?: string | null
+  orientation_message?: string | null
   spoken_equations: { raw: string; spoken_text: string }[]
   graph_data: {
     title: string
@@ -65,22 +70,22 @@ const CAMERA_GUIDANCE: Record<SnapLanguage, Record<FrameQuality, string>> = {
   en: {
     too_dark: 'Too dark — move to brighter light.',
     blurry: 'Image looks blurry — hold steady.',
-    clear: 'Looks clear — press Capture Photo.',
+    clear: "Frame is clear. Say 'take photo' or press Space to capture.",
   },
   hi: {
     too_dark: 'बहुत अंधेरा है — रोशनी में रखें।',
     blurry: 'तस्वीर धुंधली है — कैमरा स्थिर रखें।',
-    clear: 'तस्वीर साफ है — कैप्चर बटन दबाएं।',
+    clear: "तस्वीर साफ है। फोटो खींचने के लिए 'फोटो खींचो' कहें या Space दबाएं।",
   },
   hinglish: {
     too_dark: 'Bahut andhera hai — roshni mein rakhein.',
     blurry: 'Tasveer dhundhli hai — camera sthir rakhein.',
-    clear: 'Tasveer saaf hai — Capture button dabayein.',
+    clear: "Frame saaf hai. Photo lene ke liye 'take photo' bolein ya Space dabayein.",
   },
   mr: {
     too_dark: 'खूप अंधार आहे — प्रकाशात ठेवा.',
     blurry: 'छायाचित्र अस्पष्ट आहे — कॅमेरा स्थिर ठेवा.',
-    clear: 'छायाचित्र स्पष्ट आहे — कॅप्चर बटण दाबा.',
+    clear: "फ्रेम स्पष्ट आहे. फोटो काढण्यासाठी 'फोटो काढा' म्हणा किंवा Space दाबा.",
   },
 }
 
@@ -325,7 +330,7 @@ export default function SnapToStemPage() {
     return () => window.removeEventListener('paste', onPaste)
   }, [onFileChange])
 
-  // Escape closes the guided camera immediately and returns focus cleanly.
+  // Escape closes the guided camera immediately and Space captures a photo when open.
   useEffect(() => {
     if (!cameraOpen) return
     const onKey = (e: globalThis.KeyboardEvent) => {
@@ -334,11 +339,62 @@ export default function SnapToStemPage() {
         stopCamera()
         announce('Camera closed.')
         window.setTimeout(() => cameraBtnRef.current?.focus(), 0)
+      } else if (e.key === ' ') {
+        const tag = (e.target as HTMLElement | null)?.tagName
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON') return
+        e.preventDefault()
+        captureFromCamera()
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [announce, cameraOpen, stopCamera])
+
+  // Listen for hands-free VoiceProvider camera commands (open / capture / close).
+  useEffect(() => {
+    const onCameraEvent = (e: Event) => {
+      const action = (e as CustomEvent<{ action?: 'open' | 'capture' | 'close' }>).detail?.action
+      if (action === 'open') {
+        if (!cameraOpen) void openGuidedCamera()
+      } else if (action === 'capture') {
+        if (!cameraOpen) {
+          const msg = "The camera isn't open yet. Say 'open camera' first."
+          announce(msg, 'assertive')
+          speak(msg, language as VoiceLang)
+        } else {
+          captureFromCamera()
+        }
+      } else if (action === 'close') {
+        if (cameraOpen) {
+          stopCamera()
+          announce('Camera closed.')
+          window.setTimeout(() => cameraBtnRef.current?.focus(), 0)
+        }
+      }
+    }
+    window.addEventListener(SNAP_CAMERA_EVENT, onCameraEvent)
+    return () => window.removeEventListener(SNAP_CAMERA_EVENT, onCameraEvent)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [announce, cameraOpen, language, stopCamera])
+
+  // Auto-read textbook_text summary/extracted text and non_study_object orientation guidance immediately.
+  const lastSpokenResultRef = useRef<SnapResult | null>(null)
+  useEffect(() => {
+    if (!result || lastSpokenResultRef.current === result) return
+    lastSpokenResultRef.current = result
+    if (result.content_type === 'non_study_object') {
+      const msg = result.orientation_message || result.plain_summary
+      if (msg) {
+        announce(msg)
+        speak(msg, result.language as VoiceLang)
+      }
+    } else if (result.content_type === 'textbook_text') {
+      const parts = [result.title, result.extracted_text || result.plain_summary, result.concept_summary].filter(Boolean)
+      const full = parts.join('. ')
+      if (full) speak(full, result.language as VoiceLang)
+    }
+  }, [announce, result])
 
   const openGuidedCamera = async () => {
     setCameraError(null)
@@ -474,8 +530,16 @@ export default function SnapToStemPage() {
 
   const onReadAloud = () => {
     if (!result) return
+    if (result.content_type === 'non_study_object') {
+      const msg = result.orientation_message || result.plain_summary
+      if (!speak(msg, result.language as VoiceLang)) announce(msg)
+      return
+    }
     const eqText = result.spoken_equations.map((e) => e.spoken_text).join('. ')
-    const full = `${result.title}. ${result.plain_summary}${eqText ? `. Equations: ${eqText}` : ''}`
+    const textPart = result.content_type === 'textbook_text' && result.extracted_text
+      ? `${result.extracted_text}${result.concept_summary ? `. Summary: ${result.concept_summary}` : ''}`
+      : result.plain_summary
+    const full = `${result.title}. ${textPart}${eqText ? `. Equations: ${eqText}` : ''}`
     if (!speak(full, result.language as VoiceLang)) announce(full)
   }
 
@@ -492,6 +556,7 @@ export default function SnapToStemPage() {
         body: JSON.stringify({
           title: result.title,
           plain_summary: result.plain_summary,
+          extracted_text: result.extracted_text ?? null,
           spoken_equations: result.spoken_equations.map((eq) => eq.spoken_text),
           language: result.language,
         }),
@@ -703,10 +768,36 @@ export default function SnapToStemPage() {
               <p role="alert" className="notice notice-warn">{result.quality_warning.message}</p>
             )}
 
-            <div className="space-y-2">
-              <h3 className="font-semibold">Spoken summary</h3>
-              <p className="leading-relaxed">{result.plain_summary}</p>
-            </div>
+            {result.content_type === 'non_study_object' ? (
+              <p role="status" aria-live="polite" className="notice notice-info">
+                {result.orientation_message || result.plain_summary}
+              </p>
+            ) : result.content_type === 'textbook_text' ? (
+              <div className="space-y-4">
+                {result.extracted_text && (
+                  <div className="space-y-1">
+                    <h3 className="font-semibold">Extracted textbook text</h3>
+                    <p className="leading-relaxed whitespace-pre-line">{result.extracted_text}</p>
+                  </div>
+                )}
+                {result.concept_summary && (
+                  <div className="space-y-1">
+                    <h3 className="font-semibold">Concept summary</h3>
+                    <p className="leading-relaxed">{result.concept_summary}</p>
+                  </div>
+                )}
+                {result.socratic_question && (
+                  <p role="status" className="notice notice-info">
+                    <strong>Socratic check (no spoiler):</strong> {result.socratic_question}
+                  </p>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <h3 className="font-semibold">Spoken summary</h3>
+                <p className="leading-relaxed">{result.plain_summary}</p>
+              </div>
+            )}
 
             {result.spoken_equations.length > 0 && (
               <div className="space-y-2">
