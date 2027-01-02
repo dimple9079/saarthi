@@ -22,16 +22,17 @@ test('braille and tactile formats page: options, downloads, honest status, no ax
   await page.getByRole('radio', { name: /Uncontracted/ }).check()
   await expect(page.getByText(/Mathematics: Nemeth Code, EXPERIMENTAL/)).toBeVisible()
   await expect(brf).toHaveAttribute('href', /code=nemeth&contracted=false/)
-  const dl = page.waitForEvent('download')
-  await brf.click()
-  const file = await dl
-  expect(file.suggestedFilename()).toBe('rate-laws-and-graphs-en-nemeth-g1.brf')
-
   const graph = page.getByRole('article', { name: 'Zero-order concentration versus time' })
   await expect(graph.getByRole('heading', { name: 'How to explore it by touch' })).toBeVisible()
   await expect(graph).toContainText('The data line starts at')
   await expect(graph.getByRole('link', { name: 'Download Zero-order concentration versus time as SVG' })).toBeVisible()
 
+  // Run axe on the settled page before clicking the download link (avoids mid-hover CSS transition contrast flake)
   const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze()
   expect(results.violations.map((v) => `${v.id}: ${v.nodes[0]?.target}`)).toEqual([])
+
+  const dl = page.waitForEvent('download')
+  await brf.click()
+  const file = await dl
+  expect(file.suggestedFilename()).toBe('rate-laws-and-graphs-en-nemeth-g1.brf')
 })
