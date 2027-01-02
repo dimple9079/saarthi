@@ -29,16 +29,23 @@ test('Persistent Socratic session survives reload with exact hints, draft, zero 
   await quiz.getByRole('button', { name: /Next hint \(Level 2\)/i }).click()
   await expect(quiz).toContainText(/Hint 2 \(Relevant principle/i)
 
-  // Enter an answer draft
+  // Enter an answer draft and wait explicitly for the debounced draft PUT carrying that draft to persist.
   const radio = quiz.getByRole('radio').first()
   const isMcq = (await radio.count()) > 0
+  const expectedDraft = isMcq ? (await radio.inputValue()) : 'draft-12'
+  const draftSaved = page.waitForResponse(
+    (res) =>
+      res.url().includes('/api/ai-teacher/socratic/session/1') &&
+      res.request().method() === 'PUT' &&
+      res.ok() &&
+      res.request().postDataJSON()?.answer_draft === expectedDraft,
+  )
   if (isMcq) {
     await radio.check()
   } else {
     await quiz.getByLabel(/Your answer/i).fill('draft-12')
   }
-  // Wait briefly for debounced PUT draft save
-  await page.waitForTimeout(450)
+  await draftSaved
 
   // Reload browser mid-session -> verify same question, Hint 2, draft restored, zero auto-submit
   await page.reload()

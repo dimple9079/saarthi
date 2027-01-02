@@ -470,6 +470,9 @@ def upsert_socratic_session(
         )
         db.add(row)
     else:
+        # Never let a stale debounced draft save resurrect an already-completed session.
+        if row.status == "completed" and not data.new_session and row.question_id == data.question_id:
+            return _serialize_socratic_session(db, row)
         if data.new_session or row.question_id != data.question_id:
             row.session_id = f"soc-{uuid4().hex[:16]}"
             row.hint_level = 0

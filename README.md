@@ -41,6 +41,22 @@ Configuration uses `SAARTHI_*` environment variables; see `backend/.env.example`
 
 Demo account: `demo.student@saarthi.app` / `saarthi-demo-2026`.
 
+## Windows-friendly local prototype (Docker Desktop)
+
+This is the quickest way to run the complete local app without installing Python, Node or PostgreSQL separately. Install Docker Desktop with Docker Compose, open PowerShell in the repository folder, then run:
+
+```powershell
+docker compose up --build
+```
+
+The first start builds the frontend and backend image, starts a **new isolated PostgreSQL 18 container**, applies Alembic migrations (`f2a3b4c5d6e7`), seeds the demo curriculum idempotently, includes Liblouis (`lou_translate`), and starts the app. Wait until the app container is healthy, then open [http://localhost:8000](http://localhost:8000).
+
+Local demo login: `demo.student@saarthi.app` / `saarthi-demo-2026`.
+
+Stop the app with `Ctrl+C` or `docker compose down`. The named database volume is preserved, so progress survives container restarts. **Do not use `docker compose down -v` unless you intentionally want to delete the local prototype database and all its progress.** This Compose setup is for local development/demo only; it is not a production deployment and uses development credentials. Do not expose it directly to the public internet.
+
+The app is served from `localhost`, which is a secure browser context for microphone permission in supported browsers. Voice recognition still depends on browser support and its speech service; this local setup does not certify real microphone accuracy or blind-user accessibility.
+
 ## Tests
 
 ```bash
@@ -111,9 +127,7 @@ questions), results ("next question", "previous question", "repeat" read each re
   for short interrupt commands only ("stop", "pause", "next section", "repeat").
 - Commands combine a fast rule-based intent parser (`frontend/src/lib/voice/intents.ts`, EN/HI/Hinglish/MR) with the persistent central AI agent (`backend/app/routers/agent.py`, `AgentContext`, `AgentExecution`, allowlisted tools), adaptive Socratic teaching, deterministic STEM solvers (including matrix multiplication), and offline-first PWA continuity (`sw.js`, `localTts.ts`).
 - Repository default in `backend/app/config.py` is `SAARTHI_LLM_PROVIDER=none`. Local development may enable an OpenAI-compatible provider (e.g. Gemini) via untracked `backend/.env`.
-- Limits: after about 10 silent listening rounds (1–2 minutes) voice control turns itself off and
-  says so; press Alt+Shift+V again. Sign-in email and password are typed (screen reader or keyboard);
-  passwords are never spoken or dictated, by design. Spoken replies follow the voice response language (English, Hindi, Hinglish, Marathi); lesson and question content stays in the lesson language. The Marathi and Hindi wording has not been reviewed by native-speaker teachers yet.
+- Limits: silence alone does not end an explicitly started voice session (`VoiceSession` defaults to `maxSilentEnds = Infinity`). Browser recognition/network failures or microphone permission/device errors can still stop it; the visible voice status reports the problem, and Alt+Shift+V restarts the session. Sign-in email and password are typed (screen reader or keyboard); passwords are never spoken or dictated, by design. Spoken replies follow the voice response language (English, Hindi, Hinglish, Marathi); lesson and question content stays in the lesson language. The Marathi and Hindi wording has not been reviewed by native-speaker teachers yet.
   Without headphone mode, "pause" during narration works only between sections; Escape always stops speech.
 - If speech recognition is unavailable or the microphone is denied, SAARTHI says so and the Command box
   accepts the same commands typed.
