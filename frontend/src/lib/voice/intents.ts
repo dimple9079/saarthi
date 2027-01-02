@@ -36,6 +36,7 @@ export type Intent =
   | { type: 'exam_time_remaining' }
   | { type: 'exam_status' }
   | { type: 'open_stem'; problemType?: string }
+  | { type: 'open_scribe_checker' }
   | { type: 'start_quiz' }
   | { type: 'quiz_hint' }
   | { type: 'stop_quiz' }
@@ -372,6 +373,13 @@ export function parseCommand(raw: string): Intent {
   if (t.includes('mock exam') || t.includes('mock exams') || t === 'exams' || t.includes('मॉक परीक्षा')) {
     return { type: 'open_exams' }
   }
+  if (
+    t.includes('open scribe')
+    || t.includes('check my steps')
+    || t.includes('step check karo')
+    || t.includes('steps check karo')
+    || t.includes('मेरा हल जांचो')
+  ) return { type: 'open_scribe_checker' }
   if (t.includes('stem lab') || t.includes('open stem')) return { type: 'open_stem' }
   if (t.includes('quadratic equation') || t.includes('quadratic')) return { type: 'open_stem', problemType: 'math_quadratic' }
   if (t.includes('derivative') || t.includes('slope of polynomial')) return { type: 'open_stem', problemType: 'math_derivative' }
