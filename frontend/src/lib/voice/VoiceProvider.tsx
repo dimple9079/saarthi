@@ -221,16 +221,24 @@ export function speak(text: string, lang: VoiceLang, onDone?: () => void) {
   return speakParts(chunkText(text), lang, onDone)
 }
 
+const warnedMissingVoiceLangs = new Set<string>()
+
 /** Pick the best installed Indian English / Hindi / Marathi voice when exposed by the browser. */
-function pickVoiceForLang(synth: SpeechSynthesis, lang: VoiceLang): SpeechSynthesisVoice | null {
-  if (typeof synth.getVoices !== 'function') return null
+function pickVoiceForLang(
+  synth: SpeechSynthesis,
+  lang: VoiceLang,
+): { voice: SpeechSynthesisVoice | null; matchedRequested: boolean } {
+  if (typeof synth.getVoices !== 'function') return { voice: null, matchedRequested: false }
   const voices = synth.getVoices()
-  if (!voices.length) return null
+  if (!voices.length) return { voice: null, matchedRequested: false }
   const target = SPEECH_LANG[lang].toLowerCase()
   const prefix = target.split('-')[0]
-  return voices.find((v) => v.lang.toLowerCase() === target)
-    ?? voices.find((v) => v.lang.toLowerCase().startsWith(prefix))
-    ?? null
+  const exact = voices.find((v) => v.lang.toLowerCase() === target)
+  if (exact) return { voice: exact, matchedRequested: true }
+  const pref = voices.find((v) => v.lang.toLowerCase().startsWith(prefix))
+  if (pref) return { voice: pref, matchedRequested: true }
+  const fallback = voices.find((v) => v.lang.toLowerCase() === 'en-in') ?? voices[0]
+  return { voice: fallback ?? null, matchedRequested: false }
 }
 
 function speakParts(parts: string[], lang: VoiceLang, onDone?: () => void) {
@@ -261,10 +269,10 @@ function speakParts(parts: string[], lang: VoiceLang, onDone?: () => void) {
     }, Math.max(3000, length * 90))
   }
   try {
-    const preferredVoice = pickVoiceForLang(synth, lang)
+    const { voice: preferredVoice } = pickVoiceForLang(synth, lang)
     parts.forEach((part, i) => {
       const u = new SpeechSynthesisUtterance(part)
-      u.lang = SPEECH_LANG[lang]
+      u.lang = preferredVoice?.lang ?? SPEECH_LANG[lang]
       if (preferredVoice) u.voice = preferredVoice
       u.onstart = () => { if (activeJob === job) job.index = i }
       if (i === parts.length - 1) {
@@ -590,7 +598,22 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     const active = Boolean(s?.active)
     if (!active && !forceSpeak) return false
     const lang = responseLangRef.current
-    if (s?.active) s.hold('speaking', true)
+    if (s?.active) {
+      s.noteSpoken(text)
+      s.hold('speaking', true)
+    }
+    const synth = typeof window !== 'undefined' ? window.speechSynthesis : undefined
+    if (synth && (lang === 'hi' || lang === 'mr') && !warnedMissingVoiceLangs.has(lang)) {
+      const { matchedRequested } = pickVoiceForLang(synth, lang)
+      if (!matchedRequested && typeof synth.getVoices === 'function' && synth.getVoices().length > 0) {
+        warnedMissingVoiceLangs.add(lang)
+        const langName = lang === 'hi' ? 'Hindi' : 'Marathi'
+        announce(
+          `A native ${langName} system voice is not installed on this device. Falling back to an available voice and text announcements.`,
+          'assertive',
+        )
+      }
+    }
     const spoke = speak(text, lang, () => {
       if (s?.active) s.release()
       onDone?.()
@@ -701,7 +724,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       // Escape interrupts active TTS while keeping the voice session alive and returning to listening.
       if (event.key === 'Escape' && sessionRef.current?.active) {
         cancelSpeech()
-        sessionRef.current.release()
+        if (sessionRef.current.isHeld) sessionRef.current.release()
       }
     }
     window.addEventListener('keydown', onKey)
@@ -1956,7 +1979,10 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       lastReply.current = reply
       // Spoken commands get a spoken reply; typed commands rely on the live region (and the user's screen reader).
       if (viaSpeech) {
-        if (s?.active) s.hold('speaking', true)
+        if (s?.active) {
+          s.noteSpoken(reply)
+          s.hold('speaking', true)
+        }
         if (!speak(reply, lang, () => { if (s?.active) s.release() })) {
           announce(reply)
           if (s?.active) s.release()

@@ -581,4 +581,46 @@ describe('VoiceProvider agent fallback and natural conversation', () => {
     expect(text).toContain('Topics needing review: Projectile Motion.')
     expect(text).toContain('Recommended next: resume Matrices.')
   })
+
+  it('Escape cancels active speech and releases session cleanly without duplicate recognizers', () => {
+    vi.useFakeTimers()
+    const created: { start: ReturnType<typeof vi.fn>; abort: ReturnType<typeof vi.fn>; stop: ReturnType<typeof vi.fn> }[] = []
+    class FakeRec {
+      lang = ''; continuous = false; interimResults = false; maxAlternatives = 1
+      onresult = null; onerror = null; onend = null
+      start = vi.fn(); abort = vi.fn(); stop = vi.fn()
+      constructor() { created.push(this) }
+    }
+    const prevRec = (window as unknown as Record<string, unknown>).SpeechRecognition
+    const prevUtterance = globalThis.SpeechSynthesisUtterance
+    class FakeUtterance {
+      text: string; lang = ''; onstart = null; onend = null; onerror = null
+      constructor(t: string) { this.text = t }
+    }
+    const cancelMock = vi.fn()
+    Object.defineProperty(window, 'SpeechRecognition', { configurable: true, value: FakeRec })
+    Object.defineProperty(globalThis, 'SpeechSynthesisUtterance', { configurable: true, value: FakeUtterance })
+    Object.defineProperty(window, 'speechSynthesis', {
+      configurable: true,
+      value: { cancel: cancelMock, speak: vi.fn(), getVoices: () => [], speaking: true, paused: false },
+    })
+    try {
+      renderVoice()
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'V', altKey: true, shiftKey: true, bubbles: true }))
+      })
+      expect(created).toHaveLength(1)
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      })
+      expect(cancelMock).toHaveBeenCalled()
+      act(() => { vi.advanceTimersByTime(600) })
+      // Not held during Escape -> must NOT spawn a duplicate recognizer.
+      expect(created).toHaveLength(1)
+    } finally {
+      Object.defineProperty(window, 'SpeechRecognition', { configurable: true, value: prevRec })
+      Object.defineProperty(globalThis, 'SpeechSynthesisUtterance', { configurable: true, value: prevUtterance })
+      vi.useRealTimers()
+    }
+  })
 })

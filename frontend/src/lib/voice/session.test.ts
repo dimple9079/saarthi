@@ -218,7 +218,7 @@ describe('VoiceSession', () => {
       s.release()
       expect(last().abort).toHaveBeenCalled()
       expect(s.interruptListening).toBe(false)
-      vi.advanceTimersByTime(400)
+      vi.advanceTimersByTime(500)
       // Normal listening resumes after the release cooldown.
       expect(made).toHaveLength(4)
     })
@@ -228,6 +228,37 @@ describe('VoiceSession', () => {
       s.start()
       s.hold('processing')
       expect(made).toHaveLength(1)
+    })
+
+    it('drops echoed transcripts matching recently spoken text within cooldown, then accepts real commands', () => {
+      const onText = vi.fn()
+      const s = createSession({ onText, releaseDelayMs: 450, echoCooldownMs: 1800 })
+      s.start()
+      s.noteSpoken('Opening Chapter 2 Motion in a Straight Line')
+      s.hold('speaking', false)
+      // Non-headphone mode must never create an interrupt recognizer.
+      expect(made).toHaveLength(1)
+      expect(s.interruptListening).toBe(false)
+
+      s.release()
+      // Still in 450ms tail guard: mic must NOT restart prematurely.
+      vi.advanceTimersByTime(350)
+      expect(made).toHaveLength(1)
+      vi.advanceTimersByTime(150)
+      expect(made).toHaveLength(2)
+
+      // Trailing loudspeaker echo matching what SAARTHI just said is dropped.
+      last().onresult?.({ resultIndex: 0, results: [[{ transcript: 'opening chapter 2 motion', isFinal: true }]] })
+      expect(onText).not.toHaveBeenCalled()
+
+      // Distinct learner command passes through immediately.
+      last().onresult?.({ resultIndex: 0, results: [[{ transcript: 'open topic 1', isFinal: true }]] })
+      expect(onText).toHaveBeenCalledWith('open topic 1')
+
+      // After echo cooldown expires, even similar phrasing is accepted again.
+      vi.advanceTimersByTime(2000)
+      last().onresult?.({ resultIndex: 0, results: [[{ transcript: 'opening chapter 2 motion', isFinal: true }]] })
+      expect(onText).toHaveBeenCalledTimes(2)
     })
   })
 })

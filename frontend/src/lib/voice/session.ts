@@ -65,6 +65,7 @@ export interface VoiceSessionOptions {
   silenceStopMs?: number
   releaseDelayMs?: number
   restartDelayMs?: number
+  echoCooldownMs?: number
   /**
    * Opt-in barge-in ("headphone mode"). While held for speech, recognition keeps running and a transcript is
    * passed to onInterrupt only when accept() says it is an allowed interrupt command. Off unless enabled()
@@ -84,6 +85,7 @@ export class VoiceSession {
   private timer: ReturnType<typeof setTimeout> | undefined
   private silenceTimer: ReturnType<typeof setTimeout> | undefined
   private lastTranscript: { key: string; at: number } | null = null
+  private lastSpoken: { text: string; tokens: Set<string>; at: number } | null = null
   private interruptRec: Recognition | null = null
   private interruptTimer: ReturnType<typeof setTimeout> | undefined
   private readonly o: VoiceSessionOptions
@@ -110,6 +112,35 @@ export class VoiceSession {
     if (this.active) this.setState('processing')
   }
 
+  /** Record text SAARTHI is speaking so loudspeaker echo picked up after TTS ends can be dropped safely. */
+  noteSpoken(text: string) {
+    const normalized = text.toLocaleLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, ' ').replace(/\s+/g, ' ').trim()
+    if (!normalized) return
+    const tokens = new Set(normalized.split(' ').filter((w) => w.length >= 2))
+    this.lastSpoken = { text: normalized, tokens, at: Date.now() }
+  }
+
+  private isEcho(transcript: string, now: number): boolean {
+    if (!this.lastSpoken) return false
+    const cooldown = this.o.echoCooldownMs ?? 1800
+    if (now - this.lastSpoken.at > cooldown) return false
+    const norm = transcript.toLocaleLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, ' ').replace(/\s+/g, ' ').trim()
+    if (!norm) return false
+    // Require >= 22 chars for substring match (or 4+ tokens with >= 80% overlap) so short commands
+    // suggested inside SAARTHI prompts ("next question", "open chapter 2", "check answer") are never dropped.
+    if (norm.length >= 22 && this.lastSpoken.text.includes(norm)) return true
+    if (this.lastSpoken.text.length >= 22 && norm.includes(this.lastSpoken.text)) return true
+    const heardTokens = norm.split(' ').filter((w) => w.length >= 2)
+    if (heardTokens.length >= 4 && this.lastSpoken.tokens.size > 0) {
+      let overlap = 0
+      for (const tok of heardTokens) {
+        if (this.lastSpoken.tokens.has(tok)) overlap += 1
+      }
+      if (overlap / heardTokens.length >= 0.8) return true
+    }
+    return false
+  }
+
   start() {
     if (this.active) return
     this.active = true
@@ -117,6 +148,7 @@ export class VoiceSession {
     this.silent = 0
     this.failures = 0
     this.lastTranscript = null
+    this.lastSpoken = null
     this.setState('starting')
     this.listen()
   }
@@ -125,6 +157,7 @@ export class VoiceSession {
     if (!this.active) return
     this.active = false
     this.held = false
+    this.lastSpoken = null
     this.generation += 1
     this.drop()
     this.dropInterrupt()
@@ -197,6 +230,7 @@ export class VoiceSession {
   release() {
     if (!this.active || !this.held) return
     this.dropInterrupt()
+    if (this.lastSpoken) this.lastSpoken.at = Date.now()
     this.held = false
     this.setState('recovering')
     this.later(this.o.releaseDelayMs ?? 300)
@@ -269,6 +303,7 @@ export class VoiceSession {
       const normalized = transcript.toLocaleLowerCase().replace(/\s+/g, ' ')
       const key = this.o.dedupeKey ? this.o.dedupeKey(normalized) : normalized
       const now = Date.now()
+      if (this.isEcho(transcript, now)) return
       if (this.lastTranscript && this.lastTranscript.key === key && now - this.lastTranscript.at <= 1800) {
         return
       }

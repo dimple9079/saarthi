@@ -43,22 +43,33 @@ export function getLocalVoices(): SpeechSynthesisVoice[] {
 export function pickLocalVoice(langPrefix = 'en'): SpeechSynthesisVoice | null {
   const locals = getLocalVoices()
   if (!locals.length) return null
-  const pref = langPrefix.toLowerCase().split('-')[0]
-  return locals.find((v) => v.lang.toLowerCase().startsWith(pref)) ?? locals[0]
+  const target = langPrefix.toLowerCase()
+  const pref = target.split('-')[0]
+  return (
+    locals.find((v) => v.lang.toLowerCase() === target)
+    ?? locals.find((v) => v.lang.toLowerCase().startsWith(pref))
+    ?? locals.find((v) => v.lang.toLowerCase() === 'en-in')
+    ?? locals[0]
+  )
 }
 
 export function speakLocalText(
   text: string,
   options?: { rate?: number; lang?: string; onEnd?: () => void },
-): { ok: true; voiceName: string } | { ok: false; reason: string } {
+): { ok: true; voiceName: string; usedFallbackVoice?: boolean; missingLocale?: string } | { ok: false; reason: string } {
   const synth = typeof window !== 'undefined' ? window.speechSynthesis : undefined
   if (!synth || typeof SpeechSynthesisUtterance === 'undefined') {
+    options?.onEnd?.()
     return { ok: false, reason: 'Browser speech synthesis is unavailable. Use your screen reader to read the lesson.' }
   }
-  const voice = pickLocalVoice(options?.lang ?? 'en')
+  const requestedLang = (options?.lang ?? 'en').toLowerCase()
+  const requestedPrefix = requestedLang.split('-')[0]
+  const voice = pickLocalVoice(requestedLang)
   if (!voice) {
+    options?.onEnd?.()
     return { ok: false, reason: 'No local offline voice is installed in this browser. Use your screen reader to read the lesson.' }
   }
+  const matchedRequested = voice.lang.toLowerCase().startsWith(requestedPrefix)
   try {
     const gen = ++activeGeneration
     synth.cancel()
@@ -67,13 +78,21 @@ export function speakLocalText(
     u.lang = voice.lang
     u.rate = clampSpeechRate(options?.rate ?? getSavedSpeechRate())
     if (options?.onEnd) {
-      const done = () => { if (gen === activeGeneration) options.onEnd?.() }
+      let finished = false
+      const done = () => {
+        if (finished || gen !== activeGeneration) return
+        finished = true
+        options.onEnd?.()
+      }
       u.onend = done
       u.onerror = done
     }
     synth.speak(u)
-    return { ok: true, voiceName: voice.name }
+    return matchedRequested
+      ? { ok: true, voiceName: voice.name, usedFallbackVoice: false }
+      : { ok: true, voiceName: voice.name, usedFallbackVoice: true, missingLocale: options?.lang ?? requestedLang }
   } catch {
+    options?.onEnd?.()
     return { ok: false, reason: 'Could not start local speech synthesis. Use your screen reader instead.' }
   }
 }

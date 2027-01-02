@@ -53,4 +53,50 @@ describe('localTts offline voice helper', () => {
     const res = speakLocalText('Hello')
     expect(res.ok).toBe(false)
   })
+
+  it('falls back cleanly to en-IN / default local voice for missing mr-IN/hi-IN and always resolves onEnd', () => {
+    const onEndNoVoice = vi.fn()
+    Object.defineProperty(window, 'speechSynthesis', {
+      configurable: true,
+      value: {
+        getVoices: () => [{ name: 'Cloud Only', lang: 'en-US', localService: false }],
+        cancel: vi.fn(),
+        speak: vi.fn(),
+      },
+    })
+    expect(speakLocalText('नमस्कार', { lang: 'mr-IN', onEnd: onEndNoVoice }).ok).toBe(false)
+    expect(onEndNoVoice).toHaveBeenCalledOnce()
+
+    const prevUtterance = globalThis.SpeechSynthesisUtterance
+    class FakeUtterance {
+      text: string
+      lang = ''
+      rate = 1
+      voice: SpeechSynthesisVoice | null = null
+      onend: (() => void) | null = null
+      onerror: (() => void) | null = null
+      constructor(t: string) { this.text = t }
+    }
+    Object.defineProperty(globalThis, 'SpeechSynthesisUtterance', { configurable: true, value: FakeUtterance })
+    const speakMock = vi.fn((u: FakeUtterance) => u.onend?.())
+    Object.defineProperty(window, 'speechSynthesis', {
+      configurable: true,
+      value: {
+        getVoices: () => [
+          { name: 'Local US', lang: 'en-US', localService: true },
+          { name: 'Local India', lang: 'en-IN', localService: true },
+        ] as SpeechSynthesisVoice[],
+        cancel: vi.fn(),
+        speak: speakMock,
+      },
+    })
+    try {
+      const onEndFallback = vi.fn()
+      const res = speakLocalText('नमस्कार', { lang: 'mr-IN', onEnd: onEndFallback })
+      expect(res).toMatchObject({ ok: true, voiceName: 'Local India', usedFallbackVoice: true, missingLocale: 'mr-IN' })
+      expect(onEndFallback).toHaveBeenCalledOnce()
+    } finally {
+      Object.defineProperty(globalThis, 'SpeechSynthesisUtterance', { configurable: true, value: prevUtterance })
+    }
+  })
 })
